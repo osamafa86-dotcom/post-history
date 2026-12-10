@@ -1,10 +1,11 @@
 // receipt-notification: one task for the supervisor within 60 s of technical verification in 95% of runs;
 // an unacknowledged urgent task escalates after the timeout.
-//   RECEIPT_API_URL  RECEIPT_TOKENS (one per role)  RECEIPT_RUNS
+//   RECEIPT_API_URL  RECEIPT_TOKENS (one per role, and reporter_unsupervised: a reporter whose office has no supervisor)  RECEIPT_RUNS
 //   full chain (needs the hook and S3; upload sessions come from POST /uploads):  HOOK_BASE_URL HOOK_TOKEN HOOK_OBJECT_PREFIX HOOK_BUCKET  S3_*
 //   RECEIPT_ESCALATION_SECONDS  the server's ESCALATION_URGENT_SECONDS (the harness injects a short one)
 // Three measurements:
 //   A. creation → supervisor task            (N runs, urgent and normal mixed; no duplicates, reporter not notified of own incoming)
+//      and, with no supervisor in scope, the task reaches the first rung of the escalation ladder (the editor in chief)
 //   B. verification → receipt notification   (post-finish → server SHA-256 → upload.verified → reporter inbox with the receipt number)
 //   C. escalation                            (urgent, unacknowledged: editor in chief after the timeout, then system admin; an acknowledged one stays quiet)
 import { createHash, randomUUID } from "node:crypto";
@@ -47,6 +48,17 @@ export async function run(argv = process.argv.slice(2), env = process.env) {
   const within60 = latA.filter((l) => l <= 60).length;
   check("creation -> task within 60 s in 95% of runs", runs > 0 && (within60 / runs) * 100 >= 95, `${within60}/${runs}`);
   check("no missing, duplicate or misdirected task", missing + duplicates + wrongRecipient === 0, `missing=${missing} dup=${duplicates} wrong=${wrongRecipient}`);
+
+  // A2. no one in scope: an urgent material from an office with no active supervisor is a task for the editor in chief, not lost
+  let unroutedS = null;
+  if (tokens.reporter_unsupervised && tokens.editor_in_chief) {
+    const t0 = Date.now();
+    const lone = (await http.call(tokens.reporter_unsupervised, "POST", "/materials", { body: materialBody(fv, `receipt-unrouted-${randomUUID().slice(0, 8)}`, { priority: "urgent" }) })).body;
+    const got = await waitFor(async () => (await inbox("editor_in_chief")).find((n) => n.material_id === lone.id && n.type === "material.urgent_received"), { timeoutMs: 70_000 });
+    if (got.value) unroutedS = (Date.now() - t0) / 1000;
+    check("an urgent material with no supervisor in scope reaches the editor in chief as a task within 60 s", Boolean(got.value) && unroutedS <= 60 && got.value.assignment_state === "assigned", `${unroutedS ?? "never"}s`);
+    check("...and no supervisor of another office is told of it", !(await inbox("supervisor")).some((n) => n.material_id === lone.id));
+  } else console.log("note reporter_unsupervised not given: the no-one-in-scope case is not measured");
 
   // B + C need the hook, storage and database
   const full = env.HOOK_BASE_URL && env.HOOK_TOKEN && s3FromEnv(env);
@@ -114,6 +126,7 @@ export async function run(argv = process.argv.slice(2), env = process.env) {
   console.log(`A: runs=${runs} within60s=${((within60 / runs) * 100).toFixed(1)}% p95=${percentile(latA, 95)}s | B: ${full ? `${m.verifiedRuns} verified, p95=${percentile(m.latB.sort((a, b) => a - b), 95)}s` : "skipped"} | C: ${full ? `esc1=${m.esc1[0]}s esc2=${m.esc2[0]}s quiet=${m.escQuiet}` : "skipped"}`);
   finish(doc, fails.length ? "fail" : "partial", {
     runs, creation_to_task_within_60s_pct: Number(((within60 / runs) * 100).toFixed(1)), creation_to_task_s_p95: percentile(latA, 95), missing_tasks: missing, duplicate_tasks: duplicates, misdirected: wrongRecipient,
+    no_one_in_scope_measured: Boolean(tokens.reporter_unsupervised && tokens.editor_in_chief), no_one_in_scope_to_editor_s: unroutedS ?? "n/a",
     verification_chain_measured: Boolean(full), verified_runs: m.verifiedRuns, verification_to_receipt_s_p95: full ? percentile(m.latB, 95) : "n/a", receipts_ok: m.receiptsOk, server_sha256_ok: m.shaOk,
     escalation_measured: Boolean(full), escalation_timeout_s: Number(env.RECEIPT_ESCALATION_SECONDS ?? 3), escalation_to_editor_s: m.esc1[0] ?? "n/a", escalation_to_admin_s: m.esc2[0] ?? "n/a", acknowledged_task_stayed_quiet: m.escQuiet ?? "n/a",
     supervisor_assigned_once_at_creation: true, no_second_assignment_runs: m.noSecondAssignment, technical_verified_runs: m.technicalVerified, failures: fails.length,

@@ -1,9 +1,10 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Tx } from '../database/database.module';
 import { licenses, materialAssignments, materialRenders, materials, notificationRuleEscalations, notifications, offices, orders, userRoles, users } from '../database/schema/schema';
-import { isReporterAccount } from '../identity/principal';
+import { isReporterAccount, type RoleName } from '../identity/principal';
 import type { OutboxRow } from '../outbox/outbox.dispatcher';
 import { enqueuePush } from '../push/push-delivery.worker';
+import { ESCALATION_LADDER } from './escalation.worker';
 import { materialRef, notificationTitle, type Locale } from './messages';
 import { applyRules, enabledRules, ruleMatches } from './rule-fanout';
 
@@ -15,6 +16,11 @@ export interface FanOutOptions {
   escalationSeconds: { urgent: number; important: number };
   /** PUSH_DELIVERY_ENABLED: يُوضع تسليم الدفع للإشعارات التي تطلبه قاعدتها */
   push?: boolean;
+  /**
+   * حدث يحتاج من يستلمه لم يجد في نطاقه أحدًا، فذهب إلى أول درجة فاعلة في سلّم التصعيد (`routedTo`)، أو لم يجد أحدًا فيه
+   * أيضًا (`null`). للسجل والمقياس؛ لا يحمل المادة ولا الحمولة.
+   */
+  onUnrouted?: (u: { eventId: number; type: string; routedTo: RoleName | null }) => void;
 }
 
 /**
@@ -80,14 +86,20 @@ export async function fanOut(tx: Tx, event: OutboxRow, opts: FanOutOptions): Pro
   if (!m) return 0;
   // القواعد تحل محل الافتراضي للمادة التي تنطبق عليها وحدها، وما لا تنطبق عليه قاعدة يبقى على الافتراضي
   const matching = custom.filter((r) => ruleMatches(r, m));
-  if (matching.length > 0) return applyRules(tx, event, m, matching, { locale: opts.locale, push: opts.push, receipt });
+  if (matching.length > 0) {
+    const created = await applyRules(tx, event, m, matching, { locale: opts.locale, push: opts.push, receipt });
+    // قاعدة مهمة لم تجد مستلمًا في نطاق المادة: السلّم الافتراضي كما في الجدول الافتراضي
+    if (created > 0 || !matching.some((r) => r.assignment)) return created;
+    return toLadder(tx, event, m, { push: rule?.push ?? false }, opts);
+  }
   if (!rule) return 0;
   if (event.type === 'upload.verified' && (payload.kind !== 'original' || !receipt)) return 0;
   if (rule.skipUrgent && m.priority === 'urgent') return 0;
   if (event.type === 'notification.escalated') return escalated(tx, event, payload, m, opts);
 
   const recipients = await audience(tx, rule.audience as Exclude<Audience, 'escalated_to'>, m);
-  if (recipients.length === 0) return 0;
+  // مهمة بلا مستلم في نطاقها (مكتب بلا مشرف فاعل، أو لا منتج فاعل): لا تضيع، بل تبدأ من أول درجة في سلّم التصعيد
+  if (recipients.length === 0) return rule.assignment ? toLadder(tx, event, m, { push: rule.push }, opts) : 0;
   const delay = rule.assignment && rule.audience !== 'escalated_to' ? opts.escalationSeconds[m.priority as 'urgent'] : undefined;
   const title = notificationTitle(event.type, opts.locale, { ref: materialRef(m.id), receipt });
   const rows = await tx
@@ -108,6 +120,53 @@ export async function fanOut(tx: Tx, event: OutboxRow, opts: FanOutOptions): Pro
     .returning({ id: notifications.id });
   if (opts.push && rule.push) await enqueuePush(tx, rows.map((r) => r.id));
   return rows.length;
+}
+
+/**
+ * مهمة لم تجد من يستلمها في نطاق المادة: تصل أول درجة فيها مستخدم فاعل من سلّم التصعيد (رئيس التحرير، ثم مدير النظام)، مهمةً
+ * بمستوى تلك الدرجة وموعد التصعيد المعتاد لأولويتها، فيصعّدها العامل إلى الدرجة التالية كأي مهمة؛ وفي آخر درجة بلا موعد.
+ * ويُبلَّغ عنها `onUnrouted` (سطر سجل ومقياس)، ولو لم يوجد في السلّم أحد.
+ */
+async function toLadder(
+  tx: Tx,
+  event: OutboxRow,
+  m: { id: string; priority: string },
+  rule: { push: boolean },
+  opts: FanOutOptions,
+): Promise<number> {
+  for (const [index, role] of ESCALATION_LADDER.entries()) {
+    const rows = await tx
+      .selectDistinct({ userId: userRoles.userId })
+      .from(userRoles)
+      .innerJoin(users, eq(users.id, userRoles.userId))
+      .where(and(eq(userRoles.role, role), eq(users.status, 'active')));
+    if (rows.length === 0) continue;
+    opts.onUnrouted?.({ eventId: event.id, type: event.type, routedTo: role });
+    const level = index + 1;
+    const delay = level < ESCALATION_LADDER.length ? opts.escalationSeconds[m.priority as 'urgent'] : undefined;
+    const title = notificationTitle(event.type, opts.locale, { ref: materialRef(m.id) });
+    const inserted = await tx
+      .insert(notifications)
+      .values(
+        rows.map(({ userId }) => ({
+          userId,
+          eventId: event.id,
+          type: event.type,
+          materialId: m.id,
+          title,
+          priority: m.priority,
+          assignmentState: 'assigned',
+          escalationLevel: level,
+          escalateAt: delay ? sql`now() + make_interval(secs => ${delay})` : null,
+        })),
+      )
+      .onConflictDoNothing({ target: [notifications.userId, notifications.eventId] })
+      .returning({ id: notifications.id });
+    if (opts.push && rule.push) await enqueuePush(tx, inserted.map((r) => r.id));
+    return inserted.length;
+  }
+  opts.onUnrouted?.({ eventId: event.id, type: event.type, routedTo: null });
+  return 0;
 }
 
 // الأحداث التي تقبل قواعد الإدارة (notification_rules_event_type_check)

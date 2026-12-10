@@ -6,6 +6,7 @@ import { APP_CONFIG, type AppConfig } from '../config/config';
 import { LOGGER } from '../common/logger';
 import { REDIS } from '../common/redis.module';
 import { DB, type Database, type Tx } from '../database/database.module';
+import { ServerMetrics } from '../metrics/server-metrics';
 import { fanOut } from '../notifications/fanout';
 import { outboxEvents } from '../database/schema/schema';
 import { appendMediaEvent, isMediaEvent } from './media-stream';
@@ -31,12 +32,18 @@ export class InboxOutboxPublisher implements OutboxPublisher {
     @Inject(LOGGER) private readonly logger: Logger,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(REDIS) private readonly redis: Redis | null,
+    private readonly metrics: ServerMetrics,
   ) {}
   async publish(event: OutboxRow, tx: Tx): Promise<void> {
     const created = await fanOut(tx, event, {
       locale: this.config.NOTIFICATION_LOCALE,
       escalationSeconds: { urgent: this.config.ESCALATION_URGENT_SECONDS, important: this.config.ESCALATION_IMPORTANT_SECONDS },
       push: this.config.PUSH_DELIVERY_ENABLED,
+      // مهمة بلا مستلم في نطاقها ذهبت إلى سلّم التصعيد (أو لم تجد فيه أحدًا): سطر تحذير بالمعرّف والنوع والدرجة، ومقياس بالنوع
+      onUnrouted: ({ eventId, type, routedTo }) => {
+        this.metrics.unrouted(type);
+        this.logger.warn({ event_id: eventId, type, routed_to: routedTo }, 'event had no recipient in scope; sent to the escalation ladder');
+      },
     });
     const queued = this.config.UPLOAD_VERIFIER === 'external' && isMediaEvent(event);
     if (queued) await appendMediaEvent(this.redis, event, this.config.MEDIA_STREAM_MAXLEN);
