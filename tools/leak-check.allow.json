@@ -441,6 +441,20 @@
       ]
     },
     {
+      "value": "repo1.maven.org",
+      "reason": "مستودع Maven Central العام ومرآة Google الرسمية له: مصدرا جرة openapi-generator التي ينزّلها CI لعميل iOS بإعادة المحاولة ويقبلها ببصمتها المثبّتة",
+      "paths": [
+        ".github/workflows/ios.yml"
+      ]
+    },
+    {
+      "value": "maven-central.storage-download.googleapis.com",
+      "reason": "مستودع Maven Central العام ومرآة Google الرسمية له: مصدرا جرة openapi-generator التي ينزّلها CI لعميل iOS بإعادة المحاولة ويقبلها ببصمتها المثبّتة",
+      "paths": [
+        ".github/workflows/ios.yml"
+      ]
+    },
+    {
       "value": "scripts.sil.org",
       "reason": "رابط رخصة الخطوط OFL داخل نص الرخصة الأصلي",
       "paths": [
@@ -996,6 +1010,13 @@
     {
       "value": "e8c8d7738275d2d9377db953aecbc242262d3620e77fbd3c1491361d9cea6ac8",
       "reason": "مجموع تحقق إصدار tusd العام الذي تتحقق منه خطوة CI قبل الفك",
+      "paths": [
+        ".github/workflows/ios.yml"
+      ]
+    },
+    {
+      "value": "1760050094997b9cc790cc1350be095f15da8c08a996b184d3eadc4ccda5e35e",
+      "reason": "بصمة SHA-256 لجرة openapi-generator-cli 7.26.0 العامة من Maven Central، تتحقق منها خطوة CI قبل استعمالها",
       "paths": [
         ".github/workflows/ios.yml"
       ]
