@@ -34,6 +34,11 @@ class FakeTusd(private val baseUrl: () -> String, private val now: () -> Long) :
     val loseCreateResponseAt = HashSet<Int>()
     /** What `POST /v1/uploads` answers: 409 is a session past `created`, whose repeat under its key gets no fresh token. */
     var sessionCreateStatus = 201
+    /**
+     * Upload tokens past their life. As the real pre-create hook does, a creation with one is refused with 403 and nothing is created;
+     * HEAD and PATCH never check the token (tusd does not), so an upload that exists goes on with it.
+     */
+    val lapsedTokens = HashSet<String>()
     /** The pre-create hook rejects every creation (session not reserved / wrong state) and no upload exists. */
     var rejectCreate = false
     /** PATCH numbers whose body is read and never answered: the client blocks in its read until the socket goes. */
@@ -107,6 +112,7 @@ class FakeTusd(private val baseUrl: () -> String, private val now: () -> Long) :
             }
             path == "/files/" && method == "POST" -> {
                 authorizations.add(request.getHeader("Authorization"))
+                if (request.getHeader("Authorization")?.removePrefix("Bearer ") in lapsedTokens) { creates.incrementAndGet(); return MockResponse().setResponseCode(403) }
                 if (request.getHeader("Authorization") != "Bearer $token") return json(401, "{}")
                 val n = creates.incrementAndGet()
                 if (rejectCreate) return MockResponse().setResponseCode(403)
@@ -119,7 +125,8 @@ class FakeTusd(private val baseUrl: () -> String, private val now: () -> Long) :
             }
             path.startsWith("/files/") -> {
                 authorizations.add(request.getHeader("Authorization"))
-                if (request.getHeader("Authorization") != "Bearer $token") return json(401, "{}")
+                val bearer = request.getHeader("Authorization")?.removePrefix("Bearer ")
+                if (bearer != token && bearer !in lapsedTokens) return json(401, "{}")
                 val id = path.removePrefix("/files/")
                 val store = uploads[id] ?: return MockResponse().setResponseCode(404)
                 when (method) {
