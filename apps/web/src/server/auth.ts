@@ -44,19 +44,17 @@ export async function withSession<T>(id: string, store: SessionStore, config: We
     if (!session) throw new WebError(401, "session_revoked");
     if (Date.parse(session.tokens.expires_at) < Date.now() + 15000) {
       // يحتفظ الخادم بالزوج الجديد خلف معرّف الكوكي الثابت؛ الطلبات المتزامنة لا تعيد استعمال الرمز القديم.
-      try {
-        const result = await upstream(config, undefined, transport, client).POST("/auth/refresh", { body: { refresh_token: session.tokens.refresh_token } });
-        if (result.response.status === 401) throw new WebError(401, "session_revoked");
-        if (!result.response.ok) throw new WebError(503, "temporarily_unavailable");
-        assertSession(result.data);
-        session.tokens = result.data;
-        await store.save(id, session);
-      } catch (error) {
-        // النتيجة المجهولة للتدوير لا تُعاد: إعادة الرمز قد تُبطل سلسلة صالحة عند الخادم.
-        await store.remove(id);
-        if (error instanceof WebError && error.status === 401) throw error;
-        throw new WebError(401, "session_revoked");
-      }
+      // الجلسة تُمحى لرفض صريح من الخادم وحده (4xx غير 408 و429). العطل العابر (5xx، 429، مهلة، انقطاع، ردّ لا يُقرأ) يُرد 503 قابلًا
+      // لإعادة المحاولة والجلسة باقية (ملحق ADR 0014، 2026-12-10): إن كان الخادم قد دوّر الرمز فعلًا فالمحاولة التالية بالقديم يرفضها
+      // صراحةً (إعادة الاستعمال تُبطل السلسلة)، فتُمحى حينها.
+      let result;
+      try { result = await upstream(config, undefined, transport, client).POST("/auth/refresh", { body: { refresh_token: session.tokens.refresh_token } }); }
+      catch { throw new WebError(503, "temporarily_unavailable"); }
+      const status = result.response.status;
+      if (status >= 400 && status < 500 && status !== 408 && status !== 429) { await store.remove(id); throw new WebError(401, "session_revoked"); }
+      if (!result.response.ok) throw new WebError(503, "temporarily_unavailable");
+      try { assertSession(result.data); session.tokens = result.data; } catch { throw new WebError(503, "temporarily_unavailable"); }
+      await store.save(id, session);
     }
     try { return await action(upstream(config, session.tokens.access_token, transport)); }
     catch (error) {

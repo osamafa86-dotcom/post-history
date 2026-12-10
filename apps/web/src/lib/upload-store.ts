@@ -4,7 +4,7 @@
 // واسم الملف ونوعه لا يُحفظان بل يؤخذان من الملف عند إعادة اختياره.
 // رمز الرفع يبقى في ذاكرة الصفحة، ويُعاد بطلب POST /uploads بمفتاح عدم التكرار نفسه ما دامت الجلسة created.
 // عنوان tus قدرة حاملة (SEC-06)، لكنه لا يقبل بايتًا دون رمز ingest لا يصدر إلا لجلسة دخول حية للمستخدم نفسه.
-// يُمسح كل شيء عند الخروج أو الإبطال (clear-private-state).
+// يُمسح كل شيء عند الخروج أو الإبطال (clear-private-state)، ويبقى لصاحبه وحده بعد انتهاء الجلسة الطبيعي.
 /**
  * `create.client_sha256` فارغ حتى تكتمل البصمة: السجل يُكتب قبلها، فإغلاق التبويب أثناءها يترك أثرًا يعيد الملف إلى مادته.
  * `done`: تحقّق الملف وعرف صاحبه ذلك (في هذه الصفحة أو بإقراره في «رفعات لم تكتمل»)؛ يبقى حتى انتهاء الجلسة للمطابقة وحدها.
@@ -15,6 +15,8 @@ export type PendingUpload = {
   session_id?: string; upload_url?: string; endpoint?: string; expires_at?: string; updated_at: number;
   tus?: { part_size: number; ingest: boolean };
   done?: { at: number; receipt: string | null };
+  /** معرّف صاحب الحساب الذي كتبه. */
+  owner?: string;
 };
 const database = "post-history-uploads", store = "pending";
 
@@ -44,19 +46,29 @@ async function run<T>(mode: IDBTransactionMode, action: (objects: IDBObjectStore
 // السجل يعيش بعمر جلسته على الخادم، وما لم تُنشأ له جلسة يوماً واحداً من آخر تحديث.
 const day = 86400000;
 const live = (item: PendingUpload) => (item.expires_at ? Date.parse(item.expires_at) : item.updated_at + day) > Date.now();
+// صاحب الجلسة في هذا التبويب (يضبطه حدّ الجلسة من `/auth/me`، والدخول): كل سجل يُكتب باسمه، وسجل حساب آخر لا يُقرأ ويُمحى. يلزم لأن
+// الانتهاء الطبيعي للجلسة يُبقي السجلات لصاحبها (ملحق ADR 0014)، فلا يجدها حساب آخر يدخل بعده على الحاسوب نفسه (S10).
+let owner: string | null = null;
+export function uploadsBelongTo(user: string | null) { owner = user; }
+const foreign = (item: PendingUpload) => !!item.owner && !!owner && item.owner !== owner;
 
 export async function pendingUploads(): Promise<PendingUpload[]> {
   try {
     const items = await run("readonly", objects => objects.getAll() as IDBRequest<PendingUpload[]>);
-    await Promise.all(items.filter(item => !live(item)).map(item => forgetUpload(item.key)));
-    return items.filter(live).sort((a, b) => b.updated_at - a.updated_at);
+    await Promise.all(items.filter(item => !live(item) || foreign(item)).map(item => forgetUpload(item.key)));
+    return items.filter(item => live(item) && !foreign(item)).sort((a, b) => b.updated_at - a.updated_at);
   } catch { return []; }
 }
 export async function findUpload(key: string): Promise<PendingUpload | undefined> {
-  try { const item = await run("readonly", objects => objects.get(key) as IDBRequest<PendingUpload | undefined>); return item && live(item) ? item : undefined; }
-  catch { return undefined; }
+  try {
+    const item = await run("readonly", objects => objects.get(key) as IDBRequest<PendingUpload | undefined>);
+    if (item && foreign(item)) { await forgetUpload(key); return undefined; }
+    return item && live(item) ? item : undefined;
+  } catch { return undefined; }
 }
-export async function rememberUpload(item: PendingUpload) { try { await run("readwrite", objects => objects.put({ ...item, updated_at: Date.now() })); } catch { /* الاستئناف بعد الإغلاق يتعذر فقط */ } }
+export async function rememberUpload(item: PendingUpload) { try { await run("readwrite", objects => objects.put({ ...item, ...(item.owner || !owner ? {} : { owner }), updated_at: Date.now() })); } catch { /* الاستئناف بعد الإغلاق يتعذر فقط */ } }
+/** بعد الدخول: سجلات حساب آخر (بقيت بعد انتهاء جلسته) تُمحى، وما لصاحب الدخول يبقى ليستأنفه. */
+export async function keepUploadsOf(user: string) { uploadsBelongTo(user); await pendingUploads(); }
 /** الملف تحقّق: يبقى سجله للمطابقة وحدها (لا يُستأنف ولا يُعرض بين ما لم يكتمل). */
 export async function markDone(key: string, receipt: string | null) {
   const item = await findUpload(key);

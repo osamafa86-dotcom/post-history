@@ -36,6 +36,7 @@ import { formBodyLimit } from "@/lib/form-admin";
 import { adminRead, adminReadPath } from "./admin";
 import { completeInvite, confirmInvite } from "./invite";
 import { accountPublic, accountRead, accountReadPath, accountWrite, accountWritePath, publicAccountPaths } from "./account";
+import { remainingHeader } from "@/lib/session-clock";
 
 const privateHeaders = { "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache", "Vary": "Cookie" };
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: privateHeaders });
@@ -144,7 +145,12 @@ async function respond(request: NextRequest, path: string, deps?: Deps): Promise
       // نصوص القالب ثنائية اللغة حتى 4000 حرف لكل حقل؛ أكبر من حد إجراءات المراجعة.
       // القائمة المقترحة حتى 50 وسمًا بأربعين نقطة ترميز (حتى 4 بايتات لكلٍّ منها) تتجاوز 8 KiB.
       if (isWrite) return reviewAction(request, path, api, me, await bodyOf(request, path.startsWith("license-templates") ? 65536 : /^materials\/[0-9a-f-]{36}\/listing$/i.test(path) ? 262144 : path === "tag-suggestions" ? 16384 : 8192), config!);
-      if (path === "auth/me") return json(safeMe(me));
+      // ما بقي من عمر الجلسة المطلق بالثواني: المتصفح يعرف به أن 401 عند نهايته انتهاءٌ طبيعي لا إبطال، وينبّه قبله من يرفع (ملحق ADR 0014).
+      if (path === "auth/me") {
+        const response = json(safeMe(me)), stored = await store.read(id);
+        if (stored) response.headers.set(remainingHeader, String(Math.max(0, Math.floor((stored.deadline - Date.now()) / 1000))));
+        return response;
+      }
       if (path === "admin/settings/reporter-identity") {
         if (!hasRole(me, "system_admin")) throw new WebError(403, "request_failed");
         if (request.nextUrl.search) throw new WebError(400, "request_failed");

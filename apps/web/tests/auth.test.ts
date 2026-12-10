@@ -73,11 +73,36 @@ describe("BFF session boundary", () => {
     const work = () => withSession(id, store, config, async api => requireOk(await api.GET("/auth/me")), fetch);
     expect(await Promise.all([work(), work(), work()])).toHaveLength(3); expect(refreshes).toBe(1);
   });
-  it("never retries a refresh with an unknown response", async () => {
-    const store = new MemoryStore(), id = await store.create({ ...tokens(), expires_at: new Date(0).toISOString() }); let calls = 0;
-    const fetch = transport(() => { calls++; throw new Error("Network failure with secret"); });
-    await expect(withSession(id, store, config, async () => 1, fetch)).rejects.toMatchObject({ status: 401, code: "session_revoked" });
-    expect(await store.read(id)).toBeNull(); expect(calls).toBe(1);
+  it("keeps the session through a refresh that fails on the way (no answer, 5xx, 429, unreadable), retrying it only on the next request", async () => {
+    for (const fail of [() => { throw new Error("Network failure with secret"); }, () => response({ code: "unavailable" }, 503), () => response({}, 502), () => response({ code: "rate_limited" }, 429), () => response({ access_token: "only-half" })]) {
+      const store = new MemoryStore(), id = await store.create({ ...tokens(), expires_at: new Date(0).toISOString() }); let calls = 0;
+      const fetch = transport(() => { calls++; return fail(); });
+      await expect(withSession(id, store, config, async () => 1, fetch)).rejects.toMatchObject({ status: 503, code: "temporarily_unavailable" });
+      expect(await store.read(id)).not.toBeNull(); expect(calls).toBe(1);
+      // وعلى الـBFF: 503 بلا مسح للكوكي، والمتصفح لا يُخرج صاحبه
+      const result = await handle(request("auth/me", id), "auth/me", { config, store, fetch });
+      expect(result.status).toBe(503); expect(await result.json()).toEqual({ code: "temporarily_unavailable" }); expect(result.headers.get("set-cookie")).toBeNull();
+      // المحاولة التالية تدوّر وتكمل
+      const healed = await withSession(id, store, config, async api => requireOk(await api.GET("/auth/me")), transport(r => response(r.url.endsWith("/auth/refresh") ? tokens() : me)));
+      expect(healed).toMatchObject({ user_id: me.user_id });
+    }
+  });
+  it("clears the session when the server refuses the refresh outright", async () => {
+    for (const status of [401, 403]) {
+      const store = new MemoryStore(), id = await store.create({ ...tokens(), expires_at: new Date(0).toISOString() });
+      const result = await handle(request("auth/me", id), "auth/me", { config, store, fetch: transport(() => response({ code: "unauthorized" }, status)) });
+      expect(result.status).toBe(401); expect(await result.json()).toEqual({ code: "session_revoked" });
+      expect(result.headers.get("set-cookie")).toContain("Max-Age=0"); expect(await store.read(id)).toBeNull();
+    }
+  });
+  it("tells the browser how long the session has left, on /auth/me alone", async () => {
+    const store = new MemoryStore(), id = await store.create(tokens());
+    const deadline = (await store.read(id))!.deadline;
+    const result = await handle(request("auth/me", id), "auth/me", { config, store, fetch: transport(() => response(me)) });
+    const left = Number(result.headers.get("X-Session-Remaining"));
+    expect(left).toBeGreaterThan(0); expect(Math.abs(left - (deadline - Date.now()) / 1000)).toBeLessThan(3);
+    const other = await handle(request("materials", id), "materials", { config, store, fetch: transport(r => response(r.url.endsWith("/auth/me") ? me : { items: [], next_cursor: null })) });
+    expect(other.headers.get("X-Session-Remaining")).toBeNull();
   });
   it("preserves the session if the all-device logout is not acknowledged", async () => {
     const store = new MemoryStore(), id = await store.create(tokens());

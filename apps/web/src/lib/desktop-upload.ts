@@ -150,9 +150,10 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
           const data = await bff<IngestToken>("POST", `uploads/${sessionId}/web-ingest-token`);
           ingest = { token: data.token, expires: Date.parse(data.expires_at) };
         } catch (error) {
-          // 401 = جلسة الدخول أُبطلت: يتوقف الرفع ولا يُعاد (SEC-01). 404/409 = جلسة الرفع لم تعد تقبل.
+          // 401 = جلسة الدخول انتهت أو أُبطلت: يتوقف النقل ولا يُعاد، ولا يُنهى رفع tus (ما وصل يبقى على الخادم)، والسجل لصفحة الرفع تقرّره
+          // بسبب الخروج: الانتهاء الطبيعي يبقيه للاستئناف، والإبطال والخروج يمحوانه. 404/409 = جلسة الرفع لم تعد تقبل.
           stopped = error instanceof BffError ? error.status === 401 ? "session_revoked" : [404, 409].includes(error.status) ? "not_accepted" : "network" : "network";
-          if (stopped !== "network") uppy?.cancelAll();
+          if (stopped === "not_accepted") uppy?.cancelAll();
           throw error;
         }
       }
@@ -197,7 +198,8 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
         try { const session = await bff<SessionView>("GET", `uploads/${sessionId}`); emit({ session }); if (session.state === "failed") stopped = failureOf(session); }
         catch (error) { if (error instanceof BffError && error.status === 401) stopped = "session_revoked"; }
       }
-      if (stopped && stopped !== "network") { await forgetUpload(key); if (stopped === "session_revoked") window.dispatchEvent(new Event("session-revoked")); }
+      if (stopped === "session_revoked") window.dispatchEvent(new Event("session-revoked"));
+      else if (stopped && stopped !== "network") await forgetUpload(key);
       return emit({ phase: "failed", failure: stopped ?? "network" });
     }
     emit({ sent: file.size });
