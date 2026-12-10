@@ -8,7 +8,7 @@ import type { Material, TransitionRecord } from "@/lib/types";
 import { timecode } from "@/lib/editor";
 import { hasInvalidFile, cardMedia, dayKind, durationLabel, groupMaterials, materialDuration, matchesFilter, mineCounts, mineFilters, mineBucket, mineBuckets, type MineFilter, type MineGroup, type MineGrouping, monthName, timeSections, type MineSection, needsAction } from "@/lib/my-materials";
 import { useUser } from "./session-boundary";
-import { StateBadge } from "./states";
+import { MediaCheckBadge, StateBadge } from "./states";
 import { EmptyState, ErrorState } from "./empty-state";
 import { Icon } from "./icon";
 
@@ -114,7 +114,7 @@ function Group({ group, grouping, notes, locale }: { group: MineGroup; grouping:
   </section>;
 }
 
-/** بطاقة المادة (`MediaCard`): الوسيط ومدته وأيقونة نوعه، ثم العنوان، ثم الحالات الثلاث منفصلة بأيقونة وكلمة. */
+/** بطاقة المادة (`MediaCard`): الوسيط ومدته وأيقونة نوعه، ثم العنوان، ثم الحالات الثلاث منفصلة بأيقونة وكلمة، و«ملف غير صالح» بجانب الفنية. */
 function Card({ item, note, locale, nested }: { item: Material; note: TransitionRecord | null | undefined; locale: Locale; nested?: boolean }) {
   const m = messages[locale], t = m.mine, media = cardMedia(item), ms = item.material_types.includes("photos") ? null : materialDuration(item), duration = ms ? durationLabel(ms) : null;
   const [broken, setBroken] = useState(false), href = `/${locale}/materials/${item.id}`, urgent = item.priority === "urgent";
@@ -129,7 +129,7 @@ function Card({ item, note, locale, nested }: { item: Material; note: Transition
     <div className="mine-body">
       <p className="mine-title"><Link className="material-link" prefetch={false} href={href}>{item.title}</Link></p>
       <p className="mine-flags">{urgent && <span className="priority-pill urgent"><Icon name="bolt" size={12} />{m.states.priority.urgent}</span>}{media.kind === "sensitive" && <span className="badge sensitive"><Icon name="shield" size={12} />{t.sensitive}</span>}</p>
-      <ul className="mine-states" aria-label={m.shell.inbox.states}>{(["technical_state", "editorial_state", "rights_state"] as const).map(track => <li key={track}><StateBadge track={track} value={item[track]} locale={locale} /></li>)}</ul>
+      <ul className="mine-states" aria-label={m.shell.inbox.states}>{(["technical_state", "editorial_state", "rights_state"] as const).map(track => <li key={track}><StateBadge track={track} value={item[track]} locale={locale} />{track === "technical_state" && <> <MediaCheckBadge material={item} locale={locale} /></>}</li>)}</ul>
       {note !== undefined && <Note note={note} locale={locale} />}
     </div>
   </li>;

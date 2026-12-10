@@ -112,3 +112,28 @@ test("a file that is not valid media says so on the material, to its reporter an
   await expect(staff.getByTestId("file-invalid")).toHaveText(`${ar.mediaInvalid.file} ${ar.mediaInvalid.staff}`); await expect(staff.getByTestId("preview-preparing")).toContainText(ar.mediaInvalid.preview);
   await expect(staff.getByTestId("owner-invalid")).toHaveCount(0); await staff.context().close();
 });
+
+test("an invalid file shows red beside the technical state in the inbox, on «my materials» and on the material page, and the receipt promises no more than the fingerprint", async ({ page, request, browser }) => {
+  const { id, title } = await (await request.post(`${api}/__test/invalid-file`)).json() as { id: string; title: string }, badge = ar.mediaInvalid.badge;
+  expect(title).toBeTruthy();
+  await login(page);
+  // «موادي»: بطاقتها تحمل «ملف غير صالح» بجانب «تم التحقق»، وبطاقة سليمة لا تحمله
+  const card = page.getByTestId("mine-row").filter({ hasText: title }).first(); await expect(card).toBeVisible();
+  const technical = card.locator("li").filter({ has: page.locator("[data-track='technical_state']") });
+  await expect(technical.locator("[data-track='technical_state']")).toHaveText(ar.states.technical_state.verified); await expect(technical.getByTestId("media-invalid-badge")).toHaveText(badge);
+  await expect(page.getByTestId("mine-row").getByTestId("media-invalid-badge")).toHaveCount(1);
+  // صفحة المادة: بطاقة المسار الفني بالشارتين
+  await card.getByRole("link", { name: title }).click(); await expect(page).toHaveURL(new RegExp(`/ar/materials/${id}$`));
+  const states = page.locator(".states-card"); await expect(states.locator("[data-track='technical_state']")).toHaveText(ar.states.technical_state.verified);
+  await expect(states.getByTestId("media-invalid-badge")).toHaveText(badge); await expect(states.locator(".state-card").first().getByTestId("media-invalid-badge")).toBeVisible();
+  // الوارد عند الطاقم: صفّها وحده يحمل الشارة بجانب الحالة الفنية
+  const staff = await (await browser.newContext({ baseURL: new URL(page.url()).origin })).newPage(); await login(staff, "reviewer");
+  await staff.goto("/ar/inbox"); const row = staff.getByTestId("material-row").filter({ hasText: title });
+  await expect(row.locator(".row-states").getByTestId("media-invalid-badge")).toHaveText(badge); await expect(row.locator(".row-states [data-track='technical_state']")).toHaveText(ar.states.technical_state.verified);
+  await expect(staff.locator(".row-states").getByTestId("media-invalid-badge")).toHaveCount(1);
+  // على الهاتف تُخفى شارات الحالات، فتبقى الشارة بجانب العنوان
+  await staff.setViewportSize({ width: 390, height: 844 }); await expect(row.locator(".row-title").getByTestId("media-invalid-badge")).toBeVisible(); await expect(row.locator(".row-states")).toBeHidden();
+  await staff.context().close();
+  // الإيصال عند الوصول يقول ما ثبت (البصمة) وأن فحص الوسائط جارٍ
+  expect(ar.upload.receiptTitle).toContain("فحص الوسائط جارٍ"); expect(ar.upload.receiptTitle).not.toContain("تحقّقنا");
+});

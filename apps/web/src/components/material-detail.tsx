@@ -10,7 +10,7 @@ import { internalNames } from "@/lib/work-name";
 import { actorLabel, historyNote, lastEvents, timecode, timeline, type Track } from "@/lib/editor";
 import { hasRole, stateColumn, tracks } from "@/lib/review";
 import { useUser } from "./session-boundary";
-import { photographer, StateBadge } from "./states";
+import { MediaCheckBadge, photographer, StateBadge } from "./states";
 import { DynamicForm } from "./dynamic-form";
 import { MediaPreview } from "./media-preview";
 import { Contributors, ReviewActions } from "./review-actions";
@@ -91,7 +91,7 @@ export function MaterialDetail({ locale, id }: { locale: Locale; id: string }) {
         <section className="card states-card" aria-labelledby="states-title"><h2 id="states-title">{w.states}</h2>
           <div className="state-grid">{tracks.map(track => <button type="button" key={track} className={`state-card track-${track}`} aria-pressed={filter === track} onClick={() => setFilter(current => current === track ? null : track)}>
             <span className="state-card-text"><span className="state-card-title">{names[track]}</span><small>{last[track] ? `${formatDate(last[track]!.occurred_at, locale)}` : m.material.noEvent}</small></span>
-            <StateBadge track={stateColumn[track]} value={material[stateColumn[track]]} locale={locale} /></button>)}</div>
+            <span className="state-card-badges"><StateBadge track={stateColumn[track]} value={material[stateColumn[track]]} locale={locale} />{track === "technical" && <MediaCheckBadge material={material} locale={locale} />}</span></button>)}</div>
           <p className="caption">{w.statesHelp}</p></section>
         {/* المراسل بلا دور مكتب: أفعاله في شريط صاحب المادة أعلى الصفحة، فلا بطاقة «الخطوة التالية» بلغة الطاقم. */}
         {!staffless && <ReviewActions key={`${material.id}:${tag}`} locale={locale} material={material} tag={tag} editing={() => { editing.current = true; }} reload={reload} notify={setToast} draft={transitionDraft} keepDraft={setTransitionDraft} />}

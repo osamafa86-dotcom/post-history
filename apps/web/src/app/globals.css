@@ -654,6 +654,9 @@ html.board-display .main-content { max-width: none; padding: 0; }
 .badge.state.muted { color: var(--v2-c-state-muted); }
 .badge.state.brand { color: var(--v2-c-state-brand); }
 .badge.state.danger { color: var(--v2-c-state-danger); }
+/* «ملف غير صالح» بجانب عنوان صف الوارد على الهاتف وحده، حيث تُخفى شارات الحالات؛ على المكتب يظهر بجانب الحالة الفنية. */
+.row-title .row-flag { display: none; }
+.state-card-badges { display: grid; gap: var(--v2-space-1); justify-items: end; }
 .inbox-list .pagination { border: 0; padding: var(--v2-space-3) 0; }
 
 /* شريط العاجل (B1) بنمط v2: حدّ وأيقونة وكلمة، لا لوح أحمر يغلب الصفحة. */
@@ -804,6 +807,7 @@ p.alert.urgent { display: block; padding: var(--v2-space-4); }
   .row-thumb, .skeleton.thumb { inline-size: 72px; block-size: 72px; }
   .inbox-row .material-link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .row-states, .tag-list:not(.large), .row-meta .receipt { display: none; }
+  .row-title .row-flag { display: inline-flex; margin-inline-start: var(--v2-space-2); }
   .row-actions { align-self: start; }
   .empty-state { padding: var(--v2-space-9) var(--v2-space-5); }
 }
