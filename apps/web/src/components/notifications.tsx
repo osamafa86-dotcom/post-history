@@ -21,7 +21,7 @@ const state = (n: Notification) => n.acknowledged_at || n.state === "acknowledge
 
 /**
  * صفحة الإشعارات الكاملة (B4، وv2 في ADR 0103) بنمط W10 على مساحة الصفحة: تبويبات الكل/مهامي/المتجر، وأقسام «يحتاج إقرارًا» ثم اليوم وأمس
- * وأقدم، والبنود مجمّعة بالمادة خلال 24 ساعة، لكلٍّ أيقونة وكلمة نوعه وحالته؛ والمعاينة بجانبها على المكتب. j/k للتنقل وEnter للفتح وa للإقرار.
+ * وأقدم، والبنود مجمّعة بالمادة خلال 24 ساعة (إلا طلب التعديل والرفض: صف لكلٍّ)، لكلٍّ أيقونة وكلمة نوعه وحالته؛ والمعاينة بجانبها على المكتب. j/k للتنقل وEnter للفتح وa للإقرار.
  */
 export function Notifications({ locale }: { locale: Locale }) {
   const m = messages[locale], t = m.notice, b = m.shell.bell, mutation = useMutation(), list = useRef<HTMLUListElement>(null), router = useRouter(), me = useUser();

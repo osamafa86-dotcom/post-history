@@ -1,6 +1,6 @@
 import type { Material, Notification, TransitionRecord } from "./types";
 import { tracks } from "./review";
-import { asksAck } from "./notification-kind";
+import { asksAck, standsAlone } from "./notification-kind";
 import { messages, type Locale } from "./i18n";
 import { accountName } from "./work-name";
 
@@ -66,11 +66,14 @@ export type Section = "needsAck" | "today" | "yesterday" | "older";
 const needsAck = (n: Notification) => n.priority === "urgent" && asksAck(n);
 const unread = (n: Notification) => !n.read_at && (n.state === "sent" || n.state === "delivered");
 
-/** إشعارات المادة نفسها خلال 24 ساعة صف واحد بعدّاد، والأقسام: يحتاج إقرارًا ثم اليوم وأمس وأقدم. */
+/**
+ * إشعارات المادة نفسها خلال 24 ساعة صف واحد بعدّاد، إلا طلب التعديل والرفض فلكلٍّ صفه (`standsAlone`)؛ والأقسام: يحتاج إقرارًا ثم اليوم وأمس
+ * وأقدم.
+ */
 export function groupNotifications(items: Notification[], now: number) {
   const sorted = [...items].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)), groups: NotificationGroup[] = [];
   for (const item of sorted) {
-    const into = item.material_id ? groups.find(g => g.head.material_id === item.material_id && Date.parse(g.head.created_at) - Date.parse(item.created_at) < 86400000) : undefined;
+    const into = item.material_id && !standsAlone(item) ? groups.find(g => !standsAlone(g.head) && g.head.material_id === item.material_id && Date.parse(g.head.created_at) - Date.parse(item.created_at) < 86400000) : undefined;
     if (into) { into.items.push(item); into.needsAck ||= needsAck(item); into.unread ||= unread(item); }
     else groups.push({ key: item.id, items: [item], head: item, needsAck: needsAck(item), unread: unread(item) });
   }

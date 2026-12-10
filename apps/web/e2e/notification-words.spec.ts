@@ -29,6 +29,21 @@ test("a reporter reads what happened to each material, urgent beside the word, a
   await expect(page.getByTestId("bell-count")).toHaveCount(0);
 });
 
+test("a change request and a rejection each keep a row naming the material, under newer news about it", async ({ page, request }) => {
+  await request.post(`${api}/__test/notices?for=journey`);
+  await signIn(page, "reporter"); await expect(page.getByTestId("bell-count")).toHaveText("6");
+  await page.goto("/ar/notifications"); await expect(rows(page)).toHaveCount(5);
+  // الأحدث «قُبلت» يجمع «شوهدت» وحدها؛ طلبا التعديل والرفض لكلٍّ صفه بعنوان مادته ولا عدّاد عليه
+  await expect(rows(page).first()).toContainText(k.accepted); await expect(rows(page).first()).toContainText("+1");
+  const changes = rows(page).filter({ hasText: k.changes }), rejected = rows(page).filter({ hasText: k.rejected });
+  await expect(changes).toHaveCount(2); await expect(rejected).toHaveCount(1);
+  for (const row of [changes.nth(0), changes.nth(1), rejected]) { await expect(row.getByTestId("notice-title")).toHaveText(/\S/); await expect(row).not.toContainText("+"); }
+  // والجرس بند لكل تنبيه
+  await page.getByRole("button", { name: new RegExp(`^${ar.shell.bell.open}`) }).click();
+  const panel = page.getByTestId("notifications-panel"); await expect(panel.getByTestId("bell-item")).toHaveCount(6);
+  await expect(panel.getByTestId("bell-item").filter({ hasText: k.changes })).toHaveCount(2); await expect(panel.getByTestId("bell-item").filter({ hasText: k.rejected })).toHaveCount(1);
+});
+
 test("staff see an arriving material as an arrival with its title, and only what they may read", async ({ page, request }) => {
   await request.post(`${api}/__test/notices?for=staff`);
   await signIn(page); await expect(page.getByTestId("bell-count")).toHaveText("4");
