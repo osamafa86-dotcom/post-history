@@ -218,6 +218,13 @@ const server = createServer(async (req, res) => {
         { ...row(2, "order.status_changed", ""), material_id: null, title: "تغيّرت حالة الطلب ORD-2026-7K3M9Q2X never-display-canary" } as Notification);
       return send({ ok: true });
     }
+    // مادة مرّت بـ: شوهدت ← طُلب تعديلها مرتين ← قُبلت، وأخرى شوهدت ثم رُفضت: طلب التعديل والرفض صفّان مستقلان لا يبتلعهما خبر أحدث
+    if (url.searchParams.get("for") === "journey") {
+      notifications.splice(0, notifications.length,
+        row(1, "material.accepted", materials[0].id), row(3, "material.change_requested", materials[0].id), row(5, "material.change_requested", materials[0].id), row(7, "material.acknowledged", materials[0].id),
+        row(2, "material.rejected", materials[1].id), row(4, "material.acknowledged", materials[1].id));
+      return send({ ok: true });
+    }
     notifications.splice(0, notifications.length, ...(url.searchParams.get("for") === "reporter" ? [
       row(1, "material.change_requested", materials[0].id, { priority: "urgent" }), row(2, "material.rejected", materials[1].id), row(3, "material.accepted", materials[2].id),
       row(4, "upload.verified", materials[3].id), row(5, "material.acknowledged", materials[4].id), row(6, "material.published", materials[5].id),

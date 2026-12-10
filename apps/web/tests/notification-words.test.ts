@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksAck, notificationKind, ownerNews } from "../src/lib/notification-kind";
+import { asksAck, notificationKind, ownerNews, standsAlone } from "../src/lib/notification-kind";
 import { groupNotifications } from "../src/lib/editor";
 import { defaultFanout, pendingChannels, ruleEvents } from "../src/lib/notification-policy";
 import { reasonReaches } from "../src/lib/review";
@@ -42,6 +42,22 @@ describe("a notification says what happened", () => {
     expect(asksAck(note({ type: "material.urgent_received", priority: "urgent", assignment_state: "assigned" }))).toBe(true);
     expect(groupNotifications([note({ type: "material.urgent_received", priority: "urgent", assignment_state: "assigned" })], Date.parse("2026-11-15T10:00:00Z"))[0].name).toBe("needsAck");
     expect(asksAck(note({ type: "material.urgent_received", priority: "urgent", state: "acknowledged" }))).toBe(false);
+  });
+  it("gives a change request and a rejection a row of their own, never folded into the material's other news nor into each other", () => {
+    const now = Date.parse("2026-11-15T10:00:00Z"), at = (minutes: number) => new Date(now - minutes * 60000).toISOString(), m1 = "20000000-0000-4000-8000-000000000001", m2 = "20000000-0000-4000-8000-000000000002";
+    const id = (n: number) => `70000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+    const items = [
+      note({ id: id(1), type: "material.acknowledged", material_id: m1, created_at: at(50) }), note({ id: id(2), type: "material.change_requested", material_id: m1, created_at: at(40), priority: "urgent" }),
+      note({ id: id(3), type: "material.change_requested", material_id: m1, created_at: at(30) }), note({ id: id(4), type: "material.accepted", material_id: m1, created_at: at(10) }),
+      note({ id: id(5), type: "material.acknowledged", material_id: m2, created_at: at(25) }), note({ id: id(6), type: "material.rejected", material_id: m2, created_at: at(20) }),
+    ];
+    const groups = groupNotifications(items, now).flatMap(s => s.groups);
+    expect(groups.map(g => g.items.map(n => n.id))).toEqual([[id(4), id(1)], [id(6)], [id(5)], [id(3)], [id(2)]]);
+    expect(groups.filter(g => g.items.some(standsAlone)).every(g => g.items.length === 1)).toBe(true);
+    for (const type of ["material.change_requested", "material.rejected"]) expect(standsAlone(note({ type }))).toBe(true);
+    for (const type of ["material.acknowledged", "material.accepted", "material.published", "upload.verified", "material.created"]) expect(standsAlone(note({ type }))).toBe(false);
+    // ما سواهما يبقى مجمّعًا بالمادة كما كان
+    expect(groupNotifications([note({ id: id(7), type: "material.published", created_at: at(5) }), note({ id: id(8), type: "material.accepted", created_at: at(6) })], now)[0].groups[0].items).toHaveLength(2);
   });
   it("names the link of a recovery request and of a task", () => {
     for (const m of [ar, en]) { expect(m.notice.openRequest).toBeTruthy(); expect(m.notice.openRequest).not.toBe(m.notice.open); }

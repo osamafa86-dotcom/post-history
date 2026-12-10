@@ -41,6 +41,11 @@ const byType: Record<string, { word: KindWord; icon: IconName }> = {
 };
 /** ما يصل صاحب المادة خبرًا عن مادته: لا يُطلب منه إقرار ولو كانت عاجلة. */
 export const ownerNews = ["material.acknowledged", "material.change_requested", "material.rejected", "material.accepted", "material.published", "upload.verified"] as const;
+/**
+ * ما يطلب من صاحب المادة عملًا أو يحسم أمرها (طلب التعديل والرفض): صف مستقل في صفحة التنبيهات، لا يُجمَّع مع تنبيهات مادته الأخرى ولا مع مثله، فلا
+ * يغيب تحت خبر أحدث عن المادة نفسها (ملحق ADR 0121).
+ */
+export const standsAlone = (n: Pick<Notification, "type">) => n.type === "material.change_requested" || n.type === "material.rejected";
 /** هل يُعرض «إقرار الاطّلاع»: لا لخبر صاحب المادة، ولا لما أُقرّ. */
 export const asksAck = (n: Pick<Notification, "type" | "state" | "acknowledged_at">) => !(ownerNews as readonly string[]).includes(n.type) && !n.acknowledged_at && n.state !== "acknowledged";
 /**
