@@ -15,7 +15,12 @@ const weak = (n: number) => `W/"${n}"`, strong = (n: number) => `"${n}"`;
 describe("strong tag normalization", () => {
   it("strips an uppercase W/ and spaces, and keeps the strong form only", () => {
     expect(strongTag(weak(7))).toBe(strong(7)); expect(strongTag(` ${weak(7)} `)).toBe(strong(7)); expect(strongTag(strong(7))).toBe(strong(7));
-    for (const bad of ["w/\"7\"", "W/7", "7", "\"a\"", "W/W/\"7\"", "*", "", null, undefined]) expect(strongTag(bad)).toBeNull();
+    for (const bad of ["w/\"7\"", "W/7", "7", "\"a\"", "W/W/\"7\"", "*", "", null, undefined, "\"7-\"", "\"7-gzip-x\"", "\"-gzip\"", "W/\"7-\""]) expect(strongTag(bad)).toBeNull();
+  });
+  it("strips one encoder suffix that the edge appends, weakened or not", () => {
+    for (const sent of ["\"7-gzip\"", "W/\"7-zstd\"", "\"7-br\""]) expect(strongTag(sent)).toBe(strong(7));
+    for (const sent of ["\"7-gzip\"", "W/\"7-gzip\""]) expect(withStrongEtag(new Response("x", { headers: { ETag: sent } })).headers.get("ETag")).toBe(strong(7));
+    const malformed = new Response("x", { headers: { ETag: "\"7-\"" } }); expect(withStrongEtag(malformed)).toBe(malformed);
   });
   it("rebuilds a response with a strong ETag and the same body, status and other headers", async () => {
     const original = new Response("{\"a\":1}", { status: 201, headers: { ETag: weak(7), "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -52,12 +57,18 @@ async function call(path: string, options: { method?: string; body?: unknown; he
 }
 
 describe("BFF with a weak If-Match from the browser", () => {
+  it("accepts an encoder suffix from the edge and forwards \"7\"", async () => {
+    for (const sent of ["\"7-gzip\"", "W/\"7-gzip\""]) {
+      const { result, calls } = await call("tag-suggestions", { method: "PUT", body: { tags: ["أ"] }, headers: { "If-Match": sent }, upstream: () => Response.json({ tags: ["أ"], version: 8, updated_at: "2026-12-10T09:00:00Z" }) });
+      expect(result.status).toBe(200); expect(calls[0].headers.get("If-Match")).toBe(strong(7));
+    }
+  });
   it("accepts W/\"7\" and forwards \"7\"", async () => {
     const { result, calls } = await call("tag-suggestions", { method: "PUT", body: { tags: ["أ"] }, headers: { "If-Match": weak(7) }, upstream: () => Response.json({ tags: ["أ"], version: 8, updated_at: "2026-12-10T09:00:00Z" }) });
     expect(result.status).toBe(200); expect(calls[0].headers.get("If-Match")).toBe(strong(7)); expect(result.headers.get("ETag")).toBe(strong(8));
   });
   it("still refuses a malformed tag before the server", async () => {
-    for (const bad of ["w/\"7\"", "W/7"]) {
+    for (const bad of ["w/\"7\"", "W/7", "\"7-gzip-x\""]) {
       const { result, calls } = await call("tag-suggestions", { method: "PUT", body: { tags: ["أ"] }, headers: { "If-Match": bad } });
       expect(result.status).toBe(428); expect(calls).toHaveLength(0);
     }
