@@ -209,7 +209,7 @@ describe('materials (/v1/materials)', () => {
         .write('post', `/v1/materials/${m.id}/transitions`, { track: 'editorial', to: 'acknowledged', reason: 'seen', note_timecode_ms: 42000 })
         .expect(200);
       expect(res.body.editorial_state).toBe('acknowledged');
-      const log = await as(reporterA).get(`/v1/materials/${m.id}/transitions`).expect(200);
+      const log = await as(supervisorA).get(`/v1/materials/${m.id}/transitions`).expect(200);
       expect(log.body.items).toEqual([
         expect.objectContaining({ track: 'editorial', from: 'inbox', to: 'acknowledged', reason: 'seen', actor_id: supervisorA.id, note_timecode_ms: 42000 }),
       ]);
@@ -224,6 +224,42 @@ describe('materials (/v1/materials)', () => {
         to: 'acknowledged',
         note_timecode_ms: 42000,
       });
+    });
+
+    it('history gives the owner the reasons that reach them and their own, staff every reason and actor', async () => {
+      const m = await create(reporterA);
+      const move = (a: Actor, track: string, to: string, reason: string, note_timecode_ms?: number) =>
+        as(a).write('post', `/v1/materials/${m.id}/transitions`, { track, to, reason, ...(note_timecode_ms === undefined ? {} : { note_timecode_ms }) }).expect(200);
+      await move(supervisorA, 'editorial', 'acknowledged', 'internal: checking the caller', 1000);
+      await move(supervisorA, 'editorial', 'reviewing', 'internal: source to verify');
+      await move(supervisorA, 'editorial', 'needs_changes', 'reshoot the intro', 5000);
+      await move(reporterA, 'editorial', 'reviewing', 'reshot it');
+      await move(rights, 'rights', 'documented', 'internal: contract on file');
+      const hidden = { reason: '', note_timecode_ms: null, actor_id: null, actor_name: null };
+
+      const owner = (await as(reporterA).get(`/v1/materials/${m.id}/transitions`).expect(200)).body.items;
+      const valid = schemaValidator('TransitionRecord');
+      for (const item of owner) expect(valid(item) ? [] : valid.errors).toEqual([]);
+      expect(owner.map((t: { to: string }) => t.to)).toEqual(['acknowledged', 'reviewing', 'needs_changes', 'reviewing', 'documented']);
+      expect(owner[0]).toMatchObject(hidden);
+      expect(owner[1]).toMatchObject(hidden);
+      expect(owner[2]).toMatchObject({ reason: 'reshoot the intro', note_timecode_ms: 5000, actor_id: supervisorA.id, actor_name: null });
+      expect(owner[3]).toMatchObject({ reason: 'reshot it', actor_id: reporterA.id, actor_name: null });
+      expect(owner[4]).toMatchObject(hidden);
+      expect(JSON.stringify(owner)).not.toContain('internal:');
+
+      // الطاقم الذي يقرأ المادة يأخذ كل سبب ومنفّذه
+      for (const reader of [supervisorA, editor, rights]) {
+        const staff = (await as(reader).get(`/v1/materials/${m.id}/transitions`).expect(200)).body.items;
+        expect(staff.map((t: { reason: string; actor_id: string }) => [t.reason, t.actor_id])).toEqual([
+          ['internal: checking the caller', supervisorA.id],
+          ['internal: source to verify', supervisorA.id],
+          ['reshoot the intro', supervisorA.id],
+          ['reshot it', reporterA.id],
+          ['internal: contract on file', rights.id],
+        ]);
+        expect(staff[0].note_timecode_ms).toBe(1000);
+      }
     });
 
     it('rejects transitions outside the table with 409 invalid_transition and details', async () => {
