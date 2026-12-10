@@ -1,3 +1,4 @@
+import { strongTag } from "@/lib/etag";
 import { NextResponse } from "next/server";
 import type { components } from "@/generated/schema";
 import type { Me } from "@/lib/types";
@@ -21,9 +22,9 @@ export async function materialEdit(request: Request, path: string, api: Api, me:
   if (!uuid.test(id)) throw new WebError(404, "request_failed");
   if (new URL(request.url).search) throw new WebError(400, "request_failed");
   if (!hasRole(me, "reporter")) throw new WebError(403, "request_failed");
-  const key = request.headers.get("Idempotency-Key"), tag = request.headers.get("If-Match");
+  const key = request.headers.get("Idempotency-Key"), tag = strongTag(request.headers.get("If-Match"));
   if (!key || !uuid.test(key)) throw new WebError(400, "request_failed");
-  if (!tag || !/^"[0-9]{1,19}"$/.test(tag)) throw new WebError(428, "version_required");
+  if (!tag) throw new WebError(428, "version_required");
   const input = editInput(body);
   if (!input) throw new WebError(422, "request_failed");
   const current = requireOk(await api.GET("/materials/{id}", { params: { path: { id } } }));

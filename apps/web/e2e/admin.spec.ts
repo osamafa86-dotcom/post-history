@@ -80,6 +80,20 @@ test("A2 merges a reporter tag into its suggested twin after a confirmation that
   await page.screenshot({ path: ".artifacts/a2-tags-ar.png", fullPage: true });
 });
 
+// شبكة توزيع ضاغطة بين المتصفح والـBFF تُضعف ETag (ADR 0103، ملحق الوسم الضعيف): يحاكيها الاعتراض هنا، والكتابة تمرّ بوسم قوي.
+test("A2 suggested list still saves when a compressing proxy weakens the ETag", async ({ page }) => {
+  await page.route("**/api/bff/tag-suggestions", async route => {
+    const response = await route.fetch(), tag = response.headers()["etag"];
+    await route.fulfill({ response, headers: { ...response.headers(), ...(tag ? { etag: `W/${tag}` } : {}) } });
+  });
+  await login(page, "admin", "en"); await page.getByRole("link", { name: en.tags.nav, exact: true }).click();
+  const panel = page.getByTestId("suggestions"); await expect(panel.getByTestId("suggestion")).toHaveCount(6);
+  await page.getByRole("button", { name: en.tags.newTag, exact: true }).click();
+  const added = page.waitForRequest(r => r.url().endsWith("/tag-suggestions") && r.method() === "PUT");
+  await page.getByLabel(en.tags.addLabel).fill("وسم مضاف"); await panel.getByRole("button", { name: en.tags.add, exact: true }).click();
+  expect((await added).headers()["if-match"]).toBe('"3"');
+  await expect(panel.getByTestId("suggestion")).toHaveCount(7); await expect(page.getByTestId("tags-notice")).toHaveText(fill(en.tags.added, { tag: "وسم مضاف", version: 4 }));
+});
 test("A2 suggested list: add, reorder, remove and «suggest it» each send the whole list with If-Match; a stale version reloads and says so", async ({ page, request }) => {
   await login(page, "admin", "en"); await page.getByRole("link", { name: en.tags.nav, exact: true }).click();
   const panel = page.getByTestId("suggestions"); await expect(panel.getByTestId("suggestion")).toHaveCount(6);

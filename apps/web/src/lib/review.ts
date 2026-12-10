@@ -1,3 +1,4 @@
+import { strongTag } from "./etag";
 import type { Contributor, Material, Me, RoleName, Transition } from "./types";
 import { uuid } from "./query";
 
@@ -40,7 +41,7 @@ export function validContributors(value: unknown): value is Contributor[] {
   return sum === 10000;
 }
 export function materialTag(response: Response, material: Material): string | null {
-  const tag = response.headers.get("ETag");
-  if (tag && /^"[0-9]{1,19}"$/.test(tag)) return tag;
+  const tag = strongTag(response.headers.get("ETag"));
+  if (tag) return tag;
   return Number.isSafeInteger(material.row_version) && material.row_version! >= 0 ? `"${material.row_version}"` : null;
 }
