@@ -1201,7 +1201,7 @@
     "cancel": "Cancel",
     "open": "Open material",
     "receipt": "Receipt number",
-    "receiptTitle": "The file arrived and its fingerprint was verified",
+    "receiptTitle": "The file arrived and its fingerprint matched; the media check is under way",
     "receiptTime": "Verified at",
     "receiptSize": "Size",
     "receiptHash": "Fingerprint starts",
@@ -1227,7 +1227,7 @@
       "pausedAt": "Paused at {pct}%. What arrived is safe.",
       "incomplete": "Incomplete upload: {pct}% received",
       "verifying": "The whole file arrived. We're computing its fingerprint on the server and matching it against what was sent.",
-      "verified": "Received and fingerprint verified.",
+      "verified": "Received and fingerprint matched; the media check is under way.",
       "duplicate": "We already have this file, so there's no need to upload it again.",
       "failed": "The upload failed.",
       "failedHint": "Part of it was probably lost in transfer. Please upload it again.",
@@ -3225,6 +3225,7 @@
     "owner": "The file arrived and its checksum matched, but it cannot be read as video, a photo or audio: it is damaged, or another kind of file under a media name. Upload the right file again as a new material.",
     "staff": "It arrived and its checksum matched; the reporter uploads the right file again.",
     "upload": "Upload the right file",
-    "card": "Its file is not valid media. Upload the right file again."
+    "card": "Its file is not valid media. Upload the right file again.",
+    "badge": "Invalid file"
   }
 }

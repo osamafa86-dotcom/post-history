@@ -262,7 +262,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/__test/invalid-file" && req.method === "POST") {
     const item = materials[5]; item.technical_state = "verified"; item.thumbnail_file_id = null;
     item.files = item.files.filter(file => file.kind === "original").map(file => ({ ...file, media_check: "invalid" })) as typeof item.files;
-    return send({ id: item.id });
+    return send({ id: item.id, title: item.title });
   }
   // مادة صور: أصلان صورتان، ولكلٍّ مصغّرته التي صنعها الخادم منه، ولا نسخة خفيفة.
   if (url.pathname === "/__test/photos" && req.method === "POST") {

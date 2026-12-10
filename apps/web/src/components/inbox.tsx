@@ -10,7 +10,7 @@ import { humanDuration, longDate, messages, plural, shortTime, type Locale } fro
 import type { Material, MaterialPage, MaterialQuery, NewsroomDashboard } from "@/lib/types";
 import { materialQuery, materialTypes, states } from "@/lib/query";
 import { isSensitive } from "@/lib/render-policy";
-import { photographer, StateBadge, type StateTrack } from "./states";
+import { MediaCheckBadge, photographer, StateBadge, type StateTrack } from "./states";
 import { Icon } from "./icon";
 import { EmptyState, ErrorState, NoAccess } from "./empty-state";
 import { useInboxBadge, useShellSearch } from "./app-shell";
@@ -174,7 +174,7 @@ function filterValue(key: FilterKey, value: string, m: Messages, locale: Locale)
 
 /**
  * صف الوارد (`Web/Inbox row`): مصغّرة متحقَّقة من `thumbnail_file_id` عبر الـBFF (لا للحسّاسة؛ ADR 0105)، والعنوان وشارة الأولوية بكلمة، وسطر المراسل والمحافظة والنوع وعدد الملفات والإيصال،
- * والوسوم، والزمن منذ الوصول، والحالات الثلاث شارات منفصلة بأيقونة وكلمة، والخطوة التالية «استلام» لمن يملكها و«حوّل» للمقبولة للإنتاج (W3). العاجل حدّ وشارة وكلمة، لا لون وحده.
+ * والوسوم، والزمن منذ الوصول، والحالات الثلاث شارات منفصلة بأيقونة وكلمة (وبجانب الفنية «ملف غير صالح» لأصل لم يقرأه العامل، وعلى الهاتف بجانب العنوان)، والخطوة التالية «استلام» لمن يملكها و«حوّل» للمقبولة للإنتاج (W3). العاجل حدّ وشارة وكلمة، لا لون وحده.
  */
 function MaterialRow({ material, locale, now, disabled, done }: { material: Material; locale: Locale; now: number; disabled: boolean; done: () => void }) {
   const m = messages[locale], w = m.shell.inbox, receipt = material.files.find(f => f.receipt_number)?.receipt_number, urgent = material.priority === "urgent";
@@ -187,12 +187,12 @@ function MaterialRow({ material, locale, now, disabled, done }: { material: Mate
       : thumb.kind === "thumbnail" && !broken ? <span className="row-thumb image" aria-hidden="true"><Image unoptimized src={`/api/bff/materials/${material.id}/files/${thumb.id}/content`} alt="" width={96} height={64} loading="lazy" data-testid="row-thumb-image" onError={() => setBroken(true)} /></span>
       : <span className="row-thumb" aria-hidden="true"><Icon name={material.material_types.includes("photos") ? "preview" : "play"} /></span>}
     <div className="row-main">
-      <p className="row-title"><Link className="material-link" prefetch={false} href={`/${locale}/materials/${material.id}`}>{material.title}</Link>{material.priority !== "normal" && <span className={`priority-pill ${material.priority}`}>{urgent && <Icon name="bolt" size={12} />}{m.states.priority[material.priority]}</span>}</p>
+      <p className="row-title"><Link className="material-link" prefetch={false} href={`/${locale}/materials/${material.id}`}>{material.title}</Link>{material.priority !== "normal" && <span className={`priority-pill ${material.priority}`}>{urgent && <Icon name="bolt" size={12} />}{m.states.priority[material.priority]}</span>}<MediaCheckBadge material={material} locale={locale} className="row-flag" /></p>
       <p className="row-meta"><span>{photographer(material, locale)}</span><span>{governorateName(material.governorate, m.governorates)}</span>{type && <span>{type}</span>}{files > 0 && <span>{plural(files, w.files, locale)}</span>}<span className="receipt"><bdi dir="ltr">{receipt ?? m.noReceipt}</bdi></span></p>
       {material.tags?.length ? <ul className="tag-list" aria-label={w.tags}>{material.tags.map(tag => <li key={tag}><bdi>{tag}</bdi></li>)}</ul> : null}
     </div>
     <p className={`row-time${urgent ? " urgent" : ""}`}>{now ? w.since.replace("{time}", humanDuration(now - Date.parse(material.created_at), locale)) : longDate(material.created_at, locale)}</p>
-    <ul className="row-states" aria-label={w.states}>{tracks.map(([track, name]) => <li key={track}><span className="visually-hidden">{name}: </span><StateBadge track={track} value={material[track]} locale={locale} /></li>)}</ul>
+    <ul className="row-states" aria-label={w.states}>{tracks.map(([track, name]) => <li key={track}><span className="visually-hidden">{name}: </span><StateBadge track={track} value={material[track]} locale={locale} />{track === "technical_state" && <> <MediaCheckBadge material={material} locale={locale} /></>}</li>)}</ul>
     <div className="row-actions"><RowReceive material={material} locale={locale} disabled={disabled} done={done} /><AssignButton locale={locale} material={material} compact disabled={disabled} onAssigned={done} /></div>
   </li>;
 }

@@ -1,5 +1,6 @@
 import { messages, type Locale } from "@/lib/i18n";
 import type { Material } from "@/lib/types";
+import { invalidOriginals } from "@/lib/preview-policy";
 import { Icon, type IconName } from "./icon";
 export type StateTrack = "technical_state" | "editorial_state" | "rights_state";
 export type StateTone = "ok" | "warn" | "muted" | "brand" | "danger";
@@ -18,6 +19,14 @@ export function stateTone(track: StateTrack, value: string): { tone: StateTone; 
 export function StateBadge({ track, value, locale }: { track: StateTrack; value: Material[StateTrack]; locale: Locale }) {
   const labels = messages[locale].states[track] as Record<string, string>, { tone, icon } = stateTone(track, value);
   return <span className={`badge state ${tone}`} data-track={track} data-state={value}><Icon name={icon} size={14} />{labels[value] ?? messages[locale].notAvailable}</span>;
+}
+/**
+ * فحص الوسائط على أصل المادة (`media_check = invalid` على الملف، ملحق ADR 0092): شارة حمراء «ملف غير صالح» بوزن الحالة، تُعرض **بجانب** الحالة الفنية
+ * لا بدلها. الحالة الفنية تبقى «تم التحقق» لأن البصمة صحيحة، والحالات الثلاث لا تُمس؛ فلا يقرأ أحدٌ اللونَ الأخضر وحده على ملف لا يُشغَّل.
+ */
+export function MediaCheckBadge({ material, locale, className }: { material: Material; locale: Locale; className?: string }) {
+  if (!invalidOriginals(material).invalid) return null;
+  return <span className={`badge state danger${className ? ` ${className}` : ""}`} data-testid="media-invalid-badge" data-track="media_check" data-state="invalid"><Icon name="alert" size={14} />{messages[locale].mediaInvalid.badge}</span>;
 }
 export function photographer(material: Material, locale: Locale) {
   const m = messages[locale];

@@ -37,3 +37,22 @@ describe("an original the worker could not read says so, and nothing waits for i
     expect(mineBucket({ ...bad, editorial_state: "rejected" })).toBe("rejected");
   });
 });
+
+describe("an invalid file is a red state beside the technical one, not instead of it", () => {
+  it("shows «invalid file» for an original the worker could not read, and nothing otherwise", async () => {
+    const { MediaCheckBadge, StateBadge } = await import("../src/components/states");
+    for (const [locale, m] of [["ar", ar], ["en", en]] as const) {
+      const html = renderToStaticMarkup(<MediaCheckBadge locale={locale} material={with_([original(1, "invalid"), original(2)])} />);
+      expect(html).toContain(m.mediaInvalid.badge); expect(html).toContain("badge state danger"); expect(html).toContain('data-state="invalid"');
+      expect(renderToStaticMarkup(<MediaCheckBadge locale={locale} material={with_([original(1), original(2, null)])} />)).toBe("");
+    }
+    // الحالة الفنية لا تُمس: «تم التحقق» كما هي على المادة نفسها
+    expect(renderToStaticMarkup(<StateBadge track="technical_state" value="verified" locale="ar" />)).toContain(ar.states.technical_state.verified);
+    expect(ar.mediaInvalid.badge).toBe("ملف غير صالح");
+  });
+  it("the receipt on arrival says the fingerprint matched and the media check is under way, not that the file is sound", () => {
+    expect(ar.upload.receiptTitle).toBe("وصل الملف وطابقت بصمته؛ فحص الوسائط جارٍ"); expect(ar.upload.stage.verified).toContain("فحص الوسائط جارٍ");
+    for (const m of [ar, en]) expect(`${m.upload.receiptTitle} ${m.upload.stage.verified}`).not.toMatch(/تحقّقنا|was verified|fingerprint verified/);
+    expect(en.upload.receiptTitle).toContain("media check is under way");
+  });
+});
