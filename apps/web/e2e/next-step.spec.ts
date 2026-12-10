@@ -20,7 +20,8 @@ test("on a phone a material opens with its player, then the title and states; th
   expect(before).toBe(0);
 });
 
-for (const [width, rows] of [[390, 60], [1440, 30]] as const) {
+// بطاقة المكتبة 16:9 (ADR 0124): عمود على الهاتف، وأربعة على الحاسوب.
+for (const [width, rows] of [[390, 100], [1440, 30]] as const) {
   test(`my materials is one grid in a few sections by time, not a section per coverage (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 }); await signIn(page, "reporter"); await page.goto("/ar/my-materials");
     const cards = page.getByTestId("mine-row"); await expect(cards).toHaveCount(100);

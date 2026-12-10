@@ -37,32 +37,45 @@ async function locked(src: string) {
 }
 
 type GridProps = {
-  items: Material[]; locale: Locale; now: number; label: string;
+  items: Material[]; locale: Locale; now: number; label: string; testId?: string;
   /** نسبة الرفع الجاري لمادة لم يصل ملفها (من لقطة غرفة الأخبار)، إن عُرفت. */
   progress?: (id: string) => number | null;
-  /** أفعال البطاقة (الاستلام والتحويل في الوارد)؛ لا شيء في «موادي». */
+  /** أفعال البطاقة (الاستلام والتحويل في الوارد)؛ لا شيء في «موادي» والأرشيف. */
   actions?: (material: Material) => ReactNode;
+  /** السطر الثانوي حين تريد الصفحة غيره (الأرشيف: تاريخ آخر تعديل بدل «منذ»). */
+  meta?: (material: Material) => ReactNode;
 };
+export type LibraryCardState = Pick<CardProps, "device" | "playing" | "revealed" | "onHover" | "onPlay" | "onReveal" | "onQuick">;
 
 /**
- * المكتبة المرئية (ADR 0124): شبكة بطاقات 16:9 بملصق المصغّرة، ومعاينة مباشرة واحدة في الوقت نفسه (بالوقوف بالمؤشّر الدقيق، أو بزرّ التشغيل
- * في المكان)، والمعاينة السريعة بالمشغّل القائم بلا مغادرة الصفحة. الحسّاسة تحت غطاء حتى تُكشف بنقرة صريحة، ولا تُطلب صورتها قبل ذلك.
+ * المكتبة المرئية (ADR 0124) لأي ترتيب تعرضه الصفحة: تشغيل واحد في الوقت نفسه (بالوقوف بالمؤشّر الدقيق، أو بزرّ التشغيل في المكان)، وما كُشف من
+ * الحسّاسة في هذه الصفحة، والمعاينة السريعة بالمشغّل القائم بترتيب `items` (ما يراه صاحب الصفحة بالترتيب نفسه). يعيد حال كل بطاقة ونافذة المعاينة.
  */
-export function LibraryGrid({ items, locale, now, label, progress, actions }: GridProps) {
+export function useLibrary(items: Material[], locale: Locale, now: number): { card: (material: Material) => LibraryCardState; dialog: ReactNode } {
   const device = useHoverDevice(), [playing, setPlaying] = useState<Playback>(null), [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
   const [quick, setQuick] = useState<string | null>(null), opener = useRef<HTMLElement | null>(null);
   const reveal = useCallback((id: string) => setRevealed(old => new Set(old).add(id)), []);
-  const index = quick ? items.findIndex(item => item.id === quick) : -1;
   // المادة التي فُتحت إن خرجت من العرض (تحديث) لا تُرسم المعاينة، ولا تقفز إلى غيرها.
+  const index = quick ? items.findIndex(item => item.id === quick) : -1;
   const close = useCallback(() => { setQuick(null); opener.current?.focus(); opener.current = null; }, []);
+  const card = (material: Material): LibraryCardState => ({
+    device, playing: playing?.id === material.id ? playing.mode : null, revealed: revealed.has(material.id),
+    onHover: start => setPlaying(current => start ? (current?.mode === "inline" ? current : { id: material.id, mode: "hover" }) : current?.id === material.id && current.mode === "hover" ? null : current),
+    onPlay: start => setPlaying(current => start ? { id: material.id, mode: "inline" } : current?.id === material.id ? null : current),
+    onReveal: () => reveal(material.id),
+    onQuick: trigger => { opener.current = trigger; setPlaying(null); setQuick(material.id); },
+  });
+  const dialog = index >= 0 ? <QuickPreview items={items} index={index} locale={locale} now={now} revealed={revealed} onReveal={reveal} onMove={next => setQuick(items[next].id)} onClose={close} /> : null;
+  return { card, dialog };
+}
+
+/** الشبكة نفسها: بطاقة لكل مادة بترتيبها، والمعاينة السريعة بالترتيب نفسه. الحسّاسة تحت غطاء حتى تُكشف بنقرة صريحة، ولا تُطلب صورتها قبل ذلك. */
+export function LibraryGrid({ items, locale, now, label, testId, progress, actions, meta }: GridProps) {
+  const library = useLibrary(items, locale, now);
   return <>
-    <ul className="library-grid" aria-label={label} data-testid="library-grid">{items.map(material => <MaterialCard key={material.id} material={material} locale={locale} now={now}
-      device={device} playing={playing?.id === material.id ? playing.mode : null} revealed={revealed.has(material.id)} progress={progress?.(material.id) ?? null} actions={actions?.(material)}
-      onHover={start => setPlaying(current => start ? (current?.mode === "inline" ? current : { id: material.id, mode: "hover" }) : current?.id === material.id && current.mode === "hover" ? null : current)}
-      onPlay={start => setPlaying(current => start ? { id: material.id, mode: "inline" } : current?.id === material.id ? null : current)}
-      onReveal={() => reveal(material.id)}
-      onQuick={trigger => { opener.current = trigger; setPlaying(null); setQuick(material.id); }} />)}</ul>
-    {index >= 0 && <QuickPreview items={items} index={index} locale={locale} now={now} revealed={revealed} onReveal={reveal} onMove={next => setQuick(items[next].id)} onClose={close} />}
+    <ul className="library-grid" aria-label={label} data-testid="library-grid">{items.map(material => <MaterialCard key={material.id} material={material} locale={locale} now={now} testId={testId}
+      {...library.card(material)} progress={progress?.(material.id) ?? null} actions={actions?.(material)} meta={meta?.(material)} />)}</ul>
+    {library.dialog}
   </>;
 }
 
@@ -72,7 +85,11 @@ export function LibrarySkeleton({ count = 8, testId }: { count?: number; testId?
 }
 
 type CardProps = {
-  material: Material; locale: Locale; now: number; device: { hover: boolean; reducedMotion: boolean }; playing: "hover" | "inline" | null; revealed: boolean; progress: number | null; actions?: ReactNode;
+  material: Material; locale: Locale; now: number; device: { hover: boolean; reducedMotion: boolean }; playing: "hover" | "inline" | null; revealed: boolean; progress?: number | null;
+  /** `material-row` في الوارد، و`mine-row` في «موادي»، و`archive-card` في الأرشيف. */
+  testId?: string; actions?: ReactNode; meta?: ReactNode; footer?: ReactNode;
+  /** مادة من تغطية مفتوحة في «موادي»: تتبع غلافها في الشبكة. */
+  nested?: boolean;
   onHover: (start: boolean) => void; onPlay: (start: boolean) => void; onReveal: () => void; onQuick: (trigger: HTMLElement) => void;
 };
 
@@ -80,7 +97,7 @@ type CardProps = {
  * بطاقة المادة (`Media card` في الويب): الملصق بشارة المدة و«N ملفات» ووسم العاجل والحساسية، ثم العنوان بسطرين، وسطر «اسم العرض · المحافظة ·
  * النوع · منذ»، والحالات الثلاث رقائق منفصلة في صف واحد. رقم الإيصال في وضع القائمة وحده. لا إحداثيات ولا جهاز ولا اسم مصدر.
  */
-export function MaterialCard({ material, locale, now, device, playing, revealed, progress, actions, onHover, onPlay, onReveal, onQuick }: CardProps) {
+export function MaterialCard({ material, locale, now, device, playing, revealed, progress = null, testId = "material-row", actions, meta, footer, nested, onHover, onPlay, onReveal, onQuick }: CardProps) {
   const m = messages[locale], w = m.shell.inbox, l = w.library, model = cardModel(material), urgent = material.priority === "urgent";
   const [poster, setPoster] = useState<"ok" | "locked" | "broken">("ok"), [video, setVideo] = useState<"ok" | "locked" | "failed">("ok");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), alive = useRef(true);
@@ -91,7 +108,7 @@ export function MaterialCard({ material, locale, now, device, playing, revealed,
   const canHover = hoverPlays(device, model) && ready && video === "ok", canPlay = inlinePlays(model, revealed) && ready && !!clipSrc;
   const type = material.material_types[0] ? (m.types as Record<string, string>)[material.material_types[0]] : null;
   const since = now ? w.since.replace("{time}", humanDuration(now - Date.parse(material.created_at), locale)) : longDate(material.created_at, locale);
-  return <li data-testid="material-row" className={`library-card${urgent ? " urgent" : ""}`} data-status={model.status} data-sensitive={model.sensitive ? (concealed ? "concealed" : "revealed") : undefined}>
+  return <li data-testid={testId} className={`library-card${urgent ? " urgent" : ""}${nested ? " in-cover" : ""}`} data-status={model.status} data-sensitive={model.sensitive ? (concealed ? "concealed" : "revealed") : undefined}>
     <div className="library-media" data-testid="card-media"
       onPointerEnter={event => { if (event.pointerType !== "mouse" || !canHover) return; clearTimeout(timer.current); timer.current = setTimeout(() => onHover(true), hoverDelayMs); }}
       onPointerLeave={() => { clearTimeout(timer.current); onHover(false); }}>
@@ -100,9 +117,10 @@ export function MaterialCard({ material, locale, now, device, playing, revealed,
         : !ready ? <span className="library-status locked" data-testid="card-locked"><Icon name="lock" size={22} /><span>{l.locked}</span></span>
         : <>{posterSrc && poster === "ok" ? <Image unoptimized src={posterSrc} alt="" width={320} height={180} loading="lazy" data-testid="card-poster" onError={() => void locked(posterSrc).then(lock => { if (alive.current) setPoster(lock ? "locked" : "broken"); })} />
             : <span className="library-icon" aria-hidden="true"><Icon name={model.photos ? "preview" : "film"} size={28} /></span>}
+          {/* `muted` خاصية يضعها React عند الإنشاء وحده: ما يرفعه صاحب التشغيل من صوت يبقى مع إعادة الرسم كل ثانية. */}
           {active && <video key={playing} className={`library-video ${playing}`} data-testid="card-video" data-mode={playing} src={clipSrc!} muted autoPlay playsInline preload="none" loop={playing === "hover"} controls={playing === "inline"}
             controlsList="nodownload noremoteplayback noplaybackrate" disablePictureInPicture disableRemotePlayback aria-label={`${m.preview}: ${title}`}
-            ref={node => { if (node) node.muted = true; }} onError={() => { onPlay(false); void locked(clipSrc!).then(lock => { if (alive.current) setVideo(lock ? "locked" : "failed"); }); }} />}
+            onError={() => { onPlay(false); void locked(clipSrc!).then(lock => { if (alive.current) setVideo(lock ? "locked" : "failed"); }); }} />}
           {active && <span className="watermark short">{m.watermarkShort}</span>}</>}
       {/* الملصق كله زرّ المعاينة السريعة؛ والتشغيل في المكان زرّ فوقه (اللمس ولوحة المفاتيح)، والإيقاف حين يجري. */}
       {!(active && playing === "inline") && <button type="button" className="library-open" data-testid="quick-open" aria-label={fill(l.quickView, { title })} onClick={event => onQuick(event.currentTarget)} />}
@@ -119,8 +137,9 @@ export function MaterialCard({ material, locale, now, device, playing, revealed,
     </div>
     <div className="library-body">
       <p className="library-title"><Link className="material-link" prefetch={false} href={href}>{title}</Link></p>
-      <p className="library-meta"><span>{photographer(material, locale)}</span><span>{governorateName(material.governorate, m.governorates)}</span>{type && <span>{type}</span>}<span>{since}</span></p>
+      <p className="library-meta">{meta ?? <><span>{photographer(material, locale)}</span><span>{governorateName(material.governorate, m.governorates)}</span>{type && <span>{type}</span>}<span>{since}</span></>}</p>
       <StateChips material={material} locale={locale} check={false} />
+      {footer}
       {actions && <div className="library-actions">{actions}</div>}
     </div>
   </li>;
@@ -134,7 +153,7 @@ export function StateChips({ material, locale, check = true }: { material: Mater
   const m = messages[locale], names: Record<StateTrack, string> = { technical_state: m.technical, editorial_state: m.editorial, rights_state: m.rights };
   return <ul className="library-states" aria-label={m.shell.inbox.states}>{tracks.map(track => {
     const labels = m.states[track] as Record<string, string>, value = material[track], { tone, icon } = stateTone(track, value), word = labels[value] ?? m.notAvailable;
-    return <li key={track}><span className={`badge state ${tone}`} data-track={track} data-state={value} title={`${names[track]}: ${word}`}><Icon name={icon} size={14} /><span className="visually-hidden">{names[track]}: </span><span className="state-word">{word}</span></span>
+    return <li key={track}><span className="visually-hidden">{names[track]}: </span><span className={`badge state ${tone}`} data-track={track} data-state={value} title={`${names[track]}: ${word}`}><Icon name={icon} size={14} /><span className="state-word">{word}</span></span>
       {check && track === "technical_state" && <MediaCheckBadge material={material} locale={locale} />}</li>;
   })}</ul>;
 }

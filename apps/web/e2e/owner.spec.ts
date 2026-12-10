@@ -117,11 +117,11 @@ test("an invalid file shows red beside the technical state in the inbox, on «my
   const { id, title } = await (await request.post(`${api}/__test/invalid-file`)).json() as { id: string; title: string }, badge = ar.mediaInvalid.badge;
   expect(title).toBeTruthy();
   await login(page);
-  // «موادي»: بطاقتها تحمل «ملف غير صالح» بجانب «تم التحقق»، وبطاقة سليمة لا تحمله
+  // «موادي» (بطاقة المكتبة، ADR 0124): «ملف غير صالح» بالأحمر مكان ملصقها والحالة الفنية «تم التحقق» كما هي، وبطاقة سليمة لا تقوله
   const card = page.getByTestId("mine-row").filter({ hasText: title }).first(); await expect(card).toBeVisible();
-  const technical = card.locator("li").filter({ has: page.locator("[data-track='technical_state']") });
-  await expect(technical.locator("[data-track='technical_state']")).toHaveText(ar.states.technical_state.verified); await expect(technical.getByTestId("media-invalid-badge")).toHaveText(badge);
-  await expect(page.getByTestId("mine-row").getByTestId("media-invalid-badge")).toHaveCount(1);
+  await expect(card.locator("[data-track='technical_state']")).toHaveText(ar.states.technical_state.verified);
+  await expect(card.getByTestId("card-status")).toHaveAttribute("data-status", "invalid"); await expect(card.getByTestId("card-status")).toContainText(badge);
+  await expect(page.locator("[data-testid='mine-row'][data-status='invalid']")).toHaveCount(1);
   // صفحة المادة: بطاقة المسار الفني بالشارتين
   await card.getByRole("link", { name: title }).click(); await expect(page).toHaveURL(new RegExp(`/ar/materials/${id}$`));
   const states = page.locator(".states-card"); await expect(states.locator("[data-track='technical_state']")).toHaveText(ar.states.technical_state.verified);

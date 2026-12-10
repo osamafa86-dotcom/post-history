@@ -54,6 +54,11 @@
 .library-states .badge.state .icon { flex: none; }
 .library-actions { display: flex; flex-wrap: wrap; gap: var(--v2-space-2); margin-block-start: var(--v2-space-1); padding-block-start: var(--v2-space-3); border-block-start: var(--v2-border-hairline) solid var(--v2-c-border-line); }
 .library-actions:empty { display: none; }
+/* «موادي»: غلاف التغطية زرّ بملصق أحدث موادها وعدّها، وموادها تتبعه في الشبكة بإطار رفيع. */
+.library-media.cover-toggle, .library-media.cover-toggle:hover { inline-size: 100%; min-block-size: 0; padding: 0; border: 0; border-radius: 0; background: var(--v2-c-bg-store); color: var(--v2-c-text-on-store); }
+.library-media.cover-toggle:focus-visible { outline: 3px solid var(--v2-c-action-primary); outline-offset: -3px; }
+.mine-cover.open, .library-card.in-cover { border-color: var(--v2-c-action-primary); }
+.library-card .supervisor-note { margin: 0; font-size: var(--v2-font-caption-size); }
 .library-card.skeleton-card .skeleton.media { display: block; aspect-ratio: 16 / 9; border-radius: 0; }
 /* المعاينة السريعة: نافذة بالمشغّل القائم، وعلى الهاتف ورقة من الأسفل بعرض الشاشة. */
 /* العرض يتبع ارتفاع الشاشة أيضًا: المشغّل 16:9 والرأس والأفعال تسعها الشاشة الأفقية بلا تمرير. */

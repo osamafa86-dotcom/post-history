@@ -49,7 +49,7 @@ test("navigation destroys playback and does not duplicate controls on return", a
   await openPlayer(page);
   await page.locator("video").evaluate((v: HTMLVideoElement) => { (window as unknown as { oldVideo: HTMLVideoElement }).oldVideo = v; v.muted = true; return v.play(); });
   await page.getByRole("link", { name: ar.mine.nav, exact: true }).click();
-  await expect(page.locator(".mine-card .material-link").first()).toBeVisible();
+  await expect(page.locator("[data-testid='mine-row'] .material-link").first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => { const v = (window as unknown as { oldVideo: HTMLVideoElement }).oldVideo; return !v.isConnected && v.paused && !v.getAttribute("src"); })).toBe(true);
   await page.locator(".material-link").first().click(); await expect(page.locator(".shaka-controls-container")).toHaveCount(1);
 });
