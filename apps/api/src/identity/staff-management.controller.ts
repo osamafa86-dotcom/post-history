@@ -94,7 +94,7 @@ export class StaffManagementService {
           .returning({ id: users.id });
         await tx.insert(userRoles).values({ userId: u!.id, role, scopeKind, scopeId, grantedBy: adminId });
         await audit(tx, adminId, 'user.created', u!.id, { target_user_id: u!.id, role, scope_kind: scopeKind, scope_id: scopeId, reason_code: 'admin_ui' });
-        return { id: u!.id, work_name: workName, roles: [role], governorate: found.find((o) => o.id === officeId)?.governorate ?? null, status: 'active' as const, last_active_at: null };
+        return { id: u!.id, work_name: workName, roles: [role], governorate: found.find((o) => o.id === officeId)?.governorate ?? null, status: 'active' as const, last_active_at: null, activation_pending: true };
       });
     } catch (err) {
       if (pgError(err).constraint === 'users_email_lower_key') throw new ApiError(409, 'email_taken', 'An account with this email exists.');

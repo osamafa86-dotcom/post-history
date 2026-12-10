@@ -11,7 +11,7 @@ type StaffUserStatus = components['schemas']['StaffUserStatus'];
 type Query = { role?: RoleName[]; status?: StaffUserStatus; q?: string; cursor?: string; limit?: number };
 
 /**
- * حسابات الطاقم لمدير النظام (A1، ADR 0099): ما يعرضه الإطار وحده، اسم العمل والأدوار ومحافظة المكتب والحالة وآخر نشاط.
+ * حسابات الطاقم لمدير النظام (A1، ADR 0099): ما يعرضه الإطار وحده، اسم العمل والأدوار ومحافظة المكتب والحالة وآخر نشاط وانتظار التفعيل.
  * البريد يُبحث فيه ولا يُعاد، ولا اسم حقيقي ولا جهاز ولا موقع. حسابات المشترين خارجها (المؤسسات المشترية).
  */
 @Injectable()
@@ -32,8 +32,9 @@ export class UsersDirectoryService {
     }
     const { rows } = await this.db.execute<{
       id: string; work_name: string | null; status: StaffUserStatus; created_at: string; governorate: string | null; roles: RoleName[] | null; last_active_at: string | null;
+      activation_pending: boolean;
     }>(sql`
-      SELECT u.id, u.work_name, u.status, u.created_at::text AS created_at, o.governorate,
+      SELECT u.id, u.work_name, u.status, u.created_at::text AS created_at, o.governorate, u.credential_reset_required AS activation_pending,
              (SELECT array_agg(DISTINCT r.role ORDER BY r.role) FROM user_roles r WHERE r.user_id = u.id) AS roles,
              greatest(u.last_login_at, (SELECT max(t.last_seen_at) FROM refresh_tokens t WHERE t.user_id = u.id)) AS last_active_at
       FROM users u LEFT JOIN offices o ON o.id = u.office_id
@@ -50,6 +51,8 @@ export class UsersDirectoryService {
         governorate: r.governorate,
         status: r.status,
         last_active_at: r.last_active_at === null ? null : new Date(r.last_active_at).toISOString(),
+        // بانتظار إكمال التفعيل: رابط صدر ولم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (ملحق ADR 0107 بتاريخ 2026-12-10)
+        activation_pending: r.activation_pending,
       })),
       next_cursor: rows.length > limit && last ? Buffer.from(JSON.stringify([last.created_at, last.id])).toString('base64url') : null,
       summary: await this.summary(),

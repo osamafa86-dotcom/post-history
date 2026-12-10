@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { Executor, Tx } from '../database/database.module';
 import { randomToken, sha256 } from '../common/crypto';
 import { auditLog, passkeys, recoveryCodes, recoveryRequests, users } from '../database/schema/schema';
@@ -26,6 +26,19 @@ export async function recordRecoveryApproval(
   reasonCode?: string,
 ): Promise<{ approved: RecoveryRow; resetToken: string }> {
   const resetToken = randomToken();
+  // رمز معتمد سابق لم يُؤكَّد بعد يبطل (بلا بصمة)، كرابط مدير النظام: الرمز يبقى صالحًا حتى التأكيد (ملحق ADR 0107 بتاريخ 2026-12-10)،
+  // فلا يبقى للحساب رمزان صالحان معًا
+  await tx
+    .update(recoveryRequests)
+    .set({ state: 'expired', resetTokenHash: null, resetTokenExpiresAt: null })
+    .where(
+      and(
+        eq(recoveryRequests.userId, request.userId),
+        eq(recoveryRequests.state, 'approved'),
+        isNull(recoveryRequests.completedAt),
+        ne(recoveryRequests.id, request.id),
+      ),
+    );
   const [approved] = await tx
     .update(recoveryRequests)
     .set({

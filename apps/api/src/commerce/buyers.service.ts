@@ -569,6 +569,8 @@ interface MemberRow {
   role: string;
   status: 'invited' | 'active' | 'suspended';
   totpEnabled: boolean;
+  /** رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (ملحق ADR 0107 بتاريخ 2026-12-10) */
+  activationPending: boolean;
   createdAt: string;
 }
 
@@ -602,18 +604,19 @@ async function memberRows(executor: Executor, orgId: string): Promise<MemberRow[
     // المدعو لم يعيّن كلمته بعد؛ المعلّق بحالة حسابه على المنصة أو بعضويته
     status: r.userStatus === 'suspended' || r.membershipSuspended ? 'suspended' : r.resetRequired && r.lastLoginAt === null ? 'invited' : 'active',
     totpEnabled: r.totpEnabled,
+    activationPending: r.resetRequired,
     createdAt: r.createdAt,
   }));
-  // الدعوة المتعارضة عضو مدعو لا يكتمل أبدًا (حتى يحسمها مدير النظام)
+  // الدعوة المتعارضة عضو مدعو لا يكتمل أبدًا (حتى يحسمها مدير النظام)، بانتظار تفعيل كأي مدعو فلا تتميّز عن الدعوة الجديدة
   for (const c of conflicts) {
-    members.push({ id: c.id, conflict: true, platformSuspended: false, membershipSuspended: c.state === 'suspended', email: c.email, role: c.role, status: c.state === 'suspended' ? 'suspended' : 'invited', totpEnabled: false, createdAt: c.createdAt });
+    members.push({ id: c.id, conflict: true, platformSuspended: false, membershipSuspended: c.state === 'suspended', email: c.email, role: c.role, status: c.state === 'suspended' ? 'suspended' : 'invited', totpEnabled: false, activationPending: true, createdAt: c.createdAt });
   }
   // الطابعان بصيغة القاعدة نفسها، فالترتيب النصي ترتيب زمني
   return members.sort((a, b) => (a.createdAt === b.createdAt ? (a.id < b.id ? -1 : 1) : a.createdAt < b.createdAt ? -1 : 1));
 }
 
 function toMember(r: MemberRow): BuyerMember {
-  return { user_id: r.id, email: r.email, role: r.role as BuyerMember['role'], status: r.status, totp_enabled: r.totpEnabled, created_at: iso(r.createdAt)! };
+  return { user_id: r.id, email: r.email, role: r.role as BuyerMember['role'], status: r.status, totp_enabled: r.totpEnabled, activation_pending: r.activationPending, created_at: iso(r.createdAt)! };
 }
 
 function toDto(o: OrgRow, activeMembers: number, occupiedSeats: number): BuyerOrganization {

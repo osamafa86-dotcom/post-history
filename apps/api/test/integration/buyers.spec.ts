@@ -280,9 +280,10 @@ describe('buyer organizations (/v1/buyer-organizations)', () => {
     const invited = (await write('post', owner.token, `/buyer-organizations/${o.id}/members`, { email: `m-${randomUUID()}@example.test`, role: 'buyer_member' }).expect(201)).body;
     const url = `/buyer-organizations/${o.id}/members/${invited.user_id}/invitation`;
 
-    // استعمل رمزه وترك الخطوة الثانية: يبقى مدعوًّا، وسرّه المعلّق في حسابه
+    // استعمل رمزه وترك الخطوة الثانية: يبقى مدعوًّا بانتظار إكمال التفعيل، وسرّه المعلّق في حسابه، ورمزه ما زال صالحًا حتى التأكيد
     const abandoned = (await complete(invited.invite_token).expect(200)).body;
-    expect((await membersOf(owner.token, o.id)).find((m) => m.user_id === invited.user_id)).toMatchObject({ status: 'invited' });
+    expect((await membersOf(owner.token, o.id)).find((m) => m.user_id === invited.user_id)).toMatchObject({ status: 'invited', activation_pending: true });
+    await http().post('/v1/auth/recovery/check').send({ reset_token: invited.invite_token }).expect(204);
 
     const key = randomUUID();
     const reissued = await write('post', owner.token, url, {}, { key }).expect(200);
@@ -295,8 +296,9 @@ describe('buyer organizations (/v1/buyer-organizations)', () => {
     const replay = await write('post', owner.token, url, {}, { key }).expect(200);
     expect(replay.body).not.toHaveProperty('invite_token');
 
-    // الجلسة المقيّدة السابقة وسرّها المعلّق لا يبقيان: الدورة تبدأ من أولها بالرمز الجديد
+    // الجلسة المقيّدة السابقة وسرّها المعلّق ورمزها لا تبقى: الدورة تبدأ من أولها بالرمز الجديد
     await http().post('/v1/auth/totp/confirm').set(auth(abandoned.session.access_token)).send({ totp_code: '000000' }).expect(401);
+    await complete(invited.invite_token).expect(401);
     const { rows: [u] } = await h.pool.query(`SELECT totp_pending_secret_enc IS NULL AS cleared, credential_reset_required FROM users WHERE id = $1`, [invited.user_id]);
     expect(u).toEqual({ cleared: true, credential_reset_required: true });
     const { rows: open } = await h.pool.query(`SELECT count(*)::int AS n FROM recovery_requests WHERE user_id = $1 AND state = 'approved' AND completed_at IS NULL`, [invited.user_id]);

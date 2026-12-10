@@ -101,6 +101,15 @@ export class AuthController {
     return this.auth.completeRecovery(input.reset_token, input.new_password, clientBucket(req, this.bff));
   }
 
+  // فحص رمز الرابط عند فتح صفحته (ملحق ADR 0107 بتاريخ 2026-12-10): 204 أو 401 واحد، بلا أثر
+  @Public()
+  @Post('recovery/check')
+  @HttpCode(204)
+  async checkRecoveryToken(@Body() body: unknown, @Req() req: Request): Promise<void> {
+    const input = validateBody<{ reset_token: string }>('/auth/recovery/check', 'post', body);
+    await this.auth.checkRecoveryToken(input.reset_token, clientBucket(req, this.bff));
+  }
+
   @Post('totp/confirm')
   @HttpCode(200)
   @Roles('authenticated')

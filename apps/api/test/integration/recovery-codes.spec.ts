@@ -78,7 +78,7 @@ describe('backup codes (GET/POST /auth/recovery-codes)', () => {
     await h.pool.query(`UPDATE users SET credential_reset_required = true WHERE id = $1`, [r.id]);
     await h.pool.query(
       `INSERT INTO recovery_requests (user_id, state, approved_by, verification_note, decided_at, expires_at, reset_token_hash,
-                                      reset_token_expires_at, completed_at)
+                                      reset_token_expires_at, password_set_at)
        VALUES ($1, 'approved', $1, 'test', now(), now() + interval '1 hour', $2, now() + interval '1 hour', now())`,
       [r.id, randomBytes(32)],
     );

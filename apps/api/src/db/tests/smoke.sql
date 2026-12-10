@@ -405,6 +405,10 @@ SELECT pg_temp.expect_error($q$
 UPDATE recovery_requests SET state = 'approved', decided_at = now(), approved_by = '00000000-0000-4000-8000-000000000012',
   verification_note = 'phone', reset_token_hash = sha256('t'::bytea), reset_token_expires_at = now() + interval '15 minutes'
 WHERE id = '00000000-0000-4000-8000-000000000901';
+-- الرمز يُستهلك بالتأكيد بعد خطوة كلمة المرور لا قبلها (054)
+SELECT pg_temp.expect_error($q$
+  UPDATE recovery_requests SET completed_at = now() WHERE id = '00000000-0000-4000-8000-000000000901' $q$, '23514');
+UPDATE recovery_requests SET password_set_at = now() WHERE id = '00000000-0000-4000-8000-000000000901';
 UPDATE notifications SET recovery_request_id = '00000000-0000-4000-8000-000000000901';
 
 -- ---------- device attestation keys (SEC-07) ----------

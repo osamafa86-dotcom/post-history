@@ -56,7 +56,7 @@ describe('staff management from the UI (/v1/offices, POST /v1/users)', () => {
     it('creates a staff account with no usable password, audited without the email, and the existing reset link activates it', async () => {
       const address = email();
       const res = await post(admin, '/v1/users', { email: address, role: 'producer', work_name: 'مونتير المساء' }).expect(201);
-      expect(res.body).toEqual({ id: expect.any(String), work_name: 'مونتير المساء', roles: ['producer'], governorate: null, status: 'active', last_active_at: null });
+      expect(res.body).toEqual({ id: expect.any(String), work_name: 'مونتير المساء', roles: ['producer'], governorate: null, status: 'active', last_active_at: null, activation_pending: true });
       const valid = schemaValidator('StaffUser');
       expect(valid(res.body) ? [] : valid.errors).toEqual([]);
       expect(JSON.stringify(res.body)).not.toContain(address);

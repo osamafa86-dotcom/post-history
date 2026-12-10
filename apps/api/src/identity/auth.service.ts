@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import { randomBytes } from 'node:crypto';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig, fieldKeyring } from '../config/config';
 import { base32Encode, type FieldKeyring, randomToken, sha256 } from '../common/crypto';
 import { ApiError } from '../common/errors';
@@ -93,10 +93,17 @@ export class AuthService {
     };
 
     const passwordOk = await argon2Verify(user?.passwordHash ?? (await this.dummyHash), body.password).catch(() => false);
-    // في «إعادة التعيين الإلزامية» لا دخول عاديًا: الطريق /auth/recovery/complete ثم /auth/totp/confirm (الرد نفسه
-    // فلا يُكشف أن الحساب في استعادة)
     // العضوية المعلّقة في المؤسسة كالحساب المعلّق (ADR 0118)
-    if (!user || !passwordOk || user.status !== 'active' || user.membershipSuspended || user.credentialResetRequired) await fail('password');
+    if (!user || !passwordOk || user.status !== 'active' || user.membershipSuspended) await fail('password');
+    // في «إعادة التعيين الإلزامية» لا دخول عاديًا: الطريق رابطه نفسه (/auth/recovery/complete ثم /auth/totp/confirm). من عيّن كلمة
+    // المرور بالرابط ولم يؤكد يُقال له ذلك برمز مميز (ملحق ADR 0107 بتاريخ 2026-12-10): ليس تخمينًا فلا يُعد فشلًا، ولا جلسة. وكلمة
+    // المرور الخاطئة، والقديمة قبل خطوة الرابط (من يعرفها لا يعرف بها أن الحساب في إعادة تعيين)، الرد العام كما كانت
+    if (user!.credentialResetRequired) {
+      if (await this.passwordSetByLink(user!.id)) {
+        throw new ApiError(401, 'activation_incomplete', 'Account activation is not complete: open the same activation link again, or ask for a new one.');
+      }
+      await fail('password');
+    }
 
     if (user!.totpEnabled) {
       // غياب الرمز بعد كلمة مرور صحيحة ليس تخمينًا فلا يُعد فشلًا
@@ -111,6 +118,16 @@ export class AuthService {
       await tx.update(users).set({ lastLoginAt: sql`now()` }).where(eq(users.id, user!.id));
       return this.toSession(user!.id, issued);
     });
+  }
+
+  /** كلمة المرور الحالية عُيّنت بخطوة الرابط ولم يُؤكَّد بعد (طلب مرّ بكلمة المرور ولم يكتمل). */
+  private async passwordSetByLink(userId: string): Promise<boolean> {
+    const [open] = await this.db
+      .select({ id: recoveryRequests.id })
+      .from(recoveryRequests)
+      .where(and(eq(recoveryRequests.userId, userId), isNotNull(recoveryRequests.passwordSetAt), isNull(recoveryRequests.completedAt)))
+      .limit(1);
+    return !!open;
   }
 
   async refresh(refreshToken: string): Promise<Session> {
@@ -161,17 +178,11 @@ export class AuthService {
   // ---------- إكمال الاستعادة (v0.1) ----------
 
   /**
-   * يستهلك رمز إعادة التعيين مرة واحدة: كلمة مرور جديدة، وسر TOTP جديد معلّق، وإبطال السر القديم فورًا (فلا دخول عاديًا
-   * حتى /auth/totp/confirm)، وجلسة مقيّدة. الرمز المجهول أو المستهلك أو المنتهي 401 واحد لا يميّز بينها، ويُعد في حد
-   * المعدل لكل عنوان. الرمز وكلمة المرور والسر لا يدخل شيء منها سجلًا أو تدقيقًا.
+   * شرط الرمز الصالح للإكمال: طلب معتمد بالبصمة لم يُؤكَّد بعد (completed_at) ولم تنقضِ مهلته، وحسابه فاعل في «إعادة تعيين إلزامية».
+   * خطوة كلمة المرور لا تستهلكه (ملحق ADR 0107 بتاريخ 2026-12-10)، فيبقى صالحًا حتى /auth/totp/confirm.
    */
-  async completeRecovery(resetToken: string, newPassword: string, ip: string): Promise<RecoveryCompletion> {
-    // حد المعدل بالعنوان وببصمة الرمز (ADR 0012): رمز بعينه لا يُجرَّب عليه من عناوين كثيرة
-    const tokenKey = sha256(resetToken).toString('hex');
-    const wait = Math.max(await this.completeByIp.retryAfter(ip), await this.completeByToken.retryAfter(tokenKey));
-    if (wait > 0) throw new ApiError(429, 'rate_limited', 'Too many attempts.', undefined, { 'Retry-After': String(wait) });
-
-    const usable = and(
+  private usableToken(resetToken: string) {
+    return and(
       eq(recoveryRequests.resetTokenHash, sha256(resetToken)),
       eq(recoveryRequests.state, 'approved'),
       isNull(recoveryRequests.completedAt),
@@ -180,10 +191,44 @@ export class AuthService {
       eq(users.membershipSuspended, false),
       eq(users.credentialResetRequired, true),
     );
-    const rejected = async (): Promise<never> => {
-      await Promise.all([this.completeByIp.record(ip), this.completeByToken.record(tokenKey)]);
-      throw ApiError.unauthorized();
+  }
+
+  /** حد المعدل بالعنوان وببصمة الرمز (ADR 0012) للإكمال وفحصه معًا: رمز بعينه لا يُجرَّب عليه من عناوين كثيرة. */
+  private async tokenAttempts(resetToken: string, ip: string): Promise<{ rejected: () => Promise<never> }> {
+    const tokenKey = sha256(resetToken).toString('hex');
+    const wait = Math.max(await this.completeByIp.retryAfter(ip), await this.completeByToken.retryAfter(tokenKey));
+    if (wait > 0) throw new ApiError(429, 'rate_limited', 'Too many attempts.', undefined, { 'Retry-After': String(wait) });
+    return {
+      rejected: async () => {
+        await Promise.all([this.completeByIp.record(ip), this.completeByToken.record(tokenKey)]);
+        throw ApiError.unauthorized();
+      },
     };
+  }
+
+  /**
+   * هل يُكمَل الرمز الآن؟ تفحصه صفحة الرابط عند فتحها فلا تعرض نموذج كلمة المرور لرابط لا يصلح. بلا أثر ولا تدقيق ولا شيء عن الحساب؛
+   * المرفوض 401 واحد ويُعدّ في حدَّي الإكمال نفسيهما، فلا يصير الفحص طريقًا لتجربة الرموز.
+   */
+  async checkRecoveryToken(resetToken: string, ip: string): Promise<void> {
+    const { rejected } = await this.tokenAttempts(resetToken, ip);
+    const [candidate] = await this.db
+      .select({ id: recoveryRequests.id })
+      .from(recoveryRequests)
+      .innerJoin(users, eq(users.id, recoveryRequests.userId))
+      .where(this.usableToken(resetToken));
+    if (!candidate) await rejected();
+  }
+
+  /**
+   * خطوة كلمة المرور برمز الرابط: كلمة مرور جديدة، وسر TOTP جديد معلّق يحل محل أي سابق، وإبطال السر القديم فورًا (فلا دخول عاديًا حتى
+   * /auth/totp/confirm)، وإبطال الجلسة المقيّدة السابقة، وجلسة مقيّدة جديدة. **لا تستهلك الرمز**: يبقى صالحًا بمدته نفسها حتى التأكيد،
+   * فإعادة فتح الرابط قبله تعيد الخطوة من أولها (ملحق ADR 0107 بتاريخ 2026-12-10). الرمز المجهول أو المؤكَّد أو المنتهي 401 واحد لا يميّز
+   * بينها، ويُعد في حد المعدل. الرمز وكلمة المرور والسر لا يدخل شيء منها سجلًا أو تدقيقًا.
+   */
+  async completeRecovery(resetToken: string, newPassword: string, ip: string): Promise<RecoveryCompletion> {
+    const { rejected } = await this.tokenAttempts(resetToken, ip);
+    const usable = this.usableToken(resetToken);
     // فحص رخيص قبل argon2: الرمز الخاطئ لا يكلّف تجزئة كلمة مرور
     const [candidate] = await this.db
       .select({ id: recoveryRequests.id })
@@ -200,34 +245,22 @@ export class AuthService {
         .select({
           id: recoveryRequests.id,
           userId: recoveryRequests.userId,
-          approvedBy: recoveryRequests.approvedBy,
           email: users.email,
-          officeId: users.officeId,
         })
         .from(recoveryRequests)
         .innerJoin(users, eq(users.id, recoveryRequests.userId))
         .where(usable)
         .for('update', { of: recoveryRequests });
       if (!r) return null;
-      await tx.update(recoveryRequests).set({ completedAt: sql`now()` }).where(eq(recoveryRequests.id, r.id));
+      // خطوة كلمة المرور تُسجَّل ولا تستهلك الرمز؛ الاستهلاك عند التأكيد
+      await tx.update(recoveryRequests).set({ passwordSetAt: sql`now()` }).where(eq(recoveryRequests.id, r.id));
       await tx
         .update(users)
         .set({ passwordHash, totpEnabled: false, totpSecretEnc: null, totpPendingSecretEnc: this.fieldKeys.encrypt(secret) })
         .where(eq(users.id, r.userId));
-      // التدقيق بمعرّف الطلب والمعتمِد فيُقرأ أي استيلاء من السجل، والحدث يُنبّه صاحب الحساب (ضوابط ADR 0012)
-      await audit(tx, r.userId, 'auth.recovery_completed', r.userId, {
-        recovery_request_id: r.id,
-        target_user_id: r.userId,
-        ...(r.approvedBy ? { approved_by: r.approvedBy } : {}),
-      });
-      await writeOutboxEvent(tx, {
-        type: 'auth.recovery_completed',
-        aggregateType: 'user',
-        aggregateId: r.userId,
-        idempotencyKey: `auth.recovery_completed:${r.id}`,
-        actorId: r.userId,
-        payload: { recovery_request_id: r.id, ...(r.officeId ? { office_id: r.officeId } : {}) },
-      });
+      // إعادة فتح الرابط قبل التأكيد: الجلسة المقيّدة السابقة لا تبقى (سرّها المعلّق استُبدل)
+      await this.sessions.revokeAll(tx, r.userId);
+      await audit(tx, r.userId, 'auth.recovery_password_set', r.userId, { recovery_request_id: r.id, target_user_id: r.userId });
       const issued = await this.sessions.issue(tx, r.userId);
       return { userId: r.userId, email: r.email, issued };
     });
@@ -248,8 +281,9 @@ export class AuthService {
   }
 
   /**
-   * يؤكد سر TOTP المعلّق برمز منه: يصير السر الفاعل، ويُرفع القيد، وتُبطل الجلسة المقيّدة (وكل وصول آخر للحساب) وتصدر
-   * جلسة كاملة جديدة. خارج «إعادة التعيين الإلزامية» 409، والرمز الخاطئ 401 ويُعد في حد المعدل لكل حساب.
+   * يؤكد سر TOTP المعلّق برمز منه: يصير السر الفاعل، ويُرفع القيد، **ويُستهلك رمز الرابط** الذي بدأ الخطوة (الاستعادة تكتمل)، وتُبطل
+   * الجلسة المقيّدة (وكل وصول آخر للحساب) وتصدر جلسة كاملة جديدة. الإكمال يُدقَّق بالطلب والمعتمِد فيُقرأ أي استيلاء من السجل، وحدثه
+   * يُنبّه صاحب الحساب (ضوابط ADR 0012). خارج «إعادة التعيين الإلزامية» 409، والرمز الخاطئ 401 ويُعد في حد المعدل لكل حساب.
    */
   async confirmTotp(userId: string, code: string): Promise<Session> {
     const wait = Math.max(await this.confirmByUser.retryAfter(userId), await this.attempts.totpWait(userId));
@@ -274,8 +308,39 @@ export class AuthService {
         .returning({ id: users.id });
       // تأكيد متزامن آخر سبق إليه
       if (!confirmed) return null;
+      // الرمز يُستهلك هنا لا عند كلمة المرور (ملحق ADR 0107 بتاريخ 2026-12-10)
+      const completed = await tx
+        .update(recoveryRequests)
+        .set({ completedAt: sql`now()` })
+        .where(
+          and(
+            eq(recoveryRequests.userId, userId),
+            eq(recoveryRequests.state, 'approved'),
+            isNotNull(recoveryRequests.passwordSetAt),
+            isNull(recoveryRequests.completedAt),
+          ),
+        )
+        .returning({ id: recoveryRequests.id, approvedBy: recoveryRequests.approvedBy });
       await this.sessions.revokeAll(tx, userId);
       await audit(tx, userId, 'auth.totp_confirmed', userId, { target_user_id: userId });
+      if (completed.length > 0) {
+        const [{ officeId }] = (await tx.select({ officeId: users.officeId }).from(users).where(eq(users.id, userId))) as [{ officeId: string | null }];
+        for (const r of completed) {
+          await audit(tx, userId, 'auth.recovery_completed', userId, {
+            recovery_request_id: r.id,
+            target_user_id: userId,
+            ...(r.approvedBy ? { approved_by: r.approvedBy } : {}),
+          });
+          await writeOutboxEvent(tx, {
+            type: 'auth.recovery_completed',
+            aggregateType: 'user',
+            aggregateId: userId,
+            idempotencyKey: `auth.recovery_completed:${r.id}`,
+            actorId: userId,
+            payload: { recovery_request_id: r.id, ...(officeId ? { office_id: officeId } : {}) },
+          });
+        }
+      }
       return this.sessions.issue(tx, userId);
     });
     if (!issued) throw notPending();

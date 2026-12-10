@@ -114,7 +114,7 @@ export class SessionService {
         .from(users)
         .where(eq(users.id, current.userId));
       if (user?.status !== 'active' || user.membershipSuspended) return null;
-      // تحديث الجلسة المقيّدة مسموح حتى reset_token_expires_at للطلب المكتمل، ثم 401 واستعادة جديدة من أولها
+      // تحديث الجلسة المقيّدة مسموح حتى reset_token_expires_at للطلب، ثم 401 ورابط جديد
       if (user.credentialResetRequired && !user.resetWindowOpen) return null;
       const issued = await this.issue(tx, current.userId, {
         installationId: current.installationId,
@@ -167,13 +167,14 @@ export class SessionService {
 }
 
 /**
- * مهلة الجلسة المقيّدة لصاحب الصف في users: طلب استعادة أُكمل بـ /auth/recovery/complete ولم تنقضِ مهلة رمزه.
- * قبل الإكمال لا جلسة أصلًا (الاعتماد أبطل كل شيء والدخول مرفوض)، فلا يُفتح بها غير المسار المقيّد.
+ * مهلة الجلسة المقيّدة لصاحب الصف في users: طلب استعادة مرّ بخطوة كلمة المرور (/auth/recovery/complete) ولم يُؤكَّد بعد، ولم تنقضِ
+ * مهلة رمزه (الرمز يبقى صالحًا حتى التأكيد، ملحق ADR 0107 بتاريخ 2026-12-10). قبل خطوة كلمة المرور لا جلسة أصلًا (الاعتماد أبطل كل شيء
+ * والدخول مرفوض)، فلا يُفتح بها غير المسار المقيّد.
  */
 function resetWindowOpen() {
   // users.id مكتوب صراحة: داخل الاختيار يرسم Drizzle العمود بلا اسم جدوله فيُقرأ "id" عمودًا من rr
   return sql<boolean>`EXISTS (SELECT 1 FROM ${recoveryRequests} rr
-    WHERE rr.user_id = users.id AND rr.completed_at IS NOT NULL AND rr.reset_token_expires_at > now())`;
+    WHERE rr.user_id = users.id AND rr.password_set_at IS NOT NULL AND rr.completed_at IS NULL AND rr.reset_token_expires_at > now())`;
 }
 
 export const JWT_OPTIONS = { issuer: JWT_ISSUER, algorithm: 'HS256' as const };

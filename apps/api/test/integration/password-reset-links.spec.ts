@@ -60,9 +60,15 @@ describe('admin-issued password reset links (POST /users/{id}/password-reset-lin
     const { rows: keys } = await h.pool.query(`SELECT revoked_reason FROM passkeys WHERE user_id = $1`, [user.id]);
     expect(keys).toEqual([{ revoked_reason: 'credential_reset' }]);
 
-    // الإكمال كما في الاستعادة: كلمة مرور جديدة وTOTP جديد، ثم جلسة كاملة؛ والرمز لا يُستعمل مرتين
+    // المدير يرى الحساب بانتظار إكمال التفعيل، قبل فتح الرابط وبعد خطوة كلمة المرور، حتى التأكيد
+    const listed = async () =>
+      (await http().get(`/v1/users?q=${encodeURIComponent(user.email)}`).set(bearer(admin.token)).expect(200)).body.items.map((u: { id: string; activation_pending: boolean }) => [u.id, u.activation_pending]);
+    expect(await listed()).toEqual([[user.id, true]]);
+    // الإكمال كما في الاستعادة: كلمة مرور جديدة وTOTP جديد، ثم جلسة كاملة. الرمز يبقى صالحًا حتى التأكيد (إعادة فتح الرابط تبدأ
+    // الخطوة من أولها)، ويُستهلك به
+    await complete(token).expect(200);
+    expect(await listed()).toEqual([[user.id, true]]);
     const done = await complete(token).expect(200);
-    await complete(token).expect(401);
     const secret = base32Decode(done.body.totp_enrollment.secret_base32);
     const full = await http()
       .post('/v1/auth/totp/confirm')
@@ -70,6 +76,8 @@ describe('admin-issued password reset links (POST /users/{id}/password-reset-lin
       .send({ totp_code: freshTotp(user.id, secret) })
       .expect(200);
     await http().get('/v1/auth/sessions').set(bearer(full.body.access_token)).expect(200);
+    await complete(token).expect(401);
+    expect(await listed()).toEqual([[user.id, false]]);
 
     // التدقيق بالسبب والمعرّفات، والحدث بالمعرّفات وحدها، ولا رمز في أي منهما ولا في الرد المحفوظ لمنع التكرار
     const { rows: audits } = await h.pool.query(`SELECT actor_id, details FROM audit_log WHERE target_id = $1 AND action = 'auth.reset_link_issued'`, [user.id]);
