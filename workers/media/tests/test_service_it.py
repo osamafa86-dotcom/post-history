@@ -173,7 +173,7 @@ def test_end_to_end_verify_and_proxy(env, tmp_path: Path):
         server.close()
 
 
-def test_transient_failures_end_in_dead_letter(env, tmp_path: Path):
+def test_transient_failures_end_in_dead_letter_without_a_failure_report(env, tmp_path: Path):
     r, storage, buckets = env
     server = FakeServer({}, fail_with=503)
     waits: list[float] = []
@@ -186,12 +186,12 @@ def test_transient_failures_end_in_dead_letter(env, tmp_path: Path):
             svc.run_once()
         assert r.xlen(DEAD) == 1
         assert r.xpending(STREAM, GROUP)["pending"] == 0
-        # تسليمان، في كل منهما محاولة وثلاث إعادات قصيرة (1 و5 و30 ث)، ثم بلاغ فشل للخادم (رُد بـ 503 أيضًا) ثم نقل دون تسليم ثالث
-        assert [m for m, _, _ in server.calls] == ["GET"] * 8 + ["POST"]
+        # تسليمان، في كل منهما محاولة وثلاث إعادات قصيرة (1 و5 و30 ث)، ثم عزل دون تسليم ثالث ودون بلاغ فشل للخادم: العطل ليس
+        # في الملف، فتبقى الجلسة completed وأصلها في التخزين حتى يعيده requeue-dead (ملحق 2026-12-10 على ADR 0006)
+        assert [m for m, _, _ in server.calls] == ["GET"] * 8
         assert sum(waits) == pytest.approx(2 * (1 + 5 + 30))
-        assert server.calls[-1][2] == {"result": "storage_error"}
         [(_, dead)] = r.xrange(DEAD)
-        assert dead["reason"] == "max_deliveries" and dead["reported"] == "report-failed:ApiError"
+        assert dead["reason"] == "max_deliveries" and dead["reported"] == "not-reported"
     finally:
         server.close()
 
@@ -201,7 +201,7 @@ def _clip_session(storage_key: str, data: bytes) -> dict:
             "storage_key": storage_key, "proxy_mode": None, "material_has_proxy": False}
 
 
-def test_permanent_failure_is_reported_and_dead_lettered(env, tmp_path: Path):
+def test_a_final_refusal_is_dead_lettered_without_a_failure_report(env, tmp_path: Path):
     r, storage, buckets = env
     clip = synth(tmp_path / "src.mp4", seconds=2).read_bytes()
     _s3("PUT", f"/{buckets.uploads}/tus/perm", clip)
@@ -211,12 +211,12 @@ def test_permanent_failure_is_reported_and_dead_lettered(env, tmp_path: Path):
         svc.ensure_group()
         _publish(r, "upload.original_received", str(uuid.uuid4()), server.session["material_id"])
         assert svc.run_once() == 1
-        # الجلسة لم تبقَ completed بلا أثر: أُبلغ الخادم بالفشل فنقلها إلى failed
+        # رفض الخادم النهائي ليس حكمًا على الملف: لا بلاغ فشل، والجلسة باقية completed حتى يُعاد الحدث
         posts = [b for m, p, b in server.calls if m == "POST"]
-        assert posts[0]["result"] == "verified" and posts[1] == {"result": "storage_error"}
-        assert server.session["state"] == "failed"
+        assert [b["result"] for b in posts] == ["verified"]
+        assert server.session["state"] == "completed"
         [(_, dead)] = r.xrange(DEAD)
-        assert dead["reason"] == "ApiRejected" and dead["reported"] == "reported:failed"
+        assert dead["reason"] == "ApiRejected" and dead["reported"] == "not-reported"
         assert r.xpending(STREAM, GROUP)["pending"] == 0
     finally:
         server.close()

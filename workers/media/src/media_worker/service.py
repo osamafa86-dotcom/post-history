@@ -2,8 +2,13 @@
 
 - `XREADGROUP` للجديد و`XAUTOCLAIM` لما علق عند مستهلك توقف (بعد `MEDIA_CLAIM_IDLE_MS`).
 - النجاح أو التجاوز ← `XACK`. العطل المؤقت ← بلا تأكيد فيُعاد لاحقًا.
-- الفشل النهائي، أو تجاوز `MEDIA_MAX_DELIVERIES` محاولة: يُبلَّغ الخادم بنتيجة فشل (فلا تبقى الجلسة `completed` بلا
-  أثر)، ثم يُنقل الحدث إلى `media:dead` مع السبب ويُؤكد، فلا يحجب حدث معطوب الطابور ولا يختفي بصمت.
+- الملف غير الصالح فعلًا (`InvalidMediaError`، `ProxyTimingError`): يُبلَّغ الخادم بـ `invalid_file`، ثم يُنقل الحدث إلى
+  `media:dead` مع السبب ويُؤكد، فلا يحجب حدث معطوب الطابور ولا يختفي بصمت.
+- ما ليس عيبًا في الملف (تجاوز `MEDIA_MAX_DELIVERIES` تسليمًا لعطل مؤقت: تخزين لا يُبلَغ، قرص مؤقت ممتلئ، مهلة أداة الفحص، 5xx
+  من الخادم؛ أو رفض نهائي من الخادم أو خطأ غير متوقع عندنا): يُعزل الحدث في `media:dead` بسببه **دون بلاغ فشل للخادم**، كخطأ
+  التهيئة، فتبقى جلسة الرفع `completed` وأصلها في التخزين، ويُكتب سطر خطأ للتنبيه. بعد زوال العطل يعيده
+  `python -m media_worker requeue-dead <السبب>` (مثلًا `max_deliveries`) إلى الطابور (ملحق 2026-12-10 على ADR 0006). نسخة القالب
+  وحدها تُبلَّغ `render_failed` كما كانت: فشلها لا يمس أصلًا، وطالبها يعيد الطلب.
 - رفض المصادقة (401/403/404) خطأ تهيئة لا حكم على الحدث: يُعاد الحدث نفسه بتراجع أسّي حتى `MEDIA_AUTH_BACKOFF_MAX_S`
   دون إقرار ودون احتساب محاولة، فيمر تدوير `MEDIA_WORKER_TOKEN` دون فقد أحداث. إن طال (مجموع الانتظار ≥
   `MEDIA_AUTH_ISOLATE_AFTER_S`) يُعزل الحدث في `media:dead` بسبب `config_error` دون إبلاغ الخادم بفشل (الملف بريء)،
@@ -36,7 +41,7 @@ import redis
 from .api import REQUEST_ID, ApiAuthError, ApiConflict, ApiGone, ApiRejected, InternalApi
 from .c2pa import Signing, signing_from_env
 from .circulated import OverlayRenderer
-from .jobs import Buckets, Jobs
+from .jobs import VERIFY_EVENTS, Buckets, Jobs
 from .metrics import Metrics
 from .probe import InvalidMediaError
 from .proxy import ProxyTimingError
@@ -54,7 +59,7 @@ QUEUES = {"events": (STREAM, GROUP), "renders": (RENDER_STREAM, RENDER_GROUP)}
 # أخطاء لا تزول بإعادة المحاولة على الملف نفسه
 # (فشل ffmpeg قد يكون نفاد ذاكرة أو مهلة، فيُعاد حتى MEDIA_MAX_DELIVERIES ثم يُنقل إلى media:dead)
 PERMANENT = (ApiRejected, ApiConflict, InvalidMediaError, ProxyTimingError, ValueError, KeyError)
-# نتيجة الفشل التي تُبلَّغ للخادم: الملف نفسه غير صالح، أو تعذّرت معالجته عندنا
+# ما يدل على ملف غير صالح فعلًا: وحده يُبلَّغ للخادم فشلًا (`invalid_file`). ما سواه يُعزل بلا بلاغ (ملحق 2026-12-10 على ADR 0006)
 FILE_FAULTS = (InvalidMediaError, ProxyTimingError)
 AUTH_BACKOFF_FIRST_S = 1.0
 # العطل المؤقت (تخزين، شبكة، 5xx) يُعاد في مكانه بهذه المهل قبل أن يُترك الحدث معلّقًا لمهلة الأخذ (ADR 0006، تعديل 2026-11-11):
@@ -174,8 +179,19 @@ class Service:
         self.r.xadd(DEAD, {"entry_id": entry_id, **fields, "stream": self.stream, "reason": reason, "reported": reported},
                     maxlen=10000, approximate=True)
         self.r.xack(self.stream, self.group, entry_id)
-        log.error("event dead-lettered entry=%s reason=%s reported=%s", entry_id, reason, reported)
+        kind = event.get("type") if isinstance(event, dict) else None
+        log.error("event dead-lettered entry=%s type=%s reason=%s reported=%s", entry_id, kind, reason, reported)
+        if reported == "not-reported" and kind in VERIFY_EVENTS:
+            # الرفع ينتظر: لا حكم على الملف، والجلسة باقية completed حتى يُعاد الحدث بعد زوال العطل
+            log.error("upload event isolated without a failure report entry=%s reason=%s; requeue with requeue-dead %s",
+                      entry_id, reason, reason)
         return f"dead:{reason}"
+
+    @staticmethod
+    def _not_the_file(event: object) -> str | None:
+        """ما يُبلَّغ حين يُعزل حدث لما ليس عيبًا في ملفه: لا شيء لجلسة رفع (يبقى الأصل `completed` في التخزين ويُعاد الحدث بعد
+        زوال العطل)، و`render_failed` لنسخة القالب كما كانت (فشلها لا يمس أصلًا، وطالبها يعيد الطلب)."""
+        return "render_failed" if isinstance(event, dict) and event.get("type") == "render.requested" else None
 
     def _wait(self, seconds: float) -> None:
         """انتظار يقطعه SIGTERM خلال ثانية، لا بعد انتهاء تراجع قد يبلغ دقائق."""
@@ -217,9 +233,10 @@ class Service:
     def process(self, entry_id: str, fields: dict) -> str:
         event = self._parse(fields)
         if self._deliveries(entry_id) > self.max_deliveries:
-            return self._dead_letter(entry_id, fields, event, "max_deliveries", "storage_error")
+            # استُنفدت التسليمات لعطل مؤقت: لا حكم على الملف
+            return self._isolated(entry_id, fields, event, "max_deliveries", self._not_the_file(event))
         if not isinstance(event, dict):
-            return self._dead_letter(entry_id, fields, event, "malformed_event", "storage_error")
+            return self._isolated(entry_id, fields, event, "malformed_event", None)
         # معرّف ترابط عشوائي لهذا التسليم (ADR 0027): يُرسل مع نداءات الخادم الداخلية ويُكتب في سطر النتيجة هنا
         request_id = f"media-{uuid.uuid4().hex}"
         token = REQUEST_ID.set(request_id)
@@ -237,6 +254,13 @@ class Service:
             log.warning("event not done entry=%s outcome=%s request_id=%s", entry_id, outcome.split(":")[0], request_id)
         if self.metrics:
             self.metrics.event(self.stream, event.get("type"), "done" if done else outcome.split(":")[0], time.monotonic() - started)
+        return outcome
+
+    def _isolated(self, entry_id: str, fields: dict, event: object, reason: str, result: str | None) -> str:
+        """عزل قبل أي محاولة (حد التسليمات أو حدث معطوب)، ويُعدّ `dead` في المقاييس كبقية الموتى فيصل التنبيه."""
+        outcome = self._dead_letter(entry_id, fields, event, reason, result)
+        if self.metrics:
+            self.metrics.event(self.stream, event.get("type") if isinstance(event, dict) else None, "dead", 0.0)
         return outcome
 
     def _attempt(self, entry_id: str, fields: dict, event: dict) -> tuple[bool, str]:
@@ -260,7 +284,8 @@ class Service:
             except ApiGone:
                 return False, self._dead_letter(entry_id, fields, event, "gone", None)
             except PERMANENT as err:
-                result = "invalid_file" if isinstance(err, FILE_FAULTS) else "storage_error"
+                # الملف غير الصالح وحده يُبلَّغ فشلًا؛ رفض الخادم النهائي وخطؤنا غير المتوقع يُعزلان بلا حكم على الملف
+                result = "invalid_file" if isinstance(err, FILE_FAULTS) else self._not_the_file(event)
                 return False, self._dead_letter(entry_id, fields, event, type(err).__name__, result)
             except Exception as err:  # عطل مؤقت (تخزين، شبكة، 5xx، ffmpeg)
                 if self.stopped or transient >= len(TRANSIENT_RETRY_DELAYS_S):

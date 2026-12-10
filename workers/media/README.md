@@ -41,6 +41,7 @@
 docker build --target test -t media-worker:test workers/media && docker run --rm media-worker:test
 python -m media_worker {probe,digest,proxy} FILE [OUT]   # داخل الصورة
 python -m media_worker requeue-dead config_error          # يعيد أحداث media:dead بسبب معيّن إلى الطابور
+python -m media_worker requeue-dead max_deliveries        # بعد زوال عطل مؤقت (تخزين، قرص، 5xx): الرفع لم يُفشَل وأصله باقٍ
 # حاوية media-render (ADR 0091): الهدف render بسياق القالب، وتعمل على media:renders
 docker build --target render --build-context template=docs/design/redesign-2026-11/motion/circulated-template \
   -t media-worker:render workers/media      # CMD: serve --queue renders
