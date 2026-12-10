@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { browserApi, dataOrThrow } from "@/lib/browser-api";
 import { formatDate, messages, type Locale } from "@/lib/i18n";
@@ -14,9 +14,10 @@ import { DynamicForm } from "./dynamic-form";
 import { NoAccess } from "./empty-state";
 import { Icon, type IconName } from "./icon";
 import { TagEntry } from "./tag-entry";
-import { numberLocale } from "@/lib/format";
+import { dateLocale, numberLocale } from "@/lib/format";
 import { webUnavailable } from "@/lib/forms";
 import { clearDraft, lastPlace, readDraft, rememberPlace, saveDraft } from "@/lib/upload-draft";
+import { sessionDeadline, subscribeSessionClock } from "@/lib/session-clock";
 
 /** `file`: الملف نفسه في ذاكرة الصفحة وحدها، ليُرفع في مادة جديدة إن رفض الخادم جلسته لمادته. */
 export type Row = { key: string; record: string; name: string; materialId: string; update: UploadUpdate; control?: UploadControl; verifiedAt?: number; file?: File };
@@ -99,13 +100,26 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
     return () => { live = false; };
   }, [missing]);
   useEffect(() => {
-    // الخروج أو الإبطال: يتوقف كل رفع جارٍ ويُمسح ما حُفظ للاستئناف.
+    // الخروج أو الإبطال: يُلغى كل رفع جارٍ ويُمسح ما حُفظ للاستئناف (S10). وانتهاء الجلسة الطبيعي يوقفه ويبقي سجله وما وصل منه، فيستأنفه
+    // صاحبه بعد دخوله من الموضع الذي يعرفه الخادم (ملحق ADR 0014).
     const running = controls.current;
-    const stop = () => { for (const control of running.values()) control.cancel(); running.clear(); clearUploads(); };
+    const stop = (event: Event) => {
+      const expired = (event as CustomEvent<{ reason?: string } | undefined>).detail?.reason === "expired";
+      for (const control of running.values()) if (expired) control.stop(); else control.cancel();
+      running.clear(); if (!expired) clearUploads();
+    };
     window.addEventListener("clear-private-state", stop);
     // مغادرة الصفحة داخل التطبيق توقف النقل وتبقي سجل الاستئناف.
     return () => { window.removeEventListener("clear-private-state", stop); for (const control of running.values()) control.stop(); };
   }, []);
+  // قبل نهاية الجلسة (ثماني ساعات مطلقة) بعشر دقائق والرفع جارٍ: تنبيه بوقتها وبما يحدث للرفع حينها.
+  const deadline = useSyncExternalStore(subscribeSessionClock, sessionDeadline, () => null), [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active || deadline === null) return;
+    const tick = () => setNow(Date.now()), timer = setInterval(tick, 15000); tick();
+    return () => clearInterval(timer);
+  }, [active, deadline]);
+  const ending = active && deadline !== null && deadline - now <= 10 * 60000 ? new Intl.DateTimeFormat(dateLocale(locale), { hour: "2-digit", minute: "2-digit" }).format(deadline) : null;
   useEffect(() => {
     if (!active) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = u.leaveWarning; };
@@ -214,6 +228,7 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
         </div>; })}
       <UploadCenter locale={locale} pairs={center.pairs.filter(pair => !rows.some(row => row.update.session?.id === pair.session.id || row.record === pair.record?.key))} orphans={center.orphans.filter(item => !rows.some(row => row.record === item.key))} finished={finished.filter(item => !rows.some(row => row.record === item.record.key))} titles={titles} changed={() => setRefresh(n => n + 1)} pick={() => picker.current?.click()} />
     </section>
+    {ending && <p className="notice warn" role="alert" data-testid="session-ending">{u.sessionEnding.split("{time}")[0]}<bdi dir="ltr">{ending}</bdi>{u.sessionEnding.split("{time}")[1]}</p>}
     {rows.length > 0 && <section className="upload-rows" aria-live="polite" aria-label={u.progressTitle}>{rows.map(row => <UploadRow key={row.key} row={row} online={online} locale={locale} pick={() => picker.current?.click()} again={elsewhere} />)}</section>}
     {files.length > 0 && <section className="card form-card upload-step" aria-labelledby="upload-material-title"><h2 id="upload-material-title" tabIndex={-1}><span className="step-number" dir="ltr">2</span>{u.material}</h2>
       <fieldset className="upload-types"><legend>{u.types}</legend><small className="field-help">{u.typesHelp}</small>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { authPost, browserApi, publicPost } from "@/lib/browser-api";
 import { ceremonyFailure, passkeysSupported, signInCeremony } from "@/lib/passkey-client";
 import type { PasskeyChallenge } from "@/lib/passkey-policy";
-import { clearUploads } from "@/lib/upload-store";
+import { clearUploads, keepUploadsOf } from "@/lib/upload-store";
 import { messages, type Locale } from "@/lib/i18n";
 import { homePage, type HomePage } from "@/lib/home-page";
 import { loginFailure, loginFailureText } from "@/lib/login-policy";
@@ -17,7 +17,8 @@ const still = () => () => {};
 const signedIn = async (locale: Locale, next?: string | null) => {
   if ("BroadcastChannel" in window) { const channel = new BroadcastChannel("web-session"); channel.postMessage("signed-in"); channel.close(); }
   let page: HomePage = "inbox";
-  try { const result = await browserApi().GET("/auth/me"); if (result.response.ok && result.data) page = homePage(result.data); } catch { /* الوارد */ }
+  // سجلات رفع بقيت بعد انتهاء جلسة حساب آخر على هذا الحاسوب تُمحى؛ ولصاحبها تبقى ليستأنف.
+  try { const result = await browserApi().GET("/auth/me"); if (result.response.ok && result.data) { page = homePage(result.data); await keepUploadsOf(result.data.user_id); } } catch { /* الوارد */ }
   // من انتهت جلسته وسط العمل أو فتح رابطًا عميقًا بلا جلسة يعود إلى صفحته (مسار داخلي وحده)؛ وغيره إلى صفحة دوره.
   window.location.replace(loginTarget(returnPath(next, window.location.origin), locale, page));
 };
@@ -26,8 +27,9 @@ export function Login({ locale, reason, next }: { locale: Locale; reason?: strin
   const m = messages[locale]; const [busy, setBusy] = useState(false), [error, setError] = useState(""), [passkeyBusy, setPasskeyBusy] = useState(false);
   // دعم WebAuthn يُعرف في المتصفح وحده؛ لقطة الخادم «غير مدعوم» فلا يُرسم زرّ لا يعمل قبل التحميل.
   const supported = useSyncExternalStore(still, passkeysSupported, () => false);
-  // صفحة الدخول تعني لا جلسة: لا يبقى من رفعات مستخدم سابق على هذا الحاسوب شيء (S10).
-  useEffect(() => { clearUploads(); clearCart(); }, []);
+  // صفحة الدخول تعني لا جلسة: لا يبقى من رفعات مستخدم سابق على هذا الحاسوب شيء (S10)، إلا بعد انتهاء الجلسة الطبيعي: سجل الاستئناف
+  // لصاحبه يكمل به بعد دخوله، ويُمحى إن دخل حساب آخر (ملحق ADR 0014).
+  useEffect(() => { if (reason !== "expired") clearUploads(); clearCart(); }, [reason]);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = event.currentTarget, fields = new FormData(form);
     setBusy(true); setError("");
@@ -70,7 +72,7 @@ export function Login({ locale, reason, next }: { locale: Locale; reason?: strin
         <h1>{t.welcome}</h1>
         <p className="login-lead">{t.lead}</p>
         <p className="login-reporters"><Icon name="mine" /><span>{t.reporters}</span></p>
-        {reason === "revoked" && <p className="notice" role="status">{m.revoked}</p>}{reason === "signed-out" && <p className="notice">{m.signedOut}</p>}
+        {reason === "revoked" && <p className="notice" role="status">{m.revoked}</p>}{reason === "signed-out" && <p className="notice">{m.signedOut}</p>}{reason === "expired" && <p className="notice" role="status" data-testid="session-expired">{m.signInPage.expired}</p>}
         <form onSubmit={submit}>
           <label>{m.email}<input name="email" type="email" dir="ltr" autoComplete="username" maxLength={254} required /></label>
           <label>{m.password}<input name="password" type="password" dir="ltr" autoComplete="current-password" minLength={8} maxLength={1024} required /></label>

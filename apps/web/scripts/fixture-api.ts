@@ -178,6 +178,9 @@ const signed = new Map<string, { kind: "proxy" | "thumbnail" | "produced"; expir
 let expireNextProxy = false;
 const access = new Map<string, Me>(), refresh = new Map<string, Me>();
 let loginThrottle = 0;
+// عمر رمز الوصول بالثواني للجلسات التالية (`/__test/access-ttl`): عمر قصير يجعل الـBFF يدوّر مع كل طلب. وأعطال التدوير التالية
+// (`/__test/refresh-fault`): ردّ معروف بلا تنفيذ، فالرمز لا يُستهلك.
+const authFaults = { accessTtl: 0, refreshStatus: 503, refreshFails: 0 };
 function profile(email: string): Me {
   const names: Record<string, Me["roles"]> = { chief: [{ name: "editor_in_chief", scopes: [] }], reviewer: ["supervisor", "rights_officer", "producer"].map(name => ({ name: name as Me["roles"][number]["name"], scopes: [] })), admin: [{ name: "system_admin", scopes: [] }], reporter: [{ name: "reporter", scopes: [] }], buyeradmin: [{ name: "buyer_admin", scopes: [] }], buyer: [{ name: "buyer_member", scopes: [] }], finance: [{ name: "finance", scopes: [] }],
     // الحساب الاصطناعي العام (مراسل المواد كلها في البذرة) وحساب الصلاحيات المنفصلة: مراسل يقرأ المواد كالخادم الحقيقي، لا حساب بلا دور
@@ -191,7 +194,7 @@ function profile(email: string): Me {
   return { ...me, ...(buyer ? { user_id: local === "buyer" ? "91000000-0000-4000-8000-000000000002" : "91000000-0000-4000-8000-000000000001", organization_id: buyerOrg } : {}), roles: names[local] ?? [], permissions: email.startsWith("permissions@") ? ["sensitive_location:read", "protected_source:read", "reporter_identity:read"] : [] };
 }
 function session(user: Me) {
-  const value = { ...tokens(), access_token: randomUUID(), refresh_token: randomUUID(), roles: user.roles };
+  const value = { ...tokens(), access_token: randomUUID(), refresh_token: randomUUID(), roles: user.roles, ...(authFaults.accessTtl ? { expires_at: new Date(Date.now() + authFaults.accessTtl * 1000).toISOString() } : {}) };
   access.set(value.access_token, user); refresh.set(value.refresh_token, user); return value;
 }
 const server = createServer(async (req, res) => {
@@ -214,8 +217,10 @@ const server = createServer(async (req, res) => {
     return send({ ok: true });
   }
   if (url.pathname === "/__test/uploads") return send([...uploads.values()].map(u => ({ state: u.session.state, receipt: u.session.receipt_number, ingest_tokens: [...ingestTokens.values()].filter(t => t.sid === u.session.id).length, ...(u.tus ? (({ length, offset, patches, resent, cuts }) => ({ length, offset, patches, resent, cuts }))(tusFiles.get(u.tus) ?? { length: 0, offset: 0, patches: 0, resent: 0, cuts: 0 }) : {}) })));
-  if (url.pathname === "/__test/reset" && req.method === "POST") { loginThrottle = 0; consumedInvites.clear(); rules.clear(); listings.clear(); seedOrders(); seedLicenses(); seedTemplates(); seedOrganizations(); seedCommission(); seedConflicts(); seedEarnings(); reset(); resetUploads(); resetAssignments(); resetAdmin(); resetAuth(profile("reviewer@example.test")); return send({ ok: true }); }
+  if (url.pathname === "/__test/reset" && req.method === "POST") { loginThrottle = 0; Object.assign(authFaults, { accessTtl: 0, refreshStatus: 503, refreshFails: 0 }); consumedInvites.clear(); rules.clear(); listings.clear(); seedOrders(); seedLicenses(); seedTemplates(); seedOrganizations(); seedCommission(); seedConflicts(); seedEarnings(); reset(); resetUploads(); resetAssignments(); resetAdmin(); resetAuth(profile("reviewer@example.test")); return send({ ok: true }); }
   // الاستعادة ومفاتيح المرور (ADR 0108): حالة للتحقق، وإيقاف المفاتيح على الخادم، وتنبيه طلب استعادة ينتظر المشرف.
+  if (url.pathname === "/__test/access-ttl" && req.method === "POST") { authFaults.accessTtl = Number(url.searchParams.get("seconds") ?? 0); return send({ ok: true }); }
+  if (url.pathname === "/__test/refresh-fault" && req.method === "POST") { Object.assign(authFaults, { refreshStatus: Number(url.searchParams.get("status") ?? 503), refreshFails: Number(url.searchParams.get("count") ?? 1) }); return send({ ok: true }); }
   if (url.pathname === "/__test/login-throttle" && req.method === "POST") { loginThrottle = Number(url.searchParams.get("seconds") ?? 30); return send({ ok: true }); }
   if (url.pathname === "/__test/auth") return send(authState());
   if (url.pathname === "/__test/passkeys-off" && req.method === "POST") { setPasskeysOff(true); return send({ ok: true }); }
@@ -373,6 +378,7 @@ const server = createServer(async (req, res) => {
     return send(session(profile(String(body.email))));
   }
   if (url.pathname === "/v1/auth/refresh" && req.method === "POST") {
+    if (authFaults.refreshFails > 0) { authFaults.refreshFails--; return send({ code: "temporarily_unavailable" }, authFaults.refreshStatus); }
     const user = refresh.get(String(body.refresh_token));
     if (!user || !refresh.delete(String(body.refresh_token))) return send({ code: "unauthorized" }, 401);
     return send(session(user));

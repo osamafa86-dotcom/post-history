@@ -49,11 +49,14 @@ export function lastPlace(user: string, store: Store | null = session()): { gove
 }
 export function clearPlace(store: Store | null = session()) { try { store?.removeItem(placeKey); } catch { /* لا شيء */ } }
 
-// الخروج الصريح من هذا التبويب يمحو المسودة والمكان؛ إبطال الجلسة (يسبقه `session-revoked`) يبقيهما لصاحبهما.
+// الخروج الصريح من هذا التبويب يمحو المسودة والمكان؛ إبطال الجلسة (يسبقه `session-revoked`) وانتهاؤها الطبيعي يبقيانهما لصاحبهما.
 if (typeof window !== "undefined") {
   let revoked = false;
   window.addEventListener("session-revoked", () => { revoked = true; });
   // مستمع حدّ الجلسة يردّ على `session-revoked` بإطلاق `clear-private-state` من داخله، وقد يسبق مستمعَنا للإبطال؛ فالقرار يؤجَّل إلى
   // نهاية المهمة الجارية (قبل أن تغادر الصفحة)، وعندها يُعرف أكان الخروج إبطالًا أم خروجًا صريحًا.
-  window.addEventListener("clear-private-state", () => queueMicrotask(() => { if (!revoked) { clearDraft(); clearPlace(); } }));
+  window.addEventListener("clear-private-state", event => {
+    const expired = (event as CustomEvent<{ reason?: string } | undefined>).detail?.reason === "expired";
+    queueMicrotask(() => { if (!revoked && !expired) { clearDraft(); clearPlace(); } });
+  });
 }

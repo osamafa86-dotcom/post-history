@@ -9,6 +9,8 @@ import { isBuyer } from "@/lib/buyer-policy";
 import { hasRole } from "@/lib/review";
 import { homePage } from "@/lib/home-page";
 import { untilVisible } from "@/lib/visibility";
+import { noteSessionRemaining, remainingHeader } from "@/lib/session-clock";
+import { uploadsBelongTo } from "@/lib/upload-store";
 import { AccountActions, BottomBar, ShellState, ShellTopBar, Sidebar, useInboxBadge } from "./app-shell";
 import { navItems } from "./workspace-nav";
 import { CartProvider } from "./store/cart";
@@ -40,6 +42,8 @@ export function SessionBoundary({ locale, children }: { locale: Locale; children
         // زائر بلا جلسة (لا كوكي): إلى صفحة الدخول بلا «أُبطلت الجلسة»، ويعود إلى رابطه بعد الدخول.
         if (result.response.status === 401 && (result.error as { code?: string } | undefined)?.code === "signed_out") { if (!logoutPending.current) { wipe(); leaveSession(locale, "none"); } return; }
         const data = dataOrThrow(result);
+        // نهاية الجلسة من الـBFF (تفريق الانتهاء الطبيعي عن الإبطال، وتنبيه من يرفع)، وصاحب سجلات الرفع في هذا التبويب قبل أن تُرسم الصفحة.
+        noteSessionRemaining(result.response.headers.get(remainingHeader)); uploadsBelongTo(data.user_id);
         setMe(old => (old && JSON.stringify(old) === JSON.stringify(data) ? old : data)); setLastMe(data); setError(false);
       } catch { if (!disposed && current === sequence && !controller.signal.aborted && !keep) setError(true); }
     };
@@ -48,12 +52,14 @@ export function SessionBoundary({ locale, children }: { locale: Locale; children
     const visibility = () => { if (document.visibilityState !== "hidden") void check(true); };
     const restored = (event: PageTransitionEvent) => { if (event.persisted) void check(); };
     const channel = "BroadcastChannel" in window ? new BroadcastChannel("web-session") : null;
-    // خروج صاحب الجلسة في تبويب آخر خروجٌ هنا بالرسالة نفسها، لا «أُبطلت الجلسة»؛ وغيره (دخول حساب، جلسة انتهت) يُتحقق منه.
+    // خروج صاحب الجلسة في تبويب آخر خروجٌ هنا بالرسالة نفسها، لا «أُبطلت الجلسة»، وانتهاؤها انتهاء؛ وغيرهما (دخول حساب، إبطال) يُتحقق منه.
     // «signing-out» تسبق طلب الخروج: استطلاعٌ هنا يردّ 401 بين الطلب ورسالة تمامه لا يُقرأ إبطالًا. إن لم يتمّ الخروج عاد التبويب إلى حاله.
     let leaving: ReturnType<typeof setTimeout> | undefined;
     if (channel) channel.onmessage = event => {
       if (event.data === "signing-out") { logoutPending.current = true; clearTimeout(leaving); leaving = setTimeout(() => { logoutPending.current = false; }, 10000); return; }
       if (event.data === "signed-out") { wipe(); leaveSession(locale, "signed-out", false); return; }
+      // جلسة المتصفح نفسها بلغت نهايتها في تبويب آخر: انتهاء هنا أيضًا، فيتوقف الرفع ويبقى سجله.
+      if (event.data === "session-expired") { wipe(); leaveSession(locale, "expired", false); return; }
       clear(); void check();
     };
     window.addEventListener("session-revoked", revoke);

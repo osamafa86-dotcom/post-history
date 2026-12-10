@@ -207,6 +207,84 @@ test("closing the tab while the fingerprint is computed leaves the material in u
   expect(created.filter(w => w.path === "/v1/uploads").map(w => w.body.material_id)).toEqual([early.material_id]);
 });
 
+/** ما يفعله المتصفح عند تبديل التبويب: الحالة ثم الحدث. */
+const visibility = (page: Page, state: "hidden" | "visible") => page.evaluate(value => { Object.defineProperty(document, "visibilityState", { value, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, state);
+async function signInAgain(page: Page) {
+  await page.getByLabel(ar.email).fill("reporter@example.test"); await page.getByLabel(ar.password, { exact: true }).fill("synthetic-password"); await page.getByLabel(ar.totp, { exact: true }).fill("123456");
+  await page.getByRole("button", { name: ar.signIn, exact: true }).click();
+}
+
+test("the session's natural end stops a running upload and keeps it: a warning comes before, and after signing in again the same file carries on", async ({ page, request }, info) => {
+  // ما بقي من الجلسة كما يقوله الـBFF في ردّ /auth/me: خمس دقائق، ثم لا شيء
+  let remaining = "300";
+  await page.route("**/api/bff/auth/me", async route => { const response = await route.fetch(); await route.fulfill({ response, headers: { ...response.headers(), "x-session-remaining": remaining } }); });
+  await login(page);
+  const path = info.outputPath("A015C001.MOV"); writeFileSync(path, randomBytes(3 * 1048576));
+  await request.post(`${api}/__test/tus?fail_patches=1000`);
+  await page.getByLabel(ar.upload.choose).setInputFiles(path); await describe(page);
+  await expect.poll(async () => (await uploads(page))[0]?.offset ?? 0).toBeGreaterThan(0);
+  await page.getByRole("button", { name: ar.upload.pause }).click(); await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "paused");
+  const offset = (await uploads(page))[0].offset;
+  // قبل النهاية بأقل من عشر دقائق والرفع قائم: التنبيه بوقتها وبما يحدث للرفع
+  const warning = page.getByTestId("session-ending"); await expect(warning).toContainText(ar.upload.sessionEnding.split("{time}")[1]); await expect(warning.locator("bdi")).toHaveText(/^\d{2}:\d{2}/);
+  // النهاية: الـBFF يقول صفرًا، والكوكي ينتهي معها؛ أول طلب بعدها (تجديد رمز ingest عند المتابعة) يرد 401
+  remaining = "0"; await visibility(page, "hidden"); const checked = page.waitForResponse(r => r.url().endsWith("/api/bff/auth/me")); await visibility(page, "visible"); await checked;
+  await page.context().clearCookies(); await request.post(`${api}/__test/tus?reject_ingest=1`);
+  await page.getByRole("button", { name: ar.upload.resume }).click();
+  await expect(page).toHaveURL(/\/ar\/login\?reason=expired&next=%2Far%2Fupload$/);
+  await expect(page.getByTestId("session-expired")).toHaveText(ar.signInPage.expired); await expect(page.getByText(ar.revoked, { exact: true })).toHaveCount(0);
+  // لم يُلغَ شيء: الجلسة على الخادم بما وصل، وسجل الاستئناف باقٍ بعد فتح صفحة الدخول
+  await page.waitForTimeout(500);
+  expect(await uploads(page)).toMatchObject([{ state: "in_progress", offset }]); expect((await records(page)).filter(item => !item.done)).toHaveLength(1);
+  await request.post(`${api}/__test/tus`); await page.unroute("**/api/bff/auth/me");
+  await signInAgain(page); await expect(page).toHaveURL(/\/ar\/upload$/);
+  await expect(page.getByTestId("pending-upload")).toHaveAttribute("data-status", "needs-file");
+  await page.getByLabel(ar.upload.choose).setInputFiles(path);
+  await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "done", { timeout: 20000 });
+  expect(await uploads(page)).toMatchObject([{ state: "verified", resent: 0 }]);
+  const created = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
+  expect(created).toHaveLength(1);
+});
+
+test("a passing failure to renew the sign-in keeps the session: the request can be repeated and nobody is signed out", async ({ page, request }, info) => {
+  // رمز الوصول يعيش ثانية واحدة: كل طلب للـBFF يدوّره، والتدوير التالي يرد 503 مرة (ثم 429 مرة)
+  await request.post(`${api}/__test/access-ttl?seconds=1`);
+  await login(page);
+  const path = info.outputPath("A016C001.MOV"); writeFileSync(path, randomBytes(2 * 1048576 + 1));
+  await page.getByLabel(ar.upload.choose).setInputFiles(path);
+  await page.getByRole("group", { name: ar.upload.types }).getByRole("button", { name: ar.types.raw_footage, exact: true }).click();
+  await fields(page); await tag(page, "كاميرا"); await question(page).getByLabel(ar.no, { exact: true }).check();
+  const start = page.getByRole("button", { name: ar.upload.start });
+  for (const status of [503, 429]) {
+    // كل تدوير يفشل في أثناء المحاولة، أيًّا كان الطلب الذي يسبق إنشاء المادة
+    await request.post(`${api}/__test/refresh-fault?status=${status}&count=1000`);
+    const refused = page.waitForResponse(r => r.url().endsWith("/api/bff/materials") && r.request().method() === "POST");
+    await start.click();
+    expect((await refused).status()).toBe(503);
+    await expect(page.getByText(ar.upload.createFailed)).toBeVisible(); await page.waitForTimeout(500); await expect(page).toHaveURL(/\/ar\/upload$/);
+  }
+  await request.post(`${api}/__test/refresh-fault?count=0`);
+  await start.click();
+  await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "done", { timeout: 20000 });
+  await expect(page).toHaveURL(/\/ar\/upload$/);
+  const created = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
+  expect(created).toHaveLength(1);
+});
+
+test("signing out while uploading still cancels the upload and clears its record (shared computer)", async ({ page, request }, info) => {
+  await login(page);
+  const path = info.outputPath("A017C001.MOV"); writeFileSync(path, randomBytes(3 * 1048576));
+  await request.post(`${api}/__test/tus?fail_patches=1000`);
+  await page.getByLabel(ar.upload.choose).setInputFiles(path); await describe(page);
+  await expect.poll(async () => (await uploads(page))[0]?.offset ?? 0).toBeGreaterThan(0);
+  page.removeAllListeners("dialog"); page.on("dialog", dialog => void dialog.accept());
+  await page.getByTestId("topbar").getByRole("button", { name: new RegExp(ar.topbar.account) }).click();
+  await page.getByRole("button", { name: ar.logout, exact: true }).click();
+  await expect(page).toHaveURL(/\/ar\/login\?reason=signed-out$/);
+  await expect.poll(async () => (await records(page)).length).toBe(0);
+  await request.post(`${api}/__test/tus`);
+});
+
 test("no material is created until the sensitivity question is answered: nothing is assumed, and «yes» asks each of the three", async ({ page, request }) => {
   const created = async () => ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string; body: Record<string, unknown> }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
   await login(page); await page.getByLabel(ar.upload.choose).setInputFiles(camera(70000).file); await fields(page);
