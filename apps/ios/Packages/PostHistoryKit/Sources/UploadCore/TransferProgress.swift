@@ -1,35 +1,56 @@
 import Foundation
 
-/// سرعة الرفع من عيّنات آخر 30 ثانية (المواصفة A2): يُعرض الزمن المتبقي فقط بثلاث عيّنات على الأقل وبتقدم فعلي.
+/// سرعة الرفع المنعَّمة للزمن المتبقي (ADR 0009، تعديل 2026-12-10 (ب)): متوسط متحرك على آخر 15 ثانية من العيّنات (البايتات الحيّة
+/// والمؤكدة)، وآخر عيّنة قبل النافذة بدايةٌ له، فتعطي العيّنات المتباعدة على شبكة بطيئة سرعةً أيضًا. لا سرعة قبل 5 ثوانٍ من الإرسال، ولا
+/// سرعة بلا تقدّم؛ وموضع أقل من السابق (جزء فشل، أو استئناف من HEAD) يبدأ العدّ من جديد.
 public struct TransferRateEstimator: Sendable {
-    public static let window: TimeInterval = 30
-    public static let minimumSamples = 3
+    public static let window: TimeInterval = 15
+    public static let minimumSpan: TimeInterval = 5
 
     private var samples: [(at: Date, offset: Int64)] = []
 
     public init() {}
 
-    /// عيّنة من موضع أكّده الخادم. موضع أقل من السابق (استئناف من HEAD بعد قطع) يبدأ العدّ من جديد.
     public mutating func record(offset: Int64, at date: Date) {
         if let last = samples.last, offset < last.offset { samples.removeAll() }
         samples.append((date, offset))
-        samples.removeAll { date.timeIntervalSince($0.at) > Self.window }
+        // تبقى العيّنات داخل النافذة، وآخر عيّنة قبلها بدايةً لها.
+        while samples.count > 2, date.timeIntervalSince(samples[1].at) >= Self.window { samples.removeFirst() }
     }
 
     public mutating func reset() { samples.removeAll() }
 
-    /// بايت/ث، أو `nil` إن قلّت العيّنات أو لم يتقدم شيء.
+    /// بايت/ث، أو `nil` قبل 5 ثوانٍ من العيّنات أو بلا تقدّم.
     public var bytesPerSecond: Double? {
-        guard samples.count >= Self.minimumSamples, let first = samples.first, let last = samples.last else { return nil }
+        guard let first = samples.first, let last = samples.last else { return nil }
         let seconds = last.at.timeIntervalSince(first.at)
         let bytes = last.offset - first.offset
-        guard seconds > 0, bytes > 0 else { return nil }
+        guard seconds >= Self.minimumSpan, bytes > 0 else { return nil }
         return Double(bytes) / seconds
     }
 
-    public func secondsRemaining(sizeBytes: Int64, confirmedOffset: Int64) -> TimeInterval? {
-        guard let rate = bytesPerSecond, sizeBytes > confirmedOffset else { return nil }
-        return Double(sizeBytes - confirmedOffset) / rate
+    public func secondsRemaining(sizeBytes: Int64, offset: Int64) -> TimeInterval? {
+        guard let rate = bytesPerSecond, sizeBytes > offset else { return nil }
+        return Double(sizeBytes - offset) / rate
+    }
+
+    /// الزمن المتبقي مقرَّبًا كما يُعرض، أو `nil` قبل بيانات كافية.
+    public func remaining(sizeBytes: Int64, offset: Int64) -> RemainingTime? {
+        secondsRemaining(sizeBytes: sizeBytes, offset: offset).map(RemainingTime.init(seconds:))
+    }
+}
+
+/// الزمن المتبقي كما يُقال للمراسل: «أقل من دقيقة»، ثم بالدقائق، ثم بالساعات، مقرَّبًا إلى الأقرب. لا ثوانٍ تقفز.
+public enum RemainingTime: Equatable, Sendable {
+    case underAMinute
+    case minutes(Int)
+    case hours(Int)
+
+    public init(seconds: TimeInterval) {
+        guard seconds >= 60 else { self = .underAMinute; return }
+        let minutes = Int((seconds / 60).rounded())
+        if minutes < 60 { self = .minutes(max(1, minutes)); return }
+        self = .hours(max(1, Int((seconds / 3600).rounded())))
     }
 }
 

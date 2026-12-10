@@ -166,7 +166,8 @@ struct UploadsScreen: View {
         return UploadRow(title: rec.materialTitle ?? rec.filename, thumbnailPath: queue.localCopies.contains(rec.id) ? rec.sourcePath : nil,
                          isVideo: rec.mimeType?.hasPrefix("video") ?? false, item: item,
                          status: UploadRowStatus.make(item, network: queue.networkState),
-                         concealed: queue.concealsPreview(rec, materials: materials.items)) {
+                         concealed: queue.concealsPreview(rec, materials: materials.items),
+                         remaining: UploadOverview.remaining(item, estimate: queue.remaining[rec.id], online: online)) {
             actions(rec, item)
         }
     }

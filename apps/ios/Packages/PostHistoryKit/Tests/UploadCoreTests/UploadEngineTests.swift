@@ -84,7 +84,9 @@ final class UploadEngineTests: XCTestCase {
         let rec = try await first.enqueue()
         let stuck = await first.engine.waitUntil(rec.id) { $0.inFlightOffset == 4 }
         XCTAssertEqual(stuck?.confirmedOffset, 4)
-        XCTAssertEqual(first.chunkFiles.count, 2, "window of two prepared chunks on disk")
+        // الجزء التالي يُكتب والجزء الجاري في الطريق (ADR 0009، تعديل 2026-12-10 (ب)).
+        let window = await eventually { first.chunkFiles.count == 2 }
+        XCTAssertTrue(window, "window of two prepared chunks on disk")
 
         let second = Harness(name: "kill", store: first.sharedStore, secrets: first.sharedSecrets, dir: first.dir)
         second.transport.created = true // the upload exists on the server across the relaunch

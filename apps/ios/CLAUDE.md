@@ -20,7 +20,7 @@
 - تحديث يطلبه ظهور شاشة يمر بـ `RefreshGate` (`MaterialsCore`): طلب واحد في الطريق، ولا طلب والنتيجة طازجة، ومهلة متزايدة بعد الفشل. لا `.task` يطلب في كل ظهور بلا باب، ولا نشر لقيمة لم تتغيّر (بناء TestFlight 13: نحو 76 زوجًا من `/auth/me` و`/materials` في ثانية).
 - شاشة الإرسال الواحدة في `App/Sources/Send/` ومنطقها الصرف (الوسوم بقاعدة العقد، وسبب تعطيل الإرسال، وسؤال الحساسية، والمكان المتذكَّر، والإرسالات) في `MaterialsCore` مختبر على Linux.
 - فشل الرفع يُقال بكلمات المراسل (`upload.failure.*`: ما حدث ثم الخطوة، بلا «خادم» ولا «بصمة» ولا «جلسة»، والنصوص نفسها في أندرويد). وتغيّر حالة الرفع يُعلَن لقارئ الشاشة مرة عند الانتقال إلى «تعذّر» أو «متوقف» أو «وصل» (`UploadAnnouncement` في `MaterialsCore`، ويرسله `UploadQueueModel.publishVisible`)، بنص عام بلا عنوان ولا اسم ملف، ولا إعلان لكل نسبة.
-- النسبة المعروضة حيّة (ADR 0009، تعديل 2026-12-10): `UploadEvent.sending` من `didSendBodyData` (أربع مرات في الثانية حدًّا أعلى، `LiveSendThrottle`) يصل `UploadQueueModel.sentOffsets` و`UploadItem.shownOffset`، للعرض وحده: لا يُحفظ في السجل ولا يمر بـ `refresh()`، والاستئناف من موضع الخادم وحده.
+- النسبة المعروضة حيّة (ADR 0009، تعديل 2026-12-10): `UploadEvent.sending` من `didSendBodyData` (أربع مرات في الثانية حدًّا أعلى، `LiveSendThrottle`) يصل `UploadQueueModel.sentOffsets` و`UploadItem.shownOffset`، للعرض وحده: لا يُحفظ في السجل ولا يمر بـ `refresh()`، والاستئناف من موضع الخادم وحده. والزمن المتبقي (`RemainingTime` من `TransferRateEstimator`، متوسط 15 ثانية) تحت شريط شاشة الرفع وحدها. والجزء الجاهز يُجدوَل قبل كتابة الذي بعده (`prepareAhead`).
 - الاختبارات: `cd Packages/PostHistoryKit && swift test` (مع `TUSD_URL=http://127.0.0.1:8080/files/` يُشغَّل تكامل tusd الحي). النصوص في `App/Resources/Localizable.xcstrings` (ar/en).
 
 ## التقنية

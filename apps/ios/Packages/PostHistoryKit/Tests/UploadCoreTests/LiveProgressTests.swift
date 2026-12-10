@@ -54,7 +54,8 @@ final class LiveProgressTests: XCTestCase {
             let transport = self.transport
             let hanging = await eventually { transport.lock.withLock { !transport.pendingKeys.isEmpty } }
             XCTAssertTrue(hanging, "the second part is on its way")
-            let current = await engine.waitUntil(rec.id) { $0.confirmedOffset == Self.part && $0.inFlightOffset == Self.part }
+            // والجزء الذي بعده مكتوب على القرص (يُكتب والثاني في الطريق)، فلا حفظ بعد هذا إلا بحدث.
+            let current = await engine.waitUntil(rec.id) { $0.confirmedOffset == Self.part && $0.inFlightOffset == Self.part && $0.prepared.count == 2 }
             XCTAssertEqual(current?.confirmedOffset, Self.part)
             XCTAssertEqual(current?.inFlightOffset, Self.part)
             return rec.id

@@ -1,6 +1,7 @@
 import XCTest
 import PostHistoryAPI
 @testable import MaterialsCore
+import UploadCore
 
 /// لا مفتاح خام على الشاشة (بناء 1.0 (11)): كان `Text(LocalizedStringKey("gallery.quick.\(x)"))` يصير مفتاح صيغة "gallery.quick.%@"
 /// لا وجود له، فظهرت `gallery.quick.all` و`material.type.report` و`detail.track.technical` كما هي. يعمل الاختباران في وظيفتي iOS في CI
@@ -24,6 +25,27 @@ final class TextKeysTests: XCTestCase {
         XCTAssertEqual(MaterialType.rawFootage.textKey, "material.type.raw_footage")
         XCTAssertEqual(MaterialType.unknownDefaultOpenApi.textKey, "material.type.unknown")
         XCTAssertEqual(MaterialStatus.Track.technical.detailKey, "detail.track.technical")
+    }
+
+    /// الزمن المتبقي (ADR 0009، تعديل 2026-12-10 (ب)): الدقائق والساعات بصيغ الجمع العربية الست، والإنجليزية بصيغتيها، و«نحو» في كلٍّ.
+    func testTheTimeLeftHasEveryArabicPluralForm() throws {
+        let catalog = appDirectory.appendingPathComponent("Resources/Localizable.xcstrings")
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: catalog)) as! [String: Any]
+        let strings = json["strings"] as! [String: Any]
+        func forms(_ key: String, _ language: String) -> [String: String] {
+            let loc = ((strings[key] as? [String: Any])?["localizations"] as? [String: Any])?[language] as? [String: Any]
+            let plural = (loc?["variations"] as? [String: Any])?["plural"] as? [String: Any] ?? [:]
+            return plural.compactMapValues { (($0 as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String }
+        }
+        for key in [RemainingTime.minutes(2).textKey, RemainingTime.hours(2).textKey] {
+            let ar = forms(key, "ar")
+            XCTAssertEqual(Set(ar.keys), ["zero", "one", "two", "few", "many", "other"], key)
+            for form in ["one", "two", "few", "many", "other"] { XCTAssertTrue(ar[form]?.hasPrefix("نحو") == true, "\(key) \(form)") }
+            for form in ["few", "many", "other"] { XCTAssertTrue(ar[form]?.contains("%lld") == true, "\(key) \(form)") }
+            XCTAssertEqual(Set(forms(key, "en").keys), ["one", "other"], key)
+        }
+        XCTAssertEqual(forms(RemainingTime.minutes(3).textKey, "ar")["few"], "نحو %lld دقائق متبقية")
+        XCTAssertEqual(forms(RemainingTime.minutes(2).textKey, "ar")["two"], "نحو دقيقتين متبقيتين")
     }
 
     /// (أ) حرفي فيه `\(` داخل `LocalizedStringKey(` يُرفض أيًّا كان؛ وحرفي يبدأ بمفتاح منقوط وينتهي بنقطة ثم `\(` (يكمل مفتاحًا لا وسيطًا)

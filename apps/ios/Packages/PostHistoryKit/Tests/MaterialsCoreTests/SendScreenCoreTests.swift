@@ -2,6 +2,7 @@ import XCTest
 import FormEngine
 import PostHistoryAPI
 @testable import MaterialsCore
+import UploadCore
 
 /// شاشة الإرسال الواحدة (ADR 0088): الوسوم بقاعدة العقد، وسبب تعطيل «أرسل N مواد» بترتيبه، وسؤال الحساسية الواحد،
 /// والمكان واسم الظهور المتذكَّران، ودوائر الرفع والإرسالات.
@@ -462,6 +463,25 @@ final class SendScreenCoreTests: XCTestCase {
         XCTAssertEqual(live(1000, 400, sent: 650, paused: true).shownOffset, 400, "a paused file shows what the server holds")
         XCTAssertEqual(live(1000, 400, sent: 650, .failed).shownOffset, 400, "a failed file shows what the server holds")
         XCTAssertEqual(UploadOverview.fraction([live(100, 100, sent: nil, .arrived), live(300, 0, sent: 60)]), 0.4, accuracy: 0.0001)
+    }
+
+    /// الزمن المتبقي في الصف: وملفه يُرسل الآن وحده (ADR 0009، تعديل 2026-12-10 (ب)).
+    func testTheTimeLeftShowsOnlyWhileTheFileIsBeingSent() {
+        let estimate = RemainingTime.minutes(3)
+        let sending = UploadItem(id: UUID(), materialId: UUID(), sizeBytes: 100, confirmedOffset: 40, state: .transferring)
+        XCTAssertEqual(UploadOverview.remaining(sending, estimate: estimate, online: true), estimate)
+        XCTAssertNil(UploadOverview.remaining(sending, estimate: nil, online: true), "not before enough data")
+        XCTAssertNil(UploadOverview.remaining(sending, estimate: estimate, online: false), "gone when the network is")
+        var paused = sending; paused.paused = true
+        XCTAssertNil(UploadOverview.remaining(paused, estimate: estimate, online: true), "gone when paused")
+        var queued = sending; queued.queued = true
+        XCTAssertNil(UploadOverview.remaining(queued, estimate: estimate, online: true), "not while waiting for its turn")
+        var full = sending; full.waitingForSpace = true
+        XCTAssertNil(UploadOverview.remaining(full, estimate: estimate, online: true), "not while the phone is full")
+        for state in [UploadItem.State.preparing, .finishing, .arrived, .failed, .cancelled] {
+            var other = sending; other.state = state
+            XCTAssertNil(UploadOverview.remaining(other, estimate: estimate, online: true), "\(state)")
+        }
     }
 
     func testRingStateNamesWhatTheReporterSees() {

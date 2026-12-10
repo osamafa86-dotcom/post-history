@@ -4,6 +4,7 @@ import MaterialsCore
 import PostHistoryAPI
 import SwiftUI
 import UIKit
+import UploadCore
 
 // مكوّنات الرفع والإيصال والمعرض (05–07 في reporter-v2.md، وdesign-system-v2.md «المكوّنات»).
 
@@ -234,6 +235,8 @@ struct UploadRow<Actions: View>: View {
     let status: UploadRowStatus
     /// مادة حسّاسة أو مجهولة الحساسية: المصغّرة مموّهة تحت الدرع، وشارة «حسّاسة» تحت العنوان.
     var concealed = false
+    /// الزمن المتبقي تحت الشريط (شاشة الرفع وحدها، `UploadOverview.remaining`)؛ لا شيء قبل بيانات كافية.
+    var remaining: RemainingTime? = nil
     @ViewBuilder var actions: Actions
 
     private var stage: UploadStage { UploadOverview.stage(item) }
@@ -256,6 +259,7 @@ struct UploadRow<Actions: View>: View {
                         }
                     }
                     if showsBar { bar }
+                    if showsBar, let remaining { remainingLine(remaining) }
                     if concealed { StateBadge(labelKey: "media.sensitive", tone: .warn, systemImage: "shield") }
                 }
             }
@@ -286,6 +290,19 @@ struct UploadRow<Actions: View>: View {
             StageDots(stage: stage)
         }
         .foregroundStyle(status.tone.color)
+    }
+
+    /// «نحو 3 دقائق متبقية»: كلمات لا ثوانٍ تقفز، بصيغ الجمع من الكتالوج. ليست منطقة حيّة: قارئ الشاشة يقرؤها مع الصف ولا يعلنها.
+    private func remainingLine(_ remaining: RemainingTime) -> some View {
+        Group {
+            switch remaining {
+            case .underAMinute: Text("upload.remaining.underMinute")
+            case .minutes(let n): Text("upload.remaining.minutes \(n)")
+            case .hours(let n): Text("upload.remaining.hours \(n)")
+            }
+        }
+        .vlText(.caption)
+        .foregroundStyle(Color.vl.textSecondary)
     }
 
     private var bar: some View {

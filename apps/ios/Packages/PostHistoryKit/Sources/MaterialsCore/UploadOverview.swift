@@ -1,4 +1,5 @@
 import Foundation
+import UploadCore
 
 /// ملف في شاشة الرفع كما يحوّله التطبيق من سجل نواة الرفع (05 في reporter-v2.md): الحجم وما وصل والحالة فقط،
 /// بلا مسار ولا اسم مصدر.
@@ -102,6 +103,13 @@ public enum UploadOverview {
         if active.isEmpty { return counted.isEmpty ? .waiting : .done }
         if !online || active.allSatisfy(\.paused) { return .waiting }
         return .uploading
+    }
+
+    /// الزمن المتبقي الذي يعرضه صف الرفع (ADR 0009، تعديل 2026-12-10 (ب)): وملفه يُرسل الآن وحده، لا موقوفًا ولا بانتظار دوره أو
+    /// الشبكة أو المساحة، وبتقدير فيه بيانات كافية (`TransferRateEstimator`).
+    public static func remaining(_ item: UploadItem, estimate: RemainingTime?, online: Bool) -> RemainingTime? {
+        guard online, item.state == .transferring, !item.paused, !item.queued, !item.waitingForSpace else { return nil }
+        return estimate
     }
 
     /// كم ملفًا وصلت معاينته (نسخته الخفيفة أو أصله).
