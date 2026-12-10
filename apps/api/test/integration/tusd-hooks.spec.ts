@@ -213,6 +213,73 @@ describe('tusd hooks (/internal/tusd-hooks/{hook_token}, SEC-06)', () => {
     expect((await session(s.id)).state).toBe('created');
   });
 
+  // ملحق 2026-12-10 على ADR 0005: الرفع البطيء لا تنتهي جلسته ما دام يتقدّم، حتى سقف من الإنشاء؛ والخاملة تنتهي كما هي
+  describe('progress moves the session expiry forward', () => {
+    const receive = (sessionId: string, offset: number) =>
+      hook({
+        Type: 'post-receive',
+        Event: {
+          Upload: { ID: `${sessionId}+multipart-id`, Size: 1000, Offset: offset, MetaData: { upload_session_id: sessionId }, Storage: { Type: 's3store', Bucket: 'uploads', Key: `tus/${sessionId}` } },
+          HTTPRequest: { Method: 'PATCH', URI: `/files/${sessionId}`, Header: {} },
+        },
+      }).expect(200);
+    /** ما بقي للجلسة بالثواني، وعمرها من الإنشاء، والمستلم. */
+    const expiry = async (id: string) => {
+      const { rows } = await h.pool.query<{ left: number; life: number; bytes: string }>(
+        `SELECT extract(epoch FROM expires_at - now())::float8 AS left, extract(epoch FROM expires_at - created_at)::float8 AS life,
+                bytes_received::text AS bytes FROM upload_sessions WHERE id = $1`,
+        [id],
+      );
+      return rows[0]!;
+    };
+    /** يعيد إنشاء الجلسة إلى الماضي (محفّزات الصف لا تعمل في هذه المعاملة وحدها). */
+    const createdAgo = async (id: string, seconds: number) => {
+      const client = await h.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SET LOCAL session_replication_role = replica`);
+        await client.query(`UPDATE upload_sessions SET created_at = now() - make_interval(secs => $2) WHERE id = $1`, [id, seconds]);
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+    };
+
+    it('each new byte moves expires_at to the idle window from now; no new byte leaves it', async () => {
+      expect(h.config.UPLOAD_SESSION_TTL_SECONDS).toBe(24 * 3600);
+      expect(h.config.UPLOAD_SESSION_MAX_LIFETIME_SECONDS).toBe(7 * 24 * 3600);
+      const s = await seedUploadSession(h, reporterId, { state: 'in_progress', expiresInSeconds: 600 });
+      await receive(s.id, 100);
+      const moved = await expiry(s.id);
+      expect(moved.left).toBeGreaterThan(h.config.UPLOAD_SESSION_TTL_SECONDS - 30);
+      expect(moved.left).toBeLessThanOrEqual(h.config.UPLOAD_SESSION_TTL_SECONDS);
+      // إعادة الخطّاف بالإزاحة نفسها ليست تقدّمًا
+      await h.pool.query(`UPDATE upload_sessions SET expires_at = now() + interval '600 seconds' WHERE id = $1`, [s.id]);
+      await receive(s.id, 100);
+      expect((await expiry(s.id)).left).toBeLessThanOrEqual(600);
+      // ولا يُقصَّر انتهاء أبعد مما يعطيه التقدّم
+      await h.pool.query(`UPDATE upload_sessions SET expires_at = now() + interval '2 days' WHERE id = $1`, [s.id]);
+      await receive(s.id, 200);
+      expect((await expiry(s.id)).left).toBeGreaterThan(2 * 24 * 3600 - 30);
+    });
+
+    it('never past the hard cap from creation, and an expired session does not come back', async () => {
+      const capped = await seedUploadSession(h, reporterId, { state: 'in_progress', expiresInSeconds: 600 });
+      await createdAgo(capped.id, h.config.UPLOAD_SESSION_MAX_LIFETIME_SECONDS - 3600);
+      await receive(capped.id, 300);
+      const atCap = await expiry(capped.id);
+      expect(atCap.life).toBeCloseTo(h.config.UPLOAD_SESSION_MAX_LIFETIME_SECONDS, 0);
+      expect(atCap.left).toBeLessThanOrEqual(3600);
+      expect(atCap.left).toBeGreaterThan(3600 - 30);
+
+      const expired = await seedUploadSession(h, reporterId, { state: 'in_progress', expiresInSeconds: -10 });
+      await receive(expired.id, 400);
+      const after = await expiry(expired.id);
+      expect(after.left).toBeLessThan(0);
+      expect(after.bytes).toBe('400');
+    });
+  });
+
   it('/internal/* answers 404 to socket addresses outside INTERNAL_ALLOWED_CIDRS, even with X-Forwarded-For', async () => {
     const outside = await createHarness({ env: { INTERNAL_ALLOWED_CIDRS: '10.0.0.0/8', TRUSTED_PROXY_CIDRS: '127.0.0.1/32' } });
     try {

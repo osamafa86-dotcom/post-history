@@ -174,8 +174,10 @@ const schema = z.object({
   // ما يُعاد للعميل عند إنشاء جلسة رفع: نقطة tus العامة، وحجم الجزء الثابت (R2 يشترط تساويه، ≥ 5 MiB)
   TUS_PUBLIC_ENDPOINT: z.string().url().default('http://localhost:8080/files/'),
   TUSD_PART_SIZE_BYTES: z.coerce.number().int().min(5 * 1024 * 1024).default(16 * 1024 * 1024),
-  // عمر الجلسة ورمز الرفع معًا (عمود expires_at واحد في المخطط)
+  // عمر الجلسة من إنشائها، وهو مهلة خمولها: كل تقدّم في الرفع (post-receive) يمدّ expires_at إليها من لحظته، حتى السقف أدناه
   UPLOAD_SESSION_TTL_SECONDS: z.coerce.number().int().min(60).default(24 * 3600),
+  // السقف الصلب لعمر الجلسة من إنشائها مهما تقدّم الرفع (افتراضي 7 أيام؛ ملحق 2026-12-10 على ADR 0005). لا يقل عن عمرها
+  UPLOAD_SESSION_MAX_LIFETIME_SECONDS: z.coerce.number().int().min(60).default(7 * 24 * 3600),
   // عمر رمز الرفع مستقلًا عن الجلسة (عقد v0.1): يلزم لبدء الرفع فقط (pre-create) لا لاستئنافه، ولا يتجاوز عمر الجلسة.
   // إعادة POST /uploads بالمفتاح نفسه تصدر رمزًا جديدًا بالعمر نفسه ما دامت الجلسة created
   UPLOAD_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(3600),
@@ -434,6 +436,9 @@ export function webauthnIssues(c: { NODE_ENV: string; WEBAUTHN_RP_ID?: string; W
 }
 
 const validated = schema.superRefine((c, ctx) => {
+  if (c.UPLOAD_SESSION_MAX_LIFETIME_SECONDS < c.UPLOAD_SESSION_TTL_SECONDS) {
+    ctx.addIssue({ code: 'custom', path: ['UPLOAD_SESSION_MAX_LIFETIME_SECONDS'], message: 'must be at least UPLOAD_SESSION_TTL_SECONDS' });
+  }
   if (Boolean(c.TUSD_HOOK_SECRET_PREVIOUS) !== Boolean(c.TUSD_HOOK_SECRET_PREVIOUS_UNTIL)) {
     ctx.addIssue({ code: 'custom', path: ['TUSD_HOOK_SECRET_PREVIOUS_UNTIL'], message: 'set together with TUSD_HOOK_SECRET_PREVIOUS' });
   }

@@ -110,6 +110,8 @@ export class TusdHooksService {
    * تقدّم الرفع («الوارد الآن»، ADR 0024): يُحفظ المستلم مع كل خطّاف، ويُكتب `upload.progress` في المعاملة نفسها حين
    * يعبر عُشرًا جديدًا من الحجم فقط (10%…90%)، بمفتاح تكرار لكل عُشر. الاكتمال يعلنه post-finish. المستلم لا ينقص،
    * وما بعد in_progress أو مفتاح تخزين لا يطابق الجلسة بلا أثر.
+   * والتقدّم يمدّ انتهاء الجلسة الحية إلى مهلة خمولها من لحظته (UPLOAD_SESSION_TTL_SECONDS) حتى سقفها من الإنشاء
+   * (UPLOAD_SESSION_MAX_LIFETIME_SECONDS)، في الجملة نفسها؛ المنتهية لا تتمدد (ملحق 2026-12-10 على ADR 0005).
    */
   private async postReceive(hook: TusdHookRequest): Promise<TusdHookResponse> {
     const sessionId = hook.Event.Upload.MetaData.upload_session_id;
@@ -129,7 +131,11 @@ export class TusdHooksService {
       const before = Number(session.bytesReceived);
       const received = Math.min(offset, size);
       if (received <= before) return ACCEPT;
-      await tx.update(uploadSessions).set({ bytesReceived: received }).where(eq(uploadSessions.id, session.id));
+      const live = new Date(session.expiresAt) > new Date();
+      await tx
+        .update(uploadSessions)
+        .set({ bytesReceived: received, ...(live ? { expiresAt: this.extendedExpiry() } : {}) })
+        .where(eq(uploadSessions.id, session.id));
 
       const tenth = progressTenth(received, size);
       if (tenth <= progressTenth(before, size)) return ACCEPT;
@@ -150,6 +156,13 @@ export class TusdHooksService {
       });
       return ACCEPT;
     });
+  }
+
+  /** الانتهاء بعد تقدّم: مهلة الخمول من الآن، لا يتجاوز السقف من الإنشاء ولا ينقص عمّا كان. */
+  private extendedExpiry(): never {
+    return sql`GREATEST(${uploadSessions.expiresAt}, LEAST(
+      now() + make_interval(secs => ${this.config.UPLOAD_SESSION_TTL_SECONDS}),
+      ${uploadSessions.createdAt} + make_interval(secs => ${this.config.UPLOAD_SESSION_MAX_LIFETIME_SECONDS})))` as never;
   }
 
   private async postFinish(hook: TusdHookRequest): Promise<TusdHookResponse> {
