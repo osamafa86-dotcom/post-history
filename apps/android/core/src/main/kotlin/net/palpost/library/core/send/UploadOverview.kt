@@ -12,6 +12,8 @@ data class UploadItem(
     val paused: Boolean = false,
     /** The light copy of this material arrived and was verified: editors can watch it. */
     val previewArrived: Boolean = false,
+    /** What left the phone while the row's run sends (`LiveUploadOffsets`): for display only, never resumed from (ADR 0010, amendment of 2026-12-10). */
+    val sentBytes: Long? = null,
 ) {
     enum class State {
         /** Hashing, creating the session, or waiting for the light copy. */
@@ -26,6 +28,21 @@ data class UploadItem(
     }
 
     val isActive: Boolean get() = state == State.PREPARING || state == State.TRANSFERRING || state == State.FINISHING
+
+    /**
+     * What the percentage shows: while transferring, what left the phone; otherwise what the server confirmed. Never below the
+     * confirmed bytes nor above the size, and nothing live for a paused file.
+     */
+    val shownBytes: Long get() {
+        val size = sizeBytes.coerceAtLeast(0)
+        val confirmed = confirmedBytes.coerceIn(0, size)
+        val sent = sentBytes
+        if (state != State.TRANSFERRING || paused || sent == null) return confirmed
+        return sent.coerceIn(confirmed, size)
+    }
+
+    /** [shownBytes] as a share of the size; 0 for an empty file. */
+    val shownFraction: Double get() = if (sizeBytes > 0) shownBytes.toDouble() / sizeBytes else 0.0
 
     companion object {
         fun stateOf(s: UploadState): State = when (s) {
@@ -56,14 +73,14 @@ object UploadOverview {
         else -> UploadStage.NONE
     }
 
-    /** Share of what arrived, weighted by size; arrived counts whole, cancelled is left out. No files: 0. */
+    /** Share of what arrived, weighted by size (a running file by what left the phone, [UploadItem.shownBytes]); arrived counts whole, cancelled is left out. No files: 0. */
     fun fraction(items: List<UploadItem>): Double {
         val counted = items.filter { it.state != UploadItem.State.CANCELLED }
         val total = counted.sumOf { it.sizeBytes.coerceAtLeast(0) }
         if (total <= 0) return if (counted.isNotEmpty() && counted.all { it.state == UploadItem.State.ARRIVED }) 1.0 else 0.0
         val done = counted.sumOf { item ->
             val size = item.sizeBytes.coerceAtLeast(0)
-            if (item.state == UploadItem.State.ARRIVED) size else item.confirmedBytes.coerceIn(0, size)
+            if (item.state == UploadItem.State.ARRIVED) size else item.shownBytes
         }
         return minOf(1.0, done.toDouble() / total)
     }

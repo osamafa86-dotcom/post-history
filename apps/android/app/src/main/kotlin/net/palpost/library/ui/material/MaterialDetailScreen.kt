@@ -89,6 +89,7 @@ import net.palpost.library.core.materials.isSensitive
 import net.palpost.library.core.materials.needsAction
 import net.palpost.library.core.net.IdempotencyKey
 import net.palpost.library.core.send.LocalCopyPolicy
+import net.palpost.library.core.send.UploadItem
 import net.palpost.library.core.upload.UploadState
 import net.palpost.library.data.UploadTaskEntity
 import net.palpost.library.ui.forms.FieldInput
@@ -178,6 +179,7 @@ fun MaterialDetailScreen(container: AppContainer, materialId: String, onBack: ()
     val reply by vm.reply.collectAsStateWithLifecycle()
     val missing by vm.missing.collectAsStateWithLifecycle()
     val scope by container.scope.collectAsStateWithLifecycle()
+    val live by container.liveUploads.offsets.collectAsStateWithLifecycle()
     val m = snapshot.items.firstOrNull { it.id == id }
     var revealed by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
@@ -243,7 +245,7 @@ fun MaterialDetailScreen(container: AppContainer, materialId: String, onBack: ()
             if (m.editorialState.value == "needs_changes") OutlineButton(stringResource(R.string.a4_reply), vm::startReply)
             receiptRow(m, rows, scope)?.let { row -> GhostButton(stringResource(R.string.a4_show_receipt), { onReceipt(row.id) }) }
             Data(m)
-            Files(m, rows.filter { scope.owns(it.ownerAccount) && it.materialId == m.id.toString() }, hasCopy, records)
+            Files(m, rows.filter { scope.owns(it.ownerAccount) && it.materialId == m.id.toString() }, hasCopy, records, live)
             SectionTitle(stringResource(R.string.a4_timeline))
             val events = MaterialTimeline.events(transitions, filter)
             if (events.isEmpty()) Text(stringResource(R.string.review_history_empty), style = Vl.text.body, color = Vl.colors.textSecondary)
@@ -384,7 +386,10 @@ private fun DataRow(label: String, value: String, mono: Boolean = false) {
 
 /** The files on the server (kind, quality, size, length, state as a word and a tone) and the rows on this phone (stage, copy kept). */
 @Composable
-private fun Files(m: Material, phoneRows: List<UploadTaskEntity>, hasCopy: (net.palpost.library.core.materials.LocalRecord) -> Boolean, records: List<net.palpost.library.core.materials.LocalRecord>) {
+private fun Files(
+    m: Material, phoneRows: List<UploadTaskEntity>, hasCopy: (net.palpost.library.core.materials.LocalRecord) -> Boolean,
+    records: List<net.palpost.library.core.materials.LocalRecord>, live: Map<String, Long>,
+) {
     SectionTitle(stringResource(R.string.detail_files))
     VlCard(gap = VlSpace.s3, padding = VlSpace.s4) {
         FieldLabel(stringResource(R.string.detail_files_server))
@@ -420,7 +425,9 @@ private fun Files(m: Material, phoneRows: List<UploadTaskEntity>, hasCopy: (net.
                         Text(stringResource(if (kept) R.string.detail_copy_kept else R.string.detail_copy_gone), style = Vl.text.caption, color = Vl.colors.textSecondary)
                     }
                     if (r.state == UploadState.UPLOADING.name && r.sizeBytes > 0) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text("${(r.bytesConfirmed * 100 / r.sizeBytes)}%", style = Vl.text.num, color = Vl.colors.textBrand)
+                        // What left the phone while the run sends, else what the server confirmed (ADR 0010, amendment of 2026-12-10).
+                        val shown = UploadItem(r.id, r.materialId, r.sizeBytes, r.bytesConfirmed, UploadItem.State.TRANSFERRING, sentBytes = live[r.id]).shownBytes
+                        Text("${(shown * 100 / r.sizeBytes)}%", style = Vl.text.num, color = Vl.colors.textBrand)
                     }
                 }
             }

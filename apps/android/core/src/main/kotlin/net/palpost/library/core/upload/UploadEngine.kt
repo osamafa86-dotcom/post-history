@@ -94,7 +94,11 @@ class UploadEngine(
         val transientLimit: Int = Int.MAX_VALUE,
     )
 
-    /** Progress for display: bytes written so far (ahead of what is confirmed and persisted). */
+    /**
+     * The offset to show while a transfer runs (ADR 0010, amendment of 2026-12-10): what left the phone, ahead of what is confirmed
+     * and persisted, at most four times a second and never down within a transfer ([LiveSendThrottle]); and the confirmed offset
+     * again when a request fails or is cut, so the screen falls back to what the server holds. For display only: never stored.
+     */
     fun interface ProgressListener { fun onProgress(task: UploadTask, bytesSent: Long) }
 
     suspend fun run(taskId: String, shouldStop: () -> Boolean = { false }, listener: ProgressListener? = null): RunOutcome {
@@ -289,6 +293,10 @@ class UploadEngine(
         }
 
         val latest = current
+        // What left the phone is shown live and never stored; resuming is from HEAD alone (ADR 0010, amendment of 2026-12-10).
+        var live = LiveSendThrottle(latest.bytesConfirmed)
+        var confirmedSoFar = latest.bytesConfirmed
+        var ended = false
         val confirmed = try {
             transport.upload(
                 uploadUrl = latest.tusUploadUrl!!,
@@ -300,11 +308,21 @@ class UploadEngine(
                 shouldStop = shouldStop,
                 // What HEAD reports is what the server holds, including the tail of a request that was cut:
                 // confirmed progress, never a step back (a lower offset is resumed from, not displayed).
-                onHead = { offset -> sizer.serverOffset(offset); if (offset > latest.bytesConfirmed) blockingPersist(latest.copy(bytesConfirmed = offset, attempts = 0)) },
-                onConfirmed = { offset -> gateRejections.remove(latest.sessionId); sizer.acknowledged(offset); if (offset != latest.bytesConfirmed) blockingPersist(latest.copy(bytesConfirmed = offset, attempts = 0)) },
-                onSent = { sent -> listener?.onProgress(latest, sent) },
+                onHead = { offset ->
+                    sizer.serverOffset(offset)
+                    confirmedSoFar = offset
+                    live = LiveSendThrottle(offset)
+                    if (offset > latest.bytesConfirmed) blockingPersist(latest.copy(bytesConfirmed = offset, attempts = 0))
+                },
+                onConfirmed = { offset ->
+                    gateRejections.remove(latest.sessionId)
+                    sizer.acknowledged(offset)
+                    confirmedSoFar = offset
+                    if (offset != latest.bytesConfirmed) blockingPersist(latest.copy(bytesConfirmed = offset, attempts = 0))
+                },
+                onSent = { sent -> live.record(sent, latest.sizeBytes, clock())?.let { listener?.onProgress(latest, it) } },
                 headers = headers,
-            )
+            ).also { ended = true }
         } catch (e: IngestTokenException) {
             sizer.failed()
             return gateTokenFailed(current, e)
@@ -320,6 +338,10 @@ class UploadEngine(
             sizer.failed()
             persist((store.get(current.id) ?: current).copy(attempts = current.attempts + 1))
             throw Transient(e)
+        } finally {
+            // A request that failed or was cut: what left the phone and the server did not confirm is no longer shown, at once and
+            // not after the next HEAD, which may be far off with no network.
+            if (!ended && live.shown > confirmedSoFar) listener?.onProgress(latest, confirmedSoFar)
         }
         val fresh = store.get(current.id) ?: throw Gone()
         if (confirmed >= current.sizeBytes) {

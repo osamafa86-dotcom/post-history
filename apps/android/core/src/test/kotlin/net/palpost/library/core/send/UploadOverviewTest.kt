@@ -21,6 +21,21 @@ class UploadOverviewTest {
     }
 
     @Test
+    fun `a running file shows what left the phone, between what the server confirmed and its size`() {
+        fun live(confirmed: Long, sent: Long?, state: State = State.TRANSFERRING, paused: Boolean = false) =
+            UploadItem("i", "m", 1000, confirmed, state, paused, sentBytes = sent)
+        assertEquals(650L, live(400, 650).shownBytes)
+        assertEquals("the confirmed bytes are untouched", 400L, live(400, 650).confirmedBytes)
+        assertEquals(0.65, UploadOverview.fraction(listOf(live(400, 650))), 1e-9)
+        assertEquals("without a live offset, what the server confirmed", 400L, live(400, null).shownBytes)
+        assertEquals("never below the confirmed bytes", 400L, live(400, 300).shownBytes)
+        assertEquals("never above the size", 1000L, live(400, 5000).shownBytes)
+        assertEquals("a paused file shows what the server holds", 400L, live(400, 650, paused = true).shownBytes)
+        assertEquals("a failed file shows what the server holds", 400L, live(400, 650, State.FAILED).shownBytes)
+        assertEquals(0.4, live(400, null).shownFraction, 1e-9)
+    }
+
+    @Test
     fun `rings pulse, calm, fill and turn red`() {
         assertEquals(UploadOverview.RingState.UPLOADING, UploadOverview.ringState(listOf(item(1, 0, State.TRANSFERRING)), online = true))
         assertEquals(UploadOverview.RingState.WAITING, UploadOverview.ringState(listOf(item(1, 0, State.TRANSFERRING)), online = false))
