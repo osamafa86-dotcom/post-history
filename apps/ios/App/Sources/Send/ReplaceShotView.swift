@@ -114,6 +114,10 @@ struct ReplaceShotView: View {
             } else {
                 lightCopy = .originalOnly
             }
+        } catch is FileImport.TooLarge {
+            // الملف المختار قبله يبقى، والسبب تحت الاختيار.
+            let key: LocalizedStringKey = "material.file.tooLarge \(UploadSizeLimit.maxGiB)"
+            self.error = key
         } catch {
             self.error = "material.error.import"
         }

@@ -160,7 +160,7 @@ struct SendScreen: View {
         if draft.files.isEmpty, !importing {
             VStack(spacing: VL.Space.s4) {
                 Image(systemName: "photo.on.rectangle.angled").font(.largeTitle).foregroundStyle(Color.vl.textSecondary).accessibilityHidden(true)
-                Text("send.files.empty").vlText(.body).foregroundStyle(Color.vl.textSecondary).multilineTextAlignment(.center)
+                Text("send.files.empty \(UploadSizeLimit.maxGiB)").vlText(.body).foregroundStyle(Color.vl.textSecondary).multilineTextAlignment(.center)
                 Button { showPicker = true } label: { Label("send.files.pick", systemImage: "photo.on.rectangle") }.buttonStyle(.vlSolid)
                 Button { showFileImporter = true } label: { Label("material.file.fromFiles", systemImage: "folder") }.buttonStyle(.vlGhost)
             }
@@ -475,20 +475,33 @@ struct SendScreen: View {
         importing = true
         defer { importing = false }
         var failed = false
+        var tooLarge = 0
         var imported = false
         for item in items {
             guard draft.files.count < MaterialDraft.maxFiles else { break }
             guard let picked = try? await item.loadTransferable(type: PickedFile.self) else { failed = true; continue }
-            if let file = try? await FileImport.importFile(picked.url) {
+            do {
+                let file = try await FileImport.importFile(picked.url)
                 draft.files.append(file)
                 imported = true
-            } else {
+            } catch is FileImport.TooLarge {
+                tooLarge += 1
+            } catch {
                 failed = true
             }
             try? FileManager.default.removeItem(at: picked.url)
         }
-        submitError = failed ? "material.error.import" : nil
+        submitError = importOutcome(failed: failed, tooLarge: tooLarge)
         if imported { await suggestLightCopy() }
+    }
+
+    /// ما لم يدخل الإرسالة يُقال: الأكبر من الحدّ بالحدّ وعدده وما العمل، وإلا تعذّر النسخ.
+    private func importOutcome(failed: Bool, tooLarge: Int) -> LocalizedStringKey? {
+        if tooLarge > 0 {
+            let key: LocalizedStringKey = "send.files.tooLarge \(UploadSizeLimit.maxGiB) \(tooLarge)"
+            return key
+        }
+        return failed ? "material.error.import" : nil
     }
 
     /// ملفات تطبيق «الملفات»: الوصول المحمي بالنطاق يبدأ لكل رابط ويُنهى بعد نسخه.
@@ -496,19 +509,23 @@ struct SendScreen: View {
         importing = true
         defer { importing = false }
         var failed = false
+        var tooLarge = 0
         var imported = false
         for url in urls {
             guard draft.files.count < MaterialDraft.maxFiles else { break }
             let scoped = url.startAccessingSecurityScopedResource()
-            if let file = try? await FileImport.importFile(url) {
+            do {
+                let file = try await FileImport.importFile(url)
                 draft.files.append(file)
                 imported = true
-            } else {
+            } catch is FileImport.TooLarge {
+                tooLarge += 1
+            } catch {
                 failed = true
             }
             if scoped { url.stopAccessingSecurityScopedResource() }
         }
-        submitError = failed ? "material.error.import" : nil
+        submitError = importOutcome(failed: failed, tooLarge: tooLarge)
         if imported { await suggestLightCopy() }
     }
 
