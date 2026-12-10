@@ -1134,15 +1134,15 @@ minio_ready() {
 }
 minio_ready
 
-# Storage ceiling: hard quotas, uploads 10112 MiB and derived files 2048 MiB, tusd's 64 MiB outside, stale uploads after 24 h.
+# Storage ceiling: hard quotas, uploads 10112 MiB and derived files 2048 MiB, tusd's 64 MiB outside, stale uploads after 8 days.
 storage="$(docker run --rm --network post-history-preview_internal --env-file "$HERE/.env" --entrypoint sh "$mc_image" -c 'mc --config-dir /tmp/mc alias set local http://minio:9000 "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >/dev/null && mc --config-dir /tmp/mc quota info --json "local/$S3_BUCKET_UPLOADS" && mc --config-dir /tmp/mc quota info --json "local/$S3_BUCKET_MEDIA" && mc --config-dir /tmp/mc admin config get local api' 2>&1)" \
   || { echo "$storage" | tail -5; minio_ready; fail "could not read the storage quotas"; }
 quota_total="$(python3 -c '
 import json, sys
 print(sum(json.loads(l).get("quota", 0) for l in sys.stdin if l.startswith("{")))' <<<"$storage")"
 [ "$quota_total" = $((10112 * 1048576 + 2048 * 1048576)) ] || fail "bucket quotas add up to $quota_total bytes (want 10112 MiB of uploads and 2048 MiB of derived files)"
-grep -qx '# MINIO_API_STALE_UPLOADS_EXPIRY=24h' <<<"$storage" || fail "abandoned multipart uploads are not set to expire after 24 h"
-echo "storage ceiling: hard quotas $((quota_total / 1048576)) MiB + 64 MiB for tusd parts, stale uploads deleted after 24 h: ok"
+grep -qx '# MINIO_API_STALE_UPLOADS_EXPIRY=192h' <<<"$storage" || fail "incomplete multipart uploads are not set to expire after 8 days (192 h)"
+echo "storage ceiling: hard quotas $((quota_total / 1048576)) MiB + 64 MiB for tusd parts, stale uploads deleted after 8 days: ok"
 
 # Actual use after the requests above, under the same limit.
 sleep 5

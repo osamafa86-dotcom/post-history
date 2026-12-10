@@ -45,9 +45,12 @@ services:
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
-      # Parts of an abandoned multipart upload are deleted after 24 h, checked every hour; the API deletes a cancelled or
-      # expired session's tus objects itself (#237).
-      MINIO_API_STALE_UPLOADS_EXPIRY: 24h
+      # Parts of an incomplete multipart upload are deleted 8 days after it began, checked every hour. MinIO counts from the
+      # upload's start, not its last part, and tusd keeps one multipart upload for a session's whole life: an upload session
+      # lives up to 7 days from its creation while bytes keep arriving (contract `expires_at`), so the sweep stays one day
+      # beyond that cap and never cuts a live upload. The API aborts a cancelled or expired session's upload itself (#237);
+      # this is the backstop for what it misses.
+      MINIO_API_STALE_UPLOADS_EXPIRY: 192h
       MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: 1h
     ports:
       - "127.0.0.1:${S3_PORT}:9000"
