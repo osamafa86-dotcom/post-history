@@ -8,11 +8,14 @@ import { ApiError } from './errors';
  * الويب تضغط الردود فتحوّل `ETag: "1"` إلى `W/"1"`، والعميل يعيدها كما قرأها؛ فتُقصّ البادئة `W/` والمسافات وتبقى
  * المقارنة على القيمة. البادئة بالكبيرة وحدها كما يكتبها المعيار (`weak = %s"W/"` حساسة للحالة)، فـ`w/"3"` و`W/3`
  * مشوّهتان تُرفضان كما كانت كل قيمة لا تطابق الشكل القوي.
+ * وشكل ثانٍ من مُرمِّز الحافة: Caddy (`encode`) يُلحق اسم الترميز بالوسم القوي (`"3-gzip"`، وقد يُضعفه ما بعده إلى
+ * `W/"3-gzip"`)؛ فتُقصّ لاحقة واحدة `-<حروف وأرقام>` بعد الأرقام. القيمة التي يصدرها الخادم أرقام فقط فلا التباس،
+ * و`"3-"` و`"3-gzip-x"` مشوّهتان.
  */
 export function normalizeIfMatch(header: string): string | null {
   const value = header.trim();
-  const strong = value.startsWith('W/') ? value.slice(2) : value;
-  return /^"[0-9]{1,19}"$/.test(strong) ? strong : null;
+  const match = /^"([0-9]{1,19})(?:-[A-Za-z0-9]+)?"$/.exec(value.startsWith('W/') ? value.slice(2) : value);
+  return match ? `"${match[1]}"` : null;
 }
 
 /**

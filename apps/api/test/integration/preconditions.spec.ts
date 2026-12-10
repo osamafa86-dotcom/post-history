@@ -59,6 +59,11 @@ describe('optimistic concurrency on materials (ETag / If-Match / 412)', () => {
     // الوسم الضعيف الذي يصنعه وسيط ضاغط يُعامل كقيمته القوية (ADR 0012، ملحق الوسم الضعيف)
     const current = (await get(reporter, m.id).expect(200)).headers.etag as string;
     await write(reporter, 'patch', `/v1/materials/${m.id}`, { title: 'Through a proxy' }, { 'If-Match': `W/${current}` }).expect(200);
+    // ومُرمِّز الحافة يُلحق اسم الترميز بالوسم (`"<n>-gzip"`) وقد يُضعفه ما بعده
+    for (const shape of ['"<n>-gzip"', 'W/"<n>-zstd"', '"<n>-br"']) {
+      const version = (await get(reporter, m.id).expect(200)).body.row_version as number;
+      await write(reporter, 'patch', `/v1/materials/${m.id}`, { title: `Through the edge ${shape}` }, { 'If-Match': shape.replace('<n>', String(version)) }).expect(200);
+    }
   });
 
   it('a stale or malformed If-Match is 412 precondition_failed with no effect', async () => {
@@ -67,7 +72,7 @@ describe('optimistic concurrency on materials (ETag / If-Match / 412)', () => {
     await write(supervisor, 'patch', `/v1/materials/${m.id}`, { title: 'Supervisor wins' }).expect(200);
     const before = (await get(reporter, m.id).expect(200)).body;
     const eventsBefore = await events(m.id);
-    for (const ifMatch of [stale, `W/${stale}`, '"999999"', 'w/"1"', 'W/1', '*', 'abc']) {
+    for (const ifMatch of [stale, `W/${stale}`, `"${stale.slice(1, -1)}-br"`, '"999999"', '"1-"', '"1-gzip-x"', 'w/"1"', 'W/1', '*', 'abc']) {
       const res = await write(reporter, 'patch', `/v1/materials/${m.id}`, { title: 'Reporter loses' }, { 'If-Match': ifMatch }).expect(412);
       expect(res.body.code).toBe('precondition_failed');
     }
