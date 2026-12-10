@@ -556,7 +556,8 @@ public actor UploadEngine: TusTransportDelegate {
                     if rec.confirmedOffset >= rec.sizeBytes { setPhase(&rec, .completing); continue }
                     if rec.inFlightOffset != nil || resyncing.contains(id) { return } // بانتظار حدث النقل أو موضع الخادم
                     guard takeSlot(rec) else { return }
-                    try prepareWindow(&rec)
+                    // الجزء التالي وحده يلزم أن يكون على القرص قبل أن يُجدوَل؛ بقية النافذة تُكتب وهو في الطريق (`prepareAhead`).
+                    try prepareWindow(&rec, upTo: 1)
                     outOfSpace.remove(id)
                     guard let chunk = rec.prepared.first, let uploadURL = rec.tusUploadURL else { throw UploadError.sourceTruncated }
                     let ingestToken = try await ingestToken(rec, forceRefresh: false)
@@ -571,6 +572,7 @@ public actor UploadEngine: TusTransportDelegate {
                     guard isCurrent(id, generation) else { await transport.cancel(uploadId: id); return }
                     // أُوقف الرفع أثناء الجدولة: الإلغاء سبق تسجيل المهمة، فيُلغى الجزء الآن.
                     if records[id]?.isPaused == true { await transport.cancel(uploadId: id); return }
+                    prepareAhead(id)
                     // قد تصل نتيجة الجزء أثناء الجدولة (والمستدعي من الحدث يجد السجل مشغولًا)؛ تُعاد قراءة الحالة بدل الخروج.
                     continue
                 case .completing:
@@ -778,16 +780,26 @@ public actor UploadEngine: TusTransportDelegate {
         rec.prepared = keep
     }
 
-    /// يجهّز الأجزاء حتى امتلاء النافذة ضمن ميزانية الطابور المشتركة، ويعيد تجهيز ما فُقد ملفه (مثلًا بعد إعادة تشغيل الجهاز).
-    /// أجزاء السجلات الأخرى على القرص (الجارية والموقوفة) تُحسب من الميزانية.
-    private func prepareWindow(_ rec: inout UploadRecord) throws {
+    /// يكتب بقية النافذة على القرص والجزء المجدوَل في الطريق (ADR 0009، تعديل 2026-12-10 (ب)): الفجوة بين جزأين لا تنتظر كتابة جزء.
+    /// فشلٌ هنا (قرص ممتلئ، أصل تغيّر) لا يوقف الجزء الذي على السلك: دور الجزء التالي يجهّزه من جديد ويقول السبب.
+    private func prepareAhead(_ id: UUID) {
+        guard var rec = records[id], rec.phase == .transferring, rec.isPaused != true else { return }
+        let before = rec.prepared
+        try? prepareWindow(&rec)
+        if rec.prepared != before { save(rec) }
+    }
+
+    /// يجهّز الأجزاء حتى امتلاء النافذة (أو حتى `limit` أجزاء منها) ضمن ميزانية الطابور المشتركة، ويعيد تجهيز ما فُقد ملفه (مثلًا بعد
+    /// إعادة تشغيل الجهاز). أجزاء السجلات الأخرى على القرص (الجارية والموقوفة) تُحسب من الميزانية.
+    private func prepareWindow(_ rec: inout UploadRecord, upTo limit: Int? = nil) throws {
         let source = try sourceURL(rec)
         if let i = rec.prepared.firstIndex(where: { !slicer.exists($0) }) { rec.prepared.removeSubrange(i...) }
         let id = rec.id
         let onDisk = records.values.reduce(Int64(0)) { sum, other in other.id == id ? sum : sum + Self.preparedBytes(other) }
         let budget = policy.sharedChunkBudgetBytes - onDisk - Self.preparedBytes(rec)
+        let window = min(limit ?? policy.preparedWindow, policy.preparedWindow)
         for (offset, length) in ChunkPlanner.chunksToPrepare(sizeBytes: rec.sizeBytes, confirmedOffset: rec.confirmedOffset, chunkSize: rec.chunkSizeBytes,
-                                                             prepared: rec.prepared, window: policy.preparedWindow, budgetBytes: budget) {
+                                                             prepared: rec.prepared, window: window, budgetBytes: budget) {
             rec.prepared.append(try slicer.prepare(uploadId: rec.id, source: source, offset: offset, length: length))
         }
     }

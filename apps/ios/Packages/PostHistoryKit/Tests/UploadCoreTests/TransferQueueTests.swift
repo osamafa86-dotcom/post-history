@@ -202,7 +202,11 @@ final class TransferQueueTests: XCTestCase {
         let b = try await q.enqueue()
         let bothInFlight = await eventually { q.transport.heldCount == 2 }
         XCTAssertTrue(bothInFlight)
-        XCTAssertEqual(q.chunkFiles.count, 3, "each transfer has its chunk in flight, and one look-ahead chunk for the queue")
+        // الجزء التالي يُكتب والجزء الجاري في الطريق (ADR 0009، تعديل 2026-12-10 (ب))، والميزانية لا تُتجاوز بعده.
+        let lookAhead = await eventually { q.chunkFiles.count == 3 }
+        XCTAssertTrue(lookAhead, "each transfer has its chunk in flight, and one look-ahead chunk for the queue")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(q.chunkFiles.count, 3, "never more than the shared budget")
 
         await q.transport.releaseHeld()
         let finished = await q.allTerminal([a.id, b.id])

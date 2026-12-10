@@ -29,6 +29,8 @@ final class FakeTransport: TusTransport, @unchecked Sendable {
     var uploadURL = URL(string: "https://ingest.example.invalid/files/abc123")!
     /// رمز رفع انقضى: `pre-create` يرفض الإنشاء به (403) ولا يُنشأ شيء، كما يفعل الخادم.
     var lapsedToken: String?
+    /// يُستدعى أول جدولة كل PATCH، بترتيبها مع ما يجري غيرها (ترتيب كتابة الأجزاء وجدولتها).
+    var onSchedule: (@Sendable (TusTaskKey) -> Void)?
 
     init(script: [Behavior] = []) { self.script = script }
 
@@ -61,6 +63,7 @@ final class FakeTransport: TusTransport, @unchecked Sendable {
     }
 
     func schedulePatch(_ request: TusPatchRequest) async throws {
+        lock.withLock { onSchedule }?(request.key)
         let data = try Data(contentsOf: request.chunkFile)
         let (target, outcome): (TusTransportDelegate?, TusPatchOutcome?) = lock.withLock {
             ingestTokensSeen.append(request.ingestToken)
