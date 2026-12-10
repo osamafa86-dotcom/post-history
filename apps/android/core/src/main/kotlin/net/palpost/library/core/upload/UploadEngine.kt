@@ -8,6 +8,7 @@ import net.palpost.library.api.infrastructure.ServerException
 import net.palpost.library.api.models.ClientFingerprint
 import net.palpost.library.api.models.UploadSession
 import net.palpost.library.api.models.UploadSessionCreate
+import net.palpost.library.api.models.UploadSessionCreated
 import net.palpost.library.core.net.ApiFailure
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -190,18 +191,7 @@ class UploadEngine(
 
     private suspend fun createSession(task: UploadTask) {
         val session = try {
-            uploadsApi.createUploadSession(
-                task.idempotencyKey,
-                UploadSessionCreate(
-                    materialId = UUID.fromString(task.materialId),
-                    kind = UploadSessionCreate.Kind.entries.firstOrNull { it.value == task.kind } ?: UploadSessionCreate.Kind.original,
-                    sizeBytes = task.sizeBytes,
-                    filename = task.filename,
-                    mimeType = task.mimeType,
-                    clientSha256 = task.sha256,
-                    clientFingerprint = if (task.headSha256 != null && task.tailSha256 != null) ClientFingerprint(task.sizeBytes, task.headSha256, task.tailSha256) else null,
-                ),
-            )
+            uploadsApi.createUploadSession(task.idempotencyKey, sessionRequest(task))
         } catch (e: ClientException) {
             if (e.statusCode == 401 || e.statusCode == 429) throw Transient(e)
             fail(task, UploadFailure.REJECTED, ApiFailure.from(e)?.code ?: e.statusCode.toString()); return
@@ -210,28 +200,70 @@ class UploadEngine(
         } catch (e: IOException) {
             throw Transient(e)
         }
-        persist(
-            task.copy(
-                state = UploadState.UPLOADING,
-                sessionId = session.id.toString(),
-                tusEndpoint = session.tusEndpoint.toString(),
-                uploadToken = session.uploadToken,
-                tokenExpiresAtEpochMs = session.uploadTokenExpiresAt.toInstant().toEpochMilli(),
-                sessionExpiresAtEpochMs = session.expiresAt.toInstant().toEpochMilli(),
-                partSizeBytes = session.partSizeBytes,
-                ingestTokenRequired = session.ingestTokenRequired == true,
-                attempts = 0,
-            ),
-        )
+        persist(withSession(task, session).copy(state = UploadState.UPLOADING, attempts = 0))
+    }
+
+    /** The body of `POST /uploads` for a row: the same on every call, so a repeat under the row's key is the same request. */
+    private fun sessionRequest(task: UploadTask) = UploadSessionCreate(
+        materialId = UUID.fromString(task.materialId),
+        kind = UploadSessionCreate.Kind.entries.firstOrNull { it.value == task.kind } ?: UploadSessionCreate.Kind.original,
+        sizeBytes = task.sizeBytes,
+        filename = task.filename,
+        mimeType = task.mimeType,
+        clientSha256 = task.sha256,
+        clientFingerprint = if (task.headSha256 != null && task.tailSha256 != null) ClientFingerprint(task.sizeBytes, task.headSha256, task.tailSha256) else null,
+    )
+
+    private fun withSession(task: UploadTask, session: UploadSessionCreated) = task.copy(
+        sessionId = session.id.toString(),
+        tusEndpoint = session.tusEndpoint.toString(),
+        uploadToken = session.uploadToken,
+        tokenExpiresAtEpochMs = session.uploadTokenExpiresAt.toInstant().toEpochMilli(),
+        sessionExpiresAtEpochMs = session.expiresAt.toInstant().toEpochMilli(),
+        partSizeBytes = session.partSizeBytes,
+        ingestTokenRequired = session.ingestTokenRequired == true,
+    )
+
+    /**
+     * A row whose session has no tus upload yet and whose upload token has lapsed: `POST /uploads` again under the row's own
+     * Idempotency-Key. While the session is still `created` the server answers with a fresh token for the same session (and a
+     * key it no longer remembers with a new session, as good for a row that has sent nothing). Returns the row to create the tus
+     * upload with, or null when the row ended here (persisted as failed).
+     *
+     * 409 means the session is past `created`: a tus upload exists whose 201 never reached us, or the session is lost. The row
+     * is returned as it is, and the creation's 403 adopts the upload through its deterministic URL or ends the row.
+     */
+    private suspend fun renewToken(task: UploadTask): UploadTask? {
+        val session = try {
+            uploadsApi.createUploadSession(task.idempotencyKey, sessionRequest(task))
+        } catch (e: ClientException) {
+            if (e.statusCode == 401 || e.statusCode == 429) throw Transient(e)
+            if (e.statusCode == 409) return task
+            fail(task, UploadFailure.REJECTED, ApiFailure.from(e)?.code ?: e.statusCode.toString()); return null
+        } catch (e: ServerException) {
+            throw Transient(e)
+        } catch (e: IOException) {
+            throw Transient(e)
+        }
+        val renewed = withSession(task, session)
+        // A token born lapsed belongs to a session past its own life: renewing again would loop. Only a new session helps.
+        if (clock() >= (renewed.tokenExpiresAtEpochMs ?: Long.MAX_VALUE)) { fail(task, UploadFailure.SESSION_EXPIRED); return null }
+        persist(renewed)
+        return renewed
     }
 
     /** Returns an outcome when the run must end here; null when the loop should continue with the next state. */
     private suspend fun transfer(task: UploadTask, sizer: RequestSizer, shouldStop: () -> Boolean, listener: ProgressListener?): RunOutcome? {
-        val token = task.uploadToken ?: run { fail(task, UploadFailure.UNKNOWN); return null }
-        val expiresAt = task.tokenExpiresAtEpochMs ?: Long.MAX_VALUE
-        if (clock() >= expiresAt) { fail(task, UploadFailure.SESSION_EXPIRED); return null }
+        if (task.uploadToken == null) { fail(task, UploadFailure.UNKNOWN); return null }
 
         var current = task
+        // The upload token opens the session's one tus creation and is checked there alone (pre-create): an upload that exists
+        // resumes from HEAD whatever the token's age. Before it exists, a lapsed token is renewed, never a failure of the row.
+        if (current.tusUploadUrl == null && clock() >= (current.tokenExpiresAtEpochMs ?: Long.MAX_VALUE)) {
+            if (!mayAct(current)) return RunOutcome.AwaitingOwner
+            current = renewToken(current) ?: return null
+        }
+        val token = current.uploadToken!!
         val headers = gateHeaders(current)
         if (current.tusUploadUrl == null) {
             val url = try {
