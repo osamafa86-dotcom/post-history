@@ -1,14 +1,20 @@
-// رفعات الحاسوب غير المكتملة في IndexedDB، لاستئنافها بعد إغلاق التبويب بإعادة اختيار الملف (#88).
+// رفعات الحاسوب غير المكتملة في IndexedDB، لاستئنافها بعد إغلاق التبويب بإعادة اختيار الملف (#88)، وما اكتمل منها حتى انتهاء جلسته
+// ليُعرف الملف إن اختير ثانيةً فلا تُنشأ له مادة مكررة (`done`).
 // نموذج التهديد S10: معرّفات الجلسة وحدها، لا رمز ولا بيانات وصفية كاشفة. المفتاح بصمة (الحجم ووقت التعديل والاسم)،
 // واسم الملف ونوعه لا يُحفظان بل يؤخذان من الملف عند إعادة اختياره.
 // رمز الرفع يبقى في ذاكرة الصفحة، ويُعاد بطلب POST /uploads بمفتاح عدم التكرار نفسه ما دامت الجلسة created.
 // عنوان tus قدرة حاملة (SEC-06)، لكنه لا يقبل بايتًا دون رمز ingest لا يصدر إلا لجلسة دخول حية للمستخدم نفسه.
 // يُمسح كل شيء عند الخروج أو الإبطال (clear-private-state).
+/**
+ * `create.client_sha256` فارغ حتى تكتمل البصمة: السجل يُكتب قبلها، فإغلاق التبويب أثناءها يترك أثرًا يعيد الملف إلى مادته.
+ * `done`: تحقّق الملف وعرف صاحبه ذلك (في هذه الصفحة أو بإقراره في «رفعات لم تكتمل»)؛ يبقى حتى انتهاء الجلسة للمطابقة وحدها.
+ */
 export type PendingUpload = {
   key: string; material_id: string; idempotency_key: string;
   create: { material_id: string; kind: "original" | "produced"; size_bytes: number; client_sha256: string; client_fingerprint?: { size_bytes: number; head_sha256: string; tail_sha256: string } };
   session_id?: string; upload_url?: string; endpoint?: string; expires_at?: string; updated_at: number;
   tus?: { part_size: number; ingest: boolean };
+  done?: { at: number; receipt: string | null };
 };
 const database = "post-history-uploads", store = "pending";
 
@@ -35,7 +41,9 @@ async function run<T>(mode: IDBTransactionMode, action: (objects: IDBObjectStore
     });
   } finally { db.close(); }
 }
-const live = (item: PendingUpload) => !item.expires_at || Date.parse(item.expires_at) > Date.now();
+// السجل يعيش بعمر جلسته على الخادم، وما لم تُنشأ له جلسة يوماً واحداً من آخر تحديث.
+const day = 86400000;
+const live = (item: PendingUpload) => (item.expires_at ? Date.parse(item.expires_at) : item.updated_at + day) > Date.now();
 
 export async function pendingUploads(): Promise<PendingUpload[]> {
   try {
@@ -49,5 +57,10 @@ export async function findUpload(key: string): Promise<PendingUpload | undefined
   catch { return undefined; }
 }
 export async function rememberUpload(item: PendingUpload) { try { await run("readwrite", objects => objects.put({ ...item, updated_at: Date.now() })); } catch { /* الاستئناف بعد الإغلاق يتعذر فقط */ } }
+/** الملف تحقّق: يبقى سجله للمطابقة وحدها (لا يُستأنف ولا يُعرض بين ما لم يكتمل). */
+export async function markDone(key: string, receipt: string | null) {
+  const item = await findUpload(key);
+  if (item) await rememberUpload({ ...item, done: { at: Date.now(), receipt } });
+}
 export async function forgetUpload(key: string) { try { await run("readwrite", objects => objects.delete(key)); } catch { /* لا شيء */ } }
 export function clearUploads() { try { indexedDB.deleteDatabase(database); } catch { /* لا شيء */ } }

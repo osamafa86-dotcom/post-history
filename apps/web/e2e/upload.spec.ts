@@ -16,6 +16,12 @@ async function login(page: Page) {
 }
 function camera(size: number, name = "A001C003_261021.MOV") { const buffer = randomBytes(size); return { file: { name, mimeType: "video/quicktime", buffer }, sha: createHash("sha256").update(buffer).digest("hex") }; }
 const question = (page: Page, name = ar.upload.sensitivityQuestion) => page.getByRole("group", { name, exact: true });
+/** سجلات الاستئناف في IndexedDB كما هي (بلا رمز ولا اسم ملف). */
+const records = (page: Page) => page.evaluate(() => new Promise<{ material_id: string; session_id?: string; create: { client_sha256: string }; done?: { receipt: string | null } }[]>(resolve => {
+  const open = indexedDB.open("post-history-uploads", 1);
+  open.onupgradeneeded = () => { open.result.createObjectStore("pending", { keyPath: "key" }); };
+  open.onsuccess = () => { const all = open.result.transaction("pending").objectStore("pending").getAll(); all.onsuccess = () => { resolve(all.result); open.result.close(); }; };
+}));
 /** كل ما في النموذج عدا النوع والوسوم وجواب الحساسية. */
 async function fields(page: Page) {
   await page.getByLabel(ar.upload.titleLabel).fill("لقطات من بطاقة الكاميرا"); await page.getByLabel(ar.governorate, { exact: true }).fill("غزة"); await page.getByLabel(ar.upload.city).fill("دير البلح");
@@ -116,7 +122,8 @@ test("a file refused because its material's original is already verified is told
   const refused = rows.filter({ hasText: name });
   await expect(refused).toHaveAttribute("data-phase", "failed"); await expect(refused).toContainText(ar.upload.failure.new_material);
   const before = await sessionWrites(); await page.waitForTimeout(1500); expect(await sessionWrites()).toBe(before);
-  expect(await page.evaluate(() => new Promise<number>(resolve => { const open = indexedDB.open("post-history-uploads", 1); open.onupgradeneeded = () => { open.result.createObjectStore("pending", { keyPath: "key" }); }; open.onsuccess = () => { const all = open.result.transaction("pending").objectStore("pending").count(); all.onsuccess = () => { resolve(all.result); open.result.close(); }; }; }))).toBe(0);
+  // لا سجل للملف المرفوض؛ ما بقي سجل أخيه الذي تحقّق، للمطابقة وحدها
+  expect((await records(page)).filter(item => !item.done)).toHaveLength(0);
   await expect(refused.getByRole("button", { name: ar.upload.uploadAgain })).toHaveCount(0);
   // الزر يأخذ الملف نفسه إلى نموذج مادة جديدة
   await refused.getByRole("button", { name: ar.upload.newMaterial }).click();
@@ -126,6 +133,78 @@ test("a file refused because its material's original is already verified is told
   await expect(rows.filter({ hasText: name })).toHaveAttribute("data-phase", "done", { timeout: 20000 });
   const materials = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
   expect(materials).toHaveLength(2);
+});
+
+test("closing the tab mid-upload: the upload page lists it under its material, says when it completed meanwhile, and the same file chosen again names that material", async ({ page, request, context }, info) => {
+  await login(page);
+  const path = info.outputPath("A012C001.MOV"); writeFileSync(path, randomBytes(3 * 1048576));
+  await request.post(`${api}/__test/tus?fail_patches=1000`);
+  await page.getByLabel(ar.upload.choose).setInputFiles(path);
+  await describe(page);
+  await expect.poll(async () => (await uploads(page))[0]?.offset ?? 0).toBeGreaterThan(0);
+  page.removeAllListeners("dialog"); page.on("dialog", dialog => void dialog.accept());
+  await page.close({ runBeforeUnload: true });
+  await request.post(`${api}/__test/tus`);
+  const next = await context.newPage(); await next.goto("/ar/upload");
+  const card = next.getByTestId("pending-upload");
+  await expect(card).toHaveCount(1); await expect(card).toHaveAttribute("data-status", "needs-file");
+  await expect(card.getByTestId("pending-material")).toContainText("لقطات من بطاقة الكاميرا");
+  await expect(card.getByRole("button", { name: ar.upload.chooseSame })).toBeVisible(); await expect(card.getByRole("button", { name: ar.upload.abort })).toBeVisible();
+  // اكتمل الرفع في غياب الصفحة: البطاقة تقوله بمادته وإيصاله، بدل أن تختفي
+  await request.post(`${api}/__test/finish-uploads`);
+  await next.reload();
+  await expect(card).toHaveAttribute("data-status", "done"); await expect(card).toContainText(ar.upload.center.doneAway);
+  const [state] = await uploads(next); expect(state.state).toBe("verified"); await expect(card).toContainText(state.receipt!);
+  await expect(card.getByRole("link", { name: ar.upload.open })).toHaveAttribute("href", /\/ar\/materials\/[0-9a-f-]{36}$/);
+  // الملف نفسه يُختار من جديد: تُسمّى مادته، ولا نموذج لمادة ثانية
+  await next.getByLabel(ar.upload.choose).setInputFiles(path);
+  const known = next.getByTestId("upload-known");
+  await expect(known).toContainText("A012C001.MOV"); await expect(known).toContainText("لقطات من بطاقة الكاميرا"); await expect(known).toContainText(state.receipt!);
+  await expect(next.locator("#upload-material-title")).toHaveCount(0); await expect(next.getByTestId("upload-row")).toHaveCount(0);
+  // إقرار البطاقة يبقي السجل للمطابقة وحدها
+  await card.getByRole("button", { name: ar.upload.center.dismiss }).click(); await expect(card).toHaveCount(0);
+  await next.reload(); await expect(next.getByTestId("pending-upload")).toHaveCount(0);
+  await next.getByLabel(ar.upload.choose).setInputFiles(path); await expect(next.getByTestId("upload-known")).toHaveCount(1);
+  // مادة ثانية بطلب صريح وحده
+  await next.getByTestId("upload-known").getByRole("button", { name: ar.upload.center.anyway }).click();
+  await expect(next.locator("#upload-material-title")).toBeVisible(); await expect(next.locator(".upload-selection")).toContainText("A012C001.MOV");
+  const created = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
+  expect(created).toHaveLength(1);
+});
+
+test("a file uploaded a moment ago, chosen again, names its material and receipt instead of opening a new one", async ({ page, request }, info) => {
+  await login(page);
+  const path = info.outputPath("A013C001.MOV"); writeFileSync(path, randomBytes(2 * 1048576 + 5));
+  await page.getByLabel(ar.upload.choose).setInputFiles(path); await describe(page);
+  await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "done", { timeout: 20000 });
+  const receipt = (await page.getByTestId("upload-receipt").textContent())!;
+  await page.getByLabel(ar.upload.choose).setInputFiles(path);
+  await expect(page.getByTestId("upload-known")).toContainText(receipt); await expect(page.locator("#upload-material-title")).toHaveCount(0);
+  expect((await records(page)).map(item => item.done?.receipt)).toEqual([receipt]);
+  const created = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
+  expect(created).toHaveLength(1);
+});
+
+test("closing the tab while the fingerprint is computed leaves the material in unfinished uploads, and the same file goes back to it", async ({ page, request, context }, info) => {
+  test.setTimeout(90000);
+  await login(page);
+  const path = info.outputPath("A014C001.MOV"); writeFileSync(path, randomBytes(128 * 1048576 + 3));
+  await page.getByLabel(ar.upload.choose).setInputFiles(path); await describe(page);
+  await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "hashing");
+  // السجل يسبق البصمة: المادة ومفتاح عدم التكرار، والبصمة فارغة بعد
+  await expect.poll(async () => (await records(page)).length).toBe(1);
+  const [early] = await records(page); expect(early.create.client_sha256).toBe(""); expect(early.session_id).toBeUndefined();
+  await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "hashing");
+  page.removeAllListeners("dialog"); page.on("dialog", dialog => void dialog.accept());
+  await page.close({ runBeforeUnload: true });
+  const next = await context.newPage(); await next.goto("/ar/upload");
+  const card = next.getByTestId("pending-upload");
+  await expect(card).toHaveAttribute("data-status", "needs-file"); await expect(card.getByTestId("pending-material")).toContainText("لقطات من بطاقة الكاميرا");
+  await next.getByLabel(ar.upload.choose).setInputFiles(path);
+  await expect(next.getByTestId("upload-row")).toHaveAttribute("data-phase", "done", { timeout: 60000 });
+  const created = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string; body: Record<string, unknown> }[]);
+  expect(created.filter(w => w.path === "/v1/materials" && w.method === "POST")).toHaveLength(1);
+  expect(created.filter(w => w.path === "/v1/uploads").map(w => w.body.material_id)).toEqual([early.material_id]);
 });
 
 test("no material is created until the sensitivity question is answered: nothing is assumed, and «yes» asks each of the three", async ({ page, request }) => {

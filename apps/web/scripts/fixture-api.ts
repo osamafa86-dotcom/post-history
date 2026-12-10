@@ -205,6 +205,14 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith("/files/")) { res.removeHeader("Content-Type"); return tus(req, res, url); }
   if (url.pathname === "/__test/tus" && req.method === "POST") { const query = url.searchParams; Object.assign(tusFaults, { failCreate: Number(query.get("fail_create") ?? 0), rejectIngest: Number(query.get("reject_ingest") ?? 0), failPatches: Number(query.get("fail_patches") ?? 0), cutNext: query.get("cut") === "1", revoked: tusFaults.revoked }); return send({ ok: true }); }
   if (url.pathname === "/__test/upload-events") return send(uploadEvents);
+  // ما بقي من كل رفع جارٍ يصل ويتحقق، كأن المتصفح أكمله والتبويب مغلق عندنا (أو من تبويب آخر).
+  if (url.pathname === "/__test/finish-uploads" && req.method === "POST") {
+    for (const upload of uploads.values()) if (["created", "in_progress"].includes(upload.session.state) && upload.tus) {
+      const file = tusFiles.get(upload.tus); if (file) file.offset = file.length;
+      Object.assign(upload.session, { state: "completed", bytes_received: upload.session.size_bytes }); finishUpload(upload, upload.sha);
+    }
+    return send({ ok: true });
+  }
   if (url.pathname === "/__test/uploads") return send([...uploads.values()].map(u => ({ state: u.session.state, receipt: u.session.receipt_number, ingest_tokens: [...ingestTokens.values()].filter(t => t.sid === u.session.id).length, ...(u.tus ? (({ length, offset, patches, resent, cuts }) => ({ length, offset, patches, resent, cuts }))(tusFiles.get(u.tus) ?? { length: 0, offset: 0, patches: 0, resent: 0, cuts: 0 }) : {}) })));
   if (url.pathname === "/__test/reset" && req.method === "POST") { loginThrottle = 0; consumedInvites.clear(); rules.clear(); listings.clear(); seedOrders(); seedLicenses(); seedTemplates(); seedOrganizations(); seedCommission(); seedConflicts(); seedEarnings(); reset(); resetUploads(); resetAssignments(); resetAdmin(); resetAuth(profile("reviewer@example.test")); return send({ ok: true }); }
   // الاستعادة ومفاتيح المرور (ADR 0108): حالة للتحقق، وإيقاف المفاتيح على الخادم، وتنبيه طلب استعادة ينتظر المشرف.

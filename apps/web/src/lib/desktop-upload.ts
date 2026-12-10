@@ -3,7 +3,7 @@ import Tus from "@uppy/tus";
 import type { components } from "@/generated/schema";
 import { fileFingerprint, hashFile } from "./file-hash";
 import { createFailure, fileKey, ingestRefreshMarginMs, tooLarge, withinEndpoint } from "./upload-policy";
-import { findUpload, forgetUpload, recordKey, rememberUpload, type PendingUpload } from "./upload-store";
+import { findUpload, forgetUpload, markDone, recordKey, rememberUpload, type PendingUpload } from "./upload-store";
 
 type Created = components["schemas"]["UploadSessionCreated"];
 // ما يعيده الـBFF من جلسة الرفع (server/uploads.ts)، مشتق من العقد لا مكتوب يدويًا.
@@ -33,6 +33,8 @@ export const createMaterial = <T>(body: unknown, key: string) => bff<T>("POST", 
 export const myUploads = () => bff<{ items: SessionView[]; next_cursor: string | null }>("GET", "uploads?limit=100");
 /** إلغاء الجلسة على الخادم (abortUploadSession): يبطل رموزها ويحذف ما وصل منها. */
 export const abortUpload = (id: string) => bff<void>("DELETE", `uploads/${id}`);
+/** حالة جلسة واحدة من الخادم (getUploadSession)، لما لم تعد بين الجلسات غير النهائية. */
+export const readUpload = (id: string) => bff<SessionView>("GET", `uploads/${id}`);
 
 /** قرار إعادة المحاولة أمام البوابة وtus: 401 رمز ingest انتهى فيُجدَّد، 403/404/410 الجلسة لا تقبل، وغيرها لمنطق tus. */
 export function retryDecision(status: number | undefined): "refresh_token" | "stop" | "default" {
@@ -72,15 +74,15 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
 
   async function prepare(): Promise<PendingUpload> {
     key = await keyed;
-    const known = await findUpload(key);
-    if (known && known.material_id === materialId && known.create.kind === kind) { emit({ hashed: file.size, resumed: true, sha: known.create.client_sha256 }); return known; }
+    const known = await findUpload(key), mine = known && known.material_id === materialId && known.create.kind === kind && !known.done ? known : undefined;
+    if (mine?.create.client_sha256) { emit({ hashed: file.size, resumed: true, sha: mine.create.client_sha256 }); return mine; }
+    // السجل يُكتب قبل البصمة (دقائق لملف كبير): إغلاق التبويب أثناءها يترك في «رفعات لم تكتمل» ما يعيد الملف إلى مادته، لا مادة بلا أثر.
+    const started: PendingUpload = mine ?? { key, material_id: materialId, idempotency_key: crypto.randomUUID(), updated_at: Date.now(), create: { material_id: materialId, kind, size_bytes: file.size, client_sha256: "" } };
+    if (!mine) await rememberUpload(started);
     // البصمة الكاملة قبل إنشاء الجلسة: العقد يلزم client_sha256 عند POST /uploads.
     const sha = await hashFile(file, hashed => emit({ hashed }), controller.signal);
     emit({ sha });
-    const pending: PendingUpload = {
-      key, material_id: materialId, idempotency_key: crypto.randomUUID(), updated_at: Date.now(),
-      create: { material_id: materialId, kind, size_bytes: file.size, client_sha256: sha, client_fingerprint: await fileFingerprint(file) },
-    };
+    const pending: PendingUpload = { ...started, create: { ...started.create, client_sha256: sha, client_fingerprint: await fileFingerprint(file) } };
     await rememberUpload(pending); return pending;
   }
 
@@ -108,7 +110,7 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
     try {
       if (pending.session_id && pending.upload_url) {
         session = await bff<SessionView>("GET", `uploads/${pending.session_id}`);
-        if (["completed", "verified", "deduplicated"].includes(session.state)) { await forgetUpload(key); const done = session; return { next: () => follow(done), transfer: false }; }
+        if (["completed", "verified", "deduplicated"].includes(session.state)) { const done = session; return { next: () => follow(done), transfer: false }; }
         if (session.state === "failed") { await forgetUpload(key); return failed({ session, failure: failureOf(session) }); }
       } else {
         // المفتاح نفسه بعد إغلاق التبويب يعيد الجلسة نفسها برمز رفع جديد ما دامت created (rehydrate في الخادم).
@@ -198,7 +200,6 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
       if (stopped && stopped !== "network") { await forgetUpload(key); if (stopped === "session_revoked") window.dispatchEvent(new Event("session-revoked")); }
       return emit({ phase: "failed", failure: stopped ?? "network" });
     }
-    await forgetUpload(key);
     emit({ sent: file.size });
     return follow(await bff<SessionView>("GET", `uploads/${sessionId}`).catch(() => ({ ...(update.session as SessionView), state: "completed" as const })));
   }
@@ -211,7 +212,9 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
       await sleep(3000, controller.signal);
       try { session = await bff<SessionView>("GET", `uploads/${session.id}`); emit({ session }); } catch { /* المتابعة اختيارية؛ الإيصال يظهر في صفحة المادة */ }
     }
-    if (session.state === "failed") return emit({ phase: "failed", session, failure: failureOf(session) });
+    // السجل يبقى حتى يُحسم التحقق: من أغلق التبويب قبله يجد النتيجة في «رفعات لم تكتمل». ما تحقّق يبقى للمطابقة وحدها.
+    if (session.state === "failed") { await forgetUpload(key); return emit({ phase: "failed", session, failure: failureOf(session) }); }
+    if (terminal(session.state)) await markDone(key, session.receipt_number ?? null);
     return emit({ phase: terminal(session.state) ? "done" : "processing", session });
   }
 

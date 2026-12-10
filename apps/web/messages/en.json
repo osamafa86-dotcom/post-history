@@ -1140,6 +1140,17 @@
     "noFiles": "Choose at least one file.",
     "pending": "Unfinished uploads",
     "pendingHelp": "Choose the same file from your computer again to resume where it stopped.",
+    "center": {
+      "needsFile": "Needs the file",
+      "verifying": "Being verified",
+      "done": "Complete",
+      "doneAway": "The file arrived and its fingerprint was verified after you left the page.",
+      "dismiss": "OK",
+      "inMaterial": "Material: {title}",
+      "known": "{name} was already uploaded to «{title}» and verified, so no second material is made for it.",
+      "knownUntitled": "{name} was already uploaded to an earlier material and verified, so no second material is made for it.",
+      "anyway": "Upload it as a new material anyway"
+    },
     "forget": "Remove",
     "material": "Material details",
     "titleLabel": "Material title",
@@ -1218,7 +1229,7 @@
     "progressTitle": "Uploads in progress",
     "sensitivityHelp": "Flagged material is processed locally and never sent to an outside provider.",
     "reselect": "The browser doesn't keep the file after closing. Choose the same file to continue from {pct}%. A different file starts a new upload.",
-    "chooseSame": "Choose the same file",
+    "chooseSame": "Resume: choose the same file",
     "uploadAgain": "Upload again",
     "newMaterial": "Upload it as a new material",
     "stage": {

@@ -7,8 +7,8 @@ import type { Form, Material, MaterialType, Values } from "@/lib/types";
 import { materialTypes, states } from "@/lib/query";
 import { hasRole } from "@/lib/review";
 import { acceptedFile, answerFollowup, answerSensitivity, baseErrors, cameraExtensions, fileKey, noSensitivityAnswer, pairSessions, sensitivityFlagNames, sensitivityFlags, tooLarge, uploadNeed, uploadRoles, type BaseField, type SensitivityAnswers } from "@/lib/upload-policy";
-import { abortUpload, barrier, BffError, createMaterial, myUploads, startUpload, type SessionView, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
-import { clearUploads, forgetUpload, findUpload, pendingUploads, recordKey, type PendingUpload } from "@/lib/upload-store";
+import { abortUpload, barrier, BffError, createMaterial, myUploads, readUpload, startUpload, type SessionView, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
+import { clearUploads, forgetUpload, findUpload, markDone, pendingUploads, recordKey, type PendingUpload } from "@/lib/upload-store";
 import { useUser } from "./session-boundary";
 import { DynamicForm } from "./dynamic-form";
 import { NoAccess } from "./empty-state";
@@ -64,21 +64,40 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
   const active = rows.some(row => ["hashing", "creating", "uploading", "paused"].includes(row.update.phase));
   const need = uploadNeed(base);
 
-  // مركز الرفع: الجلسات غير النهائية من الخادم، وما يقابلها محليًا يُستأنف بإعادة اختيار الملف. السجل المحلي لجلسة
-  // لم تعد جارية على الخادم يُمحى.
+  // مركز الرفع («رفعات لم تكتمل»): الجلسات غير النهائية من الخادم، وما يقابلها محليًا يُستأنف بإعادة اختيار الملف. وسجل محلي لجلسة لم
+  // تعد جارية تُسأل حالتها: ما تحقّق في غياب صاحبه يُعرض «اكتمل» حتى يُقرّه (ثم يبقى للمطابقة وحدها)، وما فشل أو غاب يُمحى.
   const [sessions, setSessions] = useState<SessionView[] | null>(null), [refresh, setRefresh] = useState(0);
+  const [finished, setFinished] = useState<{ record: PendingUpload; session: SessionView }[]>([]);
+  // ملفات اختيرت وقد تحقّق مثلها في هذا المتصفح: تُسمّى مادتها بدل نموذج مادة جديدة.
+  const [uploaded, setUploaded] = useState<{ file: File; record: PendingUpload; receipt: string | null }[]>([]);
   useEffect(() => {
     let live = true;
     void Promise.all([pendingUploads(), myUploads().catch(() => null)]).then(async ([local, remote]) => {
+      const done: { record: PendingUpload; session: SessionView }[] = [];
       if (remote) {
         const open = new Set(remote.items.map(s => s.id));
-        await Promise.all(local.filter(item => item.session_id && !open.has(item.session_id)).map(item => forgetUpload(item.key)));
+        await Promise.all(local.filter(item => item.session_id && !open.has(item.session_id) && !item.done).map(async item => {
+          const session = await readUpload(item.session_id!).catch(error => error instanceof BffError && error.status === 404 ? null : undefined);
+          if (session === null || session?.state === "failed") await forgetUpload(item.key);
+          else if (session && ["verified", "deduplicated"].includes(session.state)) done.push({ record: item, session });
+        }));
         local = local.filter(item => !item.session_id || open.has(item.session_id));
       }
-      if (live) { setPending(local); setSessions(remote?.items ?? null); }
+      if (live) { setPending(local.filter(item => !item.done)); setSessions(remote?.items ?? null); setFinished(done); }
     });
     return () => { live = false; };
   }, [rows.length, refresh]);
+  // عنوان المادة في كل بطاقة: صاحب الرفع يعرف مادته باسمها لا بحجم الملف.
+  const [titles, setTitles] = useState<Record<string, string | null>>({});
+  const named = [...pending.map(item => item.material_id), ...(sessions ?? []).map(s => s.material_id), ...finished.map(item => item.record.material_id), ...uploaded.map(item => item.record.material_id)];
+  const missing = [...new Set(named)].filter(id => !(id in titles)).sort().join(",");
+  useEffect(() => {
+    if (!missing) return;
+    let live = true;
+    void Promise.all(missing.split(",").map(id => browserApi().GET("/materials/{id}", { params: { path: { id } } }).then(dataOrThrow).then(material => [id, material.title] as const, () => [id, null] as const)))
+      .then(found => { if (live) setTitles(current => ({ ...current, ...Object.fromEntries(found) })); });
+    return () => { live = false; };
+  }, [missing]);
   useEffect(() => {
     // الخروج أو الإبطال: يتوقف كل رفع جارٍ ويُمسح ما حُفظ للاستئناف.
     const running = controls.current;
@@ -118,16 +137,25 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
   }
 
   async function choose(list: FileList | null) {
-    const chosen = Array.from(list ?? []), fresh: File[] = [], known = new Map<string, File[]>();
+    const chosen = Array.from(list ?? []), fresh: File[] = [], known = new Map<string, File[]>(), seen: { file: File; record: PendingUpload; receipt: string | null }[] = [];
     setRejected(chosen.filter(file => !acceptedFile(file.name)).map(file => file.name)); setFailure(null);
     setOversized(chosen.filter(file => acceptedFile(file.name) && tooLarge(file)).map(file => ({ name: file.name, size: file.size })));
     for (const file of chosen.filter(file => acceptedFile(file.name) && !tooLarge(file))) {
       // ملف سبق رفع جزء منه: يُستأنف مباشرة لمادته، بلا نموذج جديد (وملفات المادة الواحدة معًا).
-      const record = await findUpload(await recordKey(fileKey(file)));
-      if (record) known.set(record.material_id, [...known.get(record.material_id) ?? [], file]); else fresh.push(file);
+      // وملف تحقّق مثله هنا: تُسمّى مادته، ولا تُنشأ له مادة ثانية إلا بطلب صريح.
+      const record = await findUpload(await recordKey(fileKey(file))), away = finished.find(item => item.record.key === record?.key);
+      if (record && (record.done || away)) seen.push({ file, record, receipt: record.done?.receipt ?? away?.session.receipt_number ?? null });
+      else if (record) known.set(record.material_id, [...known.get(record.material_id) ?? [], file]); else fresh.push(file);
     }
     for (const [materialId, same] of known) launchAll(same, materialId);
-    setFiles(fresh);
+    setUploaded(seen); setFiles(fresh);
+  }
+
+  /** ملف تحقّق مثله وطلب صاحبه صراحةً مادة جديدة له: يُنسى سجله ويدخل النموذج. */
+  async function anew(file: File, record: PendingUpload) {
+    await forgetUpload(record.key);
+    setUploaded(current => current.filter(item => item.record.key !== record.key));
+    setFiles(current => current.some(item => fileKey(item) === fileKey(file)) ? current : [...current, file]);
   }
 
   /** ملف رفض الخادم جلسته لأن أصل مادته تحقّق من ملف آخر: يُنقل إلى نموذج مادة جديدة، ولا يُعاد إلى مادته. */
@@ -178,7 +206,13 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
         return <p key={name} className="notice error" role="alert" data-testid="upload-too-large">{before}<bdi>{name}</bdi>{middle}<bdi dir="ltr">{bytes(size, locale)}</bdi>{after}</p>; })}
       {files.length > 0 && <ul className="upload-selection">{files.map(file => <li key={fileKey(file)}><Icon name="film" size={16} /><bdi>{file.name}</bdi> <small className="muted"><bdi dir="ltr">{bytes(file.size, locale)}</bdi></small></li>)}</ul>}
       {restored && !files.length && !rows.length && <p className="notice" role="status" data-testid="upload-draft">{u.draftRestored}</p>}
-      <UploadCenter locale={locale} pairs={center.pairs.filter(pair => !rows.some(row => row.update.session?.id === pair.session.id || row.record === pair.record?.key))} orphans={center.orphans.filter(item => !rows.some(row => row.record === item.key))} changed={() => setRefresh(n => n + 1)} pick={() => picker.current?.click()} />
+      {uploaded.map(({ file, record, receipt }) => { const title = titles[record.material_id], [before, rest] = (title ? u.center.known : u.center.knownUntitled).split("{name}"), [middle, after = ""] = rest.split("{title}");
+        return <div key={record.key} className="notice upload-known" role="status" data-testid="upload-known">
+          <p>{before}<bdi>{file.name}</bdi>{middle}{title && <bdi>{title}</bdi>}{after}</p>
+          {receipt && <p className="caption">{u.receipt}: <bdi dir="ltr" className="ref">{receipt}</bdi></p>}
+          <div className="actions"><Link prefetch={false} className="button" href={`/${locale}/materials/${record.material_id}`}>{u.open}</Link><button type="button" className="secondary" onClick={() => void anew(file, record)}>{u.center.anyway}</button></div>
+        </div>; })}
+      <UploadCenter locale={locale} pairs={center.pairs.filter(pair => !rows.some(row => row.update.session?.id === pair.session.id || row.record === pair.record?.key))} orphans={center.orphans.filter(item => !rows.some(row => row.record === item.key))} finished={finished.filter(item => !rows.some(row => row.record === item.record.key))} titles={titles} changed={() => setRefresh(n => n + 1)} pick={() => picker.current?.click()} />
     </section>
     {rows.length > 0 && <section className="upload-rows" aria-live="polite" aria-label={u.progressTitle}>{rows.map(row => <UploadRow key={row.key} row={row} online={online} locale={locale} pick={() => picker.current?.click()} again={elsewhere} />)}</section>}
     {files.length > 0 && <section className="card form-card upload-step" aria-labelledby="upload-material-title"><h2 id="upload-material-title" tabIndex={-1}><span className="step-number" dir="ltr">2</span>{u.material}</h2>
@@ -211,30 +245,52 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
   </>;
 }
 
-function UploadCenter({ locale, pairs, orphans, changed, pick }: { locale: Locale; pairs: { session: SessionView; record: PendingUpload | null }[]; orphans: PendingUpload[]; changed: () => void; pick: () => void }) {
-  const u = messages[locale].upload, [busy, setBusy] = useState<string | null>(null), [failed, setFailed] = useState(false);
-  if (!pairs.length && !orphans.length) return null;
-  // جلسات بلا سجل محلي (جهاز آخر، أو تخزين ممسوح) لا تُستأنف هنا، لكن تُلغى.
+/** عنوان المادة داخل جملتها، معزول الاتجاه؛ ولا شيء إن لم يُعرف بعد. */
+function inMaterial(template: string, title: string | null | undefined) {
+  if (!title) return null;
+  const [before, after] = template.split("{title}");
+  return <>{before}<bdi>{title}</bdi>{after}</>;
+}
+
+/**
+ * «رفعات لم تكتمل» (U2 المرحلة 4): بطاقة لكل ملف بمادته وحالته من الخادم. «يحتاج الملف»: الجلسة قائمة والمتصفح لا يحتفظ بالملف بعد
+ * الإغلاق، فيُعاد اختياره ليكمل («استأنف») أو يُلغى. «جارٍ التحقق»: وصل كاملًا. «اكتمل»: تحقّق بعد أن غادر صاحبه الصفحة، فيُقرّه.
+ * وجلسة بلا سجل محلي (جهاز آخر، أو تخزين ممسوح) لا تُستأنف هنا، لكن تُلغى.
+ */
+function UploadCenter({ locale, pairs, orphans, finished, titles, changed, pick }: { locale: Locale; pairs: { session: SessionView; record: PendingUpload | null }[]; orphans: PendingUpload[]; finished: { record: PendingUpload; session: SessionView }[]; titles: Record<string, string | null>; changed: () => void; pick: () => void }) {
+  const u = messages[locale].upload, c = u.center, [busy, setBusy] = useState<string | null>(null), [failed, setFailed] = useState(false);
+  if (!pairs.length && !orphans.length && !finished.length) return null;
   async function abort(id: string, record: PendingUpload | null) {
     setBusy(id); setFailed(false);
     try { await abortUpload(id); if (record) await forgetUpload(record.key); changed(); }
     catch { setFailed(true); } finally { setBusy(null); }
   }
-  // «أُغلق التبويب» (U2 المرحلة 4): الجلسة محفوظة لكن المتصفح لا يحتفظ بالملف، فيُعاد اختيار الملف نفسه ليكمل. الخادم لا يعرف ما وصل
-  // أثناء النقل (العدّاد يتحدّث عند الاكتمال)، فالبطاقة لا تقول «0%» وهي لا تعرف: النسبة تظهر حين يعرفها الخادم وحدها.
+  const material = (id: string) => { const line = inMaterial(c.inMaterial, titles[id]); return line && <p className="upload-material" data-testid="pending-material">{line}</p>; };
+  const open = (id: string) => <Link prefetch={false} className="button secondary" href={`/${locale}/materials/${id}`}>{u.open}</Link>;
+  // الخادم لا يعرف ما وصل أثناء النقل (العدّاد يتحدّث عند الاكتمال)، فالبطاقة لا تقول «0%» وهي لا تعرف: النسبة تظهر حين يعرفها الخادم وحدها.
   return <div className="upload-pending"><h3>{u.pending}</h3>{failed && <p className="notice error" role="alert">{u.abortFailed}</p>}<ul>
     {pairs.map(({ session: s, record }) => { const known = s.bytes_received > 0, pct = percent(s.bytes_received, s.size_bytes), resumable = !!record;
-      return <li key={s.id} className="upload-card" data-testid="pending-upload" data-resumable={resumable ? "true" : "false"}>
-        <div className="upload-card-head"><span className="badge state warn"><Icon name="clock" size={14} />{known ? u.stage.incomplete.replace("{pct}", String(pct)) : u.stage.incompleteUnknown}</span><small className="muted">{formatDate(s.created_at, locale)}</small></div>
+      if (s.state === "completed") return <li key={s.id} className="upload-card" data-testid="pending-upload" data-status="verifying" data-resumable="false">
+        <div className="upload-card-head"><span className="badge state brand"><Icon name="shield" size={14} />{c.verifying}</span><small className="muted">{formatDate(s.created_at, locale)}</small></div>
+        {material(s.material_id)}<p className="caption"><bdi dir="ltr">{bytes(s.size_bytes, locale)}</bdi></p><p className="upload-note">{u.stage.verifying}</p>
+        <div className="actions">{open(s.material_id)}</div></li>;
+      return <li key={s.id} className="upload-card" data-testid="pending-upload" data-status={resumable ? "needs-file" : "other-device"} data-resumable={resumable ? "true" : "false"}>
+        <div className="upload-card-head"><span className="badge state warn"><Icon name="clock" size={14} />{resumable ? c.needsFile : known ? u.stage.incomplete.replace("{pct}", String(pct)) : u.stage.incompleteUnknown}</span><small className="muted">{formatDate(s.created_at, locale)}</small></div>
+        {material(s.material_id)}
         {known && <span className="upload-bar" aria-hidden="true"><span style={{ inlineSize: `${pct}%` }} /></span>}
         <p className="caption"><bdi dir="ltr">{known ? `${bytes(s.bytes_received, locale)} / ${bytes(s.size_bytes, locale)}` : bytes(s.size_bytes, locale)}</bdi></p>
         <p className="upload-note">{resumable ? known ? u.reselect.replace("{pct}", String(pct)) : u.reselectUnknown : u.otherDevice}</p>
         <div className="actions">{resumable && <button type="button" onClick={pick}>{u.chooseSame}</button>}<button type="button" className="secondary" disabled={busy === s.id} onClick={() => void abort(s.id, record)}>{u.abort}</button></div>
       </li>; })}
-    {orphans.map(item => <li key={item.key} className="upload-card" data-testid="pending-upload" data-resumable="true">
-      <div className="upload-card-head"><span className="badge state warn"><Icon name="clock" size={14} />{u.stage.paused}</span><small className="muted">{formatDate(new Date(item.updated_at).toISOString(), locale)}</small></div>
-      <p className="caption"><bdi dir="ltr">{bytes(item.create.size_bytes, locale)}</bdi></p><p className="upload-note">{u.pendingHelp}</p>
+    {orphans.map(item => <li key={item.key} className="upload-card" data-testid="pending-upload" data-status="needs-file" data-resumable="true">
+      <div className="upload-card-head"><span className="badge state warn"><Icon name="clock" size={14} />{c.needsFile}</span><small className="muted">{formatDate(new Date(item.updated_at).toISOString(), locale)}</small></div>
+      {material(item.material_id)}<p className="caption"><bdi dir="ltr">{bytes(item.create.size_bytes, locale)}</bdi></p><p className="upload-note">{u.pendingHelp}</p>
       <div className="actions"><button type="button" onClick={pick}>{u.chooseSame}</button><button type="button" className="secondary" onClick={() => void forgetUpload(item.key).then(changed)}>{u.forget}</button></div></li>)}
+    {finished.map(({ record, session: s }) => <li key={record.key} className="upload-card" data-testid="pending-upload" data-status="done" data-resumable="false">
+      <div className="upload-card-head"><span className="badge state ok"><Icon name="check" size={14} />{c.done}</span><small className="muted">{formatDate(s.created_at, locale)}</small></div>
+      {material(s.material_id)}<p className="caption"><bdi dir="ltr">{bytes(s.size_bytes, locale)}</bdi></p><p className="upload-note">{c.doneAway}</p>
+      {s.receipt_number && <p className="caption">{u.receipt}: <bdi dir="ltr" className="ref">{s.receipt_number}</bdi></p>}
+      <div className="actions">{open(s.material_id)}<button type="button" className="secondary" onClick={() => void markDone(record.key, s.receipt_number ?? null).then(changed)}>{c.dismiss}</button></div></li>)}
   </ul></div>;
 }
 
