@@ -448,6 +448,22 @@ final class SendScreenCoreTests: XCTestCase {
         XCTAssertEqual(UploadOverview.fraction([item(100, 500, .transferring)]), 1, "never above one")
     }
 
+    /// النسبة الحيّة (ADR 0009، تعديل 2026-12-10): ما غادر الهاتف من الجزء الجاري يُعرض فوق المؤكد، للعرض وحده.
+    func testTheShownShareFollowsTheBytesLeavingThePhoneWhileTransferring() {
+        func live(_ size: Int64, _ confirmed: Int64, sent: Int64?, _ state: UploadItem.State = .transferring, paused: Bool = false) -> UploadItem {
+            UploadItem(id: UUID(), materialId: UUID(), sizeBytes: size, confirmedOffset: confirmed, state: state, paused: paused, sentOffset: sent)
+        }
+        XCTAssertEqual(live(1000, 400, sent: 650).shownOffset, 650)
+        XCTAssertEqual(live(1000, 400, sent: 650).confirmedOffset, 400, "the confirmed offset is untouched")
+        XCTAssertEqual(UploadOverview.fraction([live(1000, 400, sent: 650)]), 0.65, accuracy: 0.0001)
+        XCTAssertEqual(live(1000, 400, sent: nil).shownOffset, 400, "without live bytes, what the server confirmed")
+        XCTAssertEqual(live(1000, 400, sent: 300).shownOffset, 400, "never below the confirmed offset")
+        XCTAssertEqual(live(1000, 400, sent: 5000).shownOffset, 1000, "never above the size")
+        XCTAssertEqual(live(1000, 400, sent: 650, paused: true).shownOffset, 400, "a paused file shows what the server holds")
+        XCTAssertEqual(live(1000, 400, sent: 650, .failed).shownOffset, 400, "a failed file shows what the server holds")
+        XCTAssertEqual(UploadOverview.fraction([live(100, 100, sent: nil, .arrived), live(300, 0, sent: 60)]), 0.4, accuracy: 0.0001)
+    }
+
     func testRingStateNamesWhatTheReporterSees() {
         XCTAssertEqual(UploadOverview.ringState([item(1, 0, .transferring)], online: true), .uploading)
         XCTAssertEqual(UploadOverview.ringState([item(1, 0, .transferring)], online: false), .waiting)

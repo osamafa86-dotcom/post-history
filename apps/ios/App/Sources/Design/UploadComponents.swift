@@ -216,7 +216,8 @@ struct UploadRowStatus: Equatable {
             case .finishing: return UploadRowStatus(textKey: "upload.awaitingReceipt", systemImage: "checkmark.seal", tone: .brand)
             case .preparing: return UploadRowStatus(textKey: "upload.state.preparing", systemImage: "clock", tone: .muted)
             default:
-                let fraction = item.sizeBytes > 0 ? Double(item.confirmedOffset) / Double(item.sizeBytes) : 0
+                // ما غادر الهاتف من الجزء الجاري فوق المؤكد (ADR 0009، تعديل 2026-12-10)، لا قفزة عند كل جزء.
+                let fraction = item.sizeBytes > 0 ? Double(item.shownOffset) / Double(item.sizeBytes) : 0
                 return UploadRowStatus(percent: min(max(fraction, 0), 1), tone: .brand)
             }
         }

@@ -105,6 +105,13 @@ public enum TusPatchOutcome: Equatable, Sendable {
 /// يستقبل نتائج مهام PATCH التي قد تكتمل بعد إعادة تشغيل التطبيق.
 public protocol TusTransportDelegate: AnyObject, Sendable {
     func patchDidFinish(_ key: TusTaskKey, _ outcome: TusPatchOutcome) async
+    /// ما غادر الهاتف من جسم مهمة PATCH (`didSendBodyData`)، لا ما أكّده الخادم: للعرض وحده، ولا يُستأنف منه. يصل والتطبيق يعمل
+    /// (في المقدمة) ولو كانت الجلسة خلفية، وقد يصل بعد نتيجة المهمة أو بغير ترتيبه.
+    func patchDidSend(_ key: TusTaskKey, bytesSent: Int64) async
+}
+
+extension TusTransportDelegate {
+    public func patchDidSend(_ key: TusTaskKey, bytesSent: Int64) async {}
 }
 
 /// نقل tus 1.0. الإنشاء وHEAD طلبان قصيران ينتظران؛ PATCH يُجدوَل (جلسة خلفية على الجهاز) وتصل نتيجته عبر المفوَّض.
@@ -133,6 +140,10 @@ public final class URLSessionTusTransport: NSObject, TusTransport, URLSessionDat
     private var responses: [Int: HTTPURLResponse] = [:]
     /// آخر تقدم في إرسال الجسم لكل مهمة PATCH (مراقب الخمول).
     private var lastProgress: [Int: Date] = [:]
+    /// آخر مرة نُقل فيها تقدّم الإرسال إلى المفوَّض لكل مهمة: النظام يبلّغ مع كل دفعة تُكتب في المقبس (عشرات المرات في الثانية)، والمحرّك
+    /// يحتاج أقل بكثير؛ فلا تُنشأ مهمة لكل دفعة.
+    private var lastForwarded: [Int: Date] = [:]
+    static let sendForwardInterval: TimeInterval = 0.1
     private let idleTimeout: TimeInterval?
     private var watchdog: Task<Void, Never>?
     /// «عبر Wi‑Fi فقط» (الخطة: قائمة الانتظار دون اتصال): لا شبكة مكلفة (خلوي) ولا وضع البيانات المنخفضة، فتنتظر مهام
@@ -259,8 +270,19 @@ public final class URLSessionTusTransport: NSObject, TusTransport, URLSessionDat
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        if idleTimeout != nil { lock.withLock { lastProgress[task.taskIdentifier] = Date() } }
+        let now = Date()
+        if idleTimeout != nil { lock.withLock { lastProgress[task.taskIdentifier] = now } }
         if Self.debugProgress { FileHandle.standardError.write(Data("tus progress task=\(task.taskIdentifier) sent=\(totalBytesSent)/\(totalBytesExpectedToSend)\n".utf8)) }
+        // التقدم الحيّ للعرض (ADR 0009، تعديل 2026-12-10): عشر مرات في الثانية حدًّا أعلى لكل مهمة، وآخر الجسم دائمًا.
+        guard let key = task.taskDescription.flatMap(TusTaskKey.init) else { return }
+        let finished = totalBytesExpectedToSend > 0 && totalBytesSent >= totalBytesExpectedToSend
+        let delegate: TusTransportDelegate? = lock.withLock {
+            if !finished, let last = lastForwarded[task.taskIdentifier], now.timeIntervalSince(last) < Self.sendForwardInterval { return nil }
+            lastForwarded[task.taskIdentifier] = now
+            return self.delegate
+        }
+        guard let delegate else { return }
+        Task { await delegate.patchDidSend(key, bytesSent: totalBytesSent) }
     }
 
     /// تشخيص تقدم الإرسال على stderr (`TUS_TRANSPORT_DEBUG=1`)؛ لا معرّفات ولا مسارات.
@@ -268,7 +290,11 @@ public final class URLSessionTusTransport: NSObject, TusTransport, URLSessionDat
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let key = task.taskDescription.flatMap(TusTaskKey.init) else { return }
-        let http = lock.withLock { lastProgress[task.taskIdentifier] = nil; return responses.removeValue(forKey: task.taskIdentifier) } ?? (task.response as? HTTPURLResponse)
+        let http = lock.withLock {
+            lastProgress[task.taskIdentifier] = nil
+            lastForwarded[task.taskIdentifier] = nil
+            return responses.removeValue(forKey: task.taskIdentifier)
+        } ?? (task.response as? HTTPURLResponse)
         let outcome: TusPatchOutcome
         if let error {
             outcome = .failed((error as? URLError)?.code == .cancelled ? .cancelled : .transport(String((error as NSError).code)))

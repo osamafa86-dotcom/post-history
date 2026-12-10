@@ -29,8 +29,11 @@ final class UploadQueueModel: ObservableObject {
     /// الشبكة كما تراها بطاقة الرفع (المواصفة A2): بلا شبكة، أو بانتظار Wi‑Fi حين يكون «Wi‑Fi فقط» مفعّلًا.
     enum NetworkState: Equatable { case online, offline, waitingForWifi }
     @Published private(set) var networkState: NetworkState = .online
-    /// الزمن المتبقي التقديري لكل سجل من سرعة آخر 30 ثانية؛ يغيب بلا عيّنات كافية أو بلا شبكة.
+    /// الزمن المتبقي التقديري لكل سجل من سرعة آخر 30 ثانية؛ يغيب بلا عيّنات كافية أو بلا شبكة. عيّناته من البايتات الحيّة نفسها.
     @Published private(set) var etaSeconds: [UUID: TimeInterval] = [:]
+    /// ما غادر الهاتف من الجزء الجاري لكل سجل (`UploadEvent.sending`): في الذاكرة للعرض وحده، والمؤكد من الخادم يحلّ محله
+    /// (ADR 0009، تعديل 2026-12-10). لا يُقرأ منه شيء للاستئناف.
+    @Published private(set) var sentOffsets: [UUID: Int64] = [:]
     /// مسودات «مادة جديدة» للحساب الداخل وحده (ADR 0113، متابعة ADR 0093): مسودة غيره على الهاتف المشترك لا تظهر.
     @Published private(set) var drafts: [MaterialDraft] = []
     /// كل المسودات على القرص لكل الحسابات؛ لا تصل الشاشات.
@@ -102,8 +105,12 @@ final class UploadQueueModel: ObservableObject {
                     if case .deduplicated = phase { await receiptArrived(id) }
                     if phase.isTerminal { estimators[id] = nil; etaSeconds[id] = nil }
                 case .progress(let id, let confirmed, let size):
-                    estimators[id, default: TransferRateEstimator()].record(offset: confirmed, at: Date())
-                    etaSeconds[id] = networkState == .online ? estimators[id]?.secondsRemaining(sizeBytes: size, confirmedOffset: confirmed) : nil
+                    sample(id, offset: confirmed, size: size)
+                case .sending(let id, let sent, let size):
+                    // النسبة الحيّة للعرض وحده (أربع مرات في الثانية حدًّا أعلى من النواة): لا قراءة للطابور ولا حفظ ولا إعلان.
+                    sentOffsets[id] = sent
+                    sample(id, offset: sent, size: size)
+                    continue
                 case .retryScheduled:
                     break
                 case .storageHealthChanged:
@@ -111,8 +118,20 @@ final class UploadQueueModel: ObservableObject {
                     break
                 }
                 await refresh()
+                // المؤكد يحلّ محل الحيّ بعد أن تقرأه الشاشة، فلا تنزل النسبة لحظةً بينهما؛ وجزء فشل أو أُوقف يعود إلى المؤكد.
+                switch event {
+                case .progress(let id, _, _), .phaseChanged(let id, _):
+                    if sentOffsets[id] != nil { sentOffsets[id] = nil }
+                default: break
+                }
             }
         }
+    }
+
+    /// عيّنة لتقدير الزمن المتبقي، من الموضع الحيّ أو المؤكد (موضع أقل من السابق يبدأ العدّ من جديد).
+    private func sample(_ id: UUID, offset: Int64, size: Int64) {
+        estimators[id, default: TransferRateEstimator()].record(offset: offset, at: Date())
+        etaSeconds[id] = networkState == .online ? estimators[id]?.secondsRemaining(sizeBytes: size, confirmedOffset: offset) : nil
     }
 
     func refresh() async {
@@ -315,7 +334,8 @@ final class UploadQueueModel: ObservableObject {
         let previewArrived = allRecords.contains { $0.kind == .proxy && $0.materialId == rec.materialId && $0.phase.isVerified }
         return UploadItem(id: rec.id, materialId: rec.materialId, sizeBytes: rec.sizeBytes, confirmedOffset: rec.confirmedOffset,
                           state: state, paused: rec.isPaused == true, previewArrived: previewArrived,
-                          queued: queuedForTransfer.contains(rec.id), waitingForSpace: waitingForSpace.contains(rec.id))
+                          queued: queuedForTransfer.contains(rec.id), waitingForSpace: waitingForSpace.contains(rec.id),
+                          sentOffset: sentOffsets[rec.id])
     }
 
     /// «اختيار الملف» لرفع فشل لأن نسخته المحلية لم تعد موجودة (05c): ملف جديد أصلًا للمادة نفسها، ثم يُزال السجل الفاشل.

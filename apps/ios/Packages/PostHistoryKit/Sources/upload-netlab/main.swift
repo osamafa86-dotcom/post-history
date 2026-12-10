@@ -106,6 +106,7 @@ Task {
     for await event in events {
         switch event {
         case .progress(_, let offset, _): log("progress \(offset)/\(size)")
+        case .sending: break // للعرض وحده؛ netlab يقيس المؤكد
         case .retryScheduled(_, let attempt, let after): log("retry \(attempt) in \(after)s")
         case .storageHealthChanged: log("storage health changed")
         case .phaseChanged(_, let phase):
