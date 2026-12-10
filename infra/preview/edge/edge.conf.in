@@ -40,6 +40,25 @@ server {
         proxy_read_timeout 60s;
         add_header X-Robots-Tag "noindex, nofollow" always;
     }
+    # صفحة الدفع التجريبية (ADR 0032؛ ملحق ADR 0023 بتاريخ 2026-12-10) خارج /v1، كما في التجربة الميدانية (Caddyfile.main): صفحة المزوّد
+    # المستضافة وأزرار نتيجتها وحدها. الإشعار الموقّع يمر داخل الخادم، فلا يُمرَّر /payments/webhooks/ ولا /sandbox/refunds/ من هنا حتى
+    # يأتي مزوّد حقيقي. المنبع شبكة public-api كما في /v1/: يرى الخادم الطلب من عنوان للحافة ليس في BFF_SOURCE_ADDRESSES. ولا ترويسة
+    # عنوان عميل هنا: التجربة تمرر X-Forwarded-For لأن خادمها يثق ببوابة Docker وحدها، وخادم المعاينة لا يثق بعنوان من أحد
+    # (TRUSTED_PROXY_CIDRS فارغ، ADR 0077). بلا sub_filter (للصفحة نصها «لا مال حقيقي»)، ونموذج الزر بلا حقول. بلا المزوّد التجريبي
+    # (PAYMENT_PROVIDER=none) يرد الخادم نفسه 404.
+    location /sandbox/checkout/ {
+        client_max_body_size 8k;
+        client_body_timeout 15s;
+        set $api_public http://ph-preview-api-public:3000;
+        proxy_pass $api_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 30s;
+        proxy_read_timeout 60s;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    }
     # روابط القراءة الموقّعة لمشتقات عامل الوسائط (ADR 0092): الخادم يوقّعها لأصل المعاينة نفسه (S3_PUBLIC_ENDPOINT)، فتمر هنا إلى
     # MinIO والمضيف كما وصل (التوقيع يشمله). القراءة وحدها، ولمسارات ثابتة لكل ملف: النسخة الخفيفة والملصق، ونسخة قالب «مواد
     # متداولة» أو «الشاهد» تحت renders/<النسخة>/ (ملحق ADR 0092، وADR 0109)، بمعرّفات بصيغة UUID؛ ما سواها (حاوية الرفع وملفات .info وأي كائن آخر) لا يطابق فيذهب إلى تطبيق الويب. MinIO يرفض كل طلب بلا توقيع صالح

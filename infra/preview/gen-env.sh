@@ -6,6 +6,7 @@
 #   ./gen-env.sh --add-render     # .env قائم من قبل نسخ القالب (ملحق ADR 0092): مستخدم media-render في MinIO وعنوانه، كذلك
 #   ./gen-env.sh --add-storage    # .env قائم من قبل مستخدمي tusd والخادم في MinIO (كانا بالجذر): مفاتيحهما الأربعة، كذلك
 #   ./gen-env.sh --add-media-tls  # tls/ قائم من قبل معاينات الويب (ملحق ADR 0092): شهادة الحافة لاسم المعاينة نفسه، ولا يمس الموجود
+#   ./gen-env.sh --add-payments   # اختياري (ADR 0032، ملحق ADR 0023 بتاريخ 2026-12-10): المزوّد التجريبي للدفع وسر توقيعه، كذلك
 # أسرار عشوائية بصلاحية 0600 لا تُطبع. يرفض الكتابة فوق .env قائم (الأسرار تُدار مرة، ولا تُستبدل بإعادة تشغيل).
 # شهادة api.lib.internal من سلطة يُحذف مفتاحها بعد التوقيع، فلا تصدر شهادة ثانية منها. وشهادة اسم المعاينة (media_tls) من سلطة
 # ثانية يُحذف مفتاحها كذلك، وtls/ca.crt يحمل السلطتين.
@@ -43,6 +44,13 @@ storage_env() {
   echo "S3_TUSD_SECRET_KEY=$(hex 24)"
   echo "S3_API_ACCESS_KEY=preview-api-$(hex 6)"
   echo "S3_API_SECRET_KEY=$(hex 24)"
+}
+# مزوّد الدفع التجريبي (ADR 0032، ملحق ADR 0023 بتاريخ 2026-12-10)، اختياري ولا يكتبه التوليد الأول: بلا هذين المفتاحين يبقى الخادم
+# على none فلا شراء. سر توقيع إشعار المزوّد 64 خانة ست عشرية (الخادم يشترط 32 إلى 128 محرفًا). العلمان DEPLOY_STAGE
+# وPAYMENT_SANDBOX_ALLOWED وعنوانا صفحة الدفع والعودة ثابتة في compose لا هنا. لا مال حقيقي.
+payments_env() {
+  echo "PAYMENT_PROVIDER=sandbox"
+  echo "SANDBOX_WEBHOOK_SECRET=$(hex 32)"
 }
 # شهادة الحافة لاسم المعاينة نفسه على الشبكة الداخلية (ملحق ADR 0092): تطبيق الويب يقرأ الرابط الموقّع كما وقّعه الخادم
 # (https://<النطاق>/…) من الحافة لا من الإنترنت. سلطتها ثانية يُحذف مفتاحها بعد التوقيع، وتُكتب في tls/ca.crt بعد سلطة
@@ -95,6 +103,12 @@ case "${1:-}" in
   --add-media) add_keys "media worker" media_env; exit 0 ;;
   --add-render) add_keys "media-render" render_env; exit 0 ;;
   --add-storage) add_keys "tusd and API storage user" storage_env; exit 0 ;;
+  --add-payments)
+    add_keys "sandbox payment" payments_env
+    # A provider already written in .env is kept like any other key: say which case this is (the name alone, never the secret).
+    if grep -qx 'PAYMENT_PROVIDER=sandbox' .env; then echo "payment provider in .env: sandbox (no real money)"
+    else echo "payment provider in .env is not sandbox and was kept: set PAYMENT_PROVIDER=sandbox there to turn the purchase on"; fi
+    exit 0 ;;
   --add-media-tls)
     [ -f .env ] || { echo "no .env here: run gen-env.sh without options first" >&2; exit 1; }
     domain="$(sed -n 's/^PREVIEW_DOMAIN=//p' .env | tail -1)"
