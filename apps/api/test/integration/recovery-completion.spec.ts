@@ -49,7 +49,7 @@ describe('recovery completion (/auth/recovery/complete, /auth/totp/confirm)', ()
     expect((await login(user.email, user.password, totp(user.totpSecret!, Date.now())).expect(401)).body.code).toBe('unauthorized');
   });
 
-  it('complete: one use, new password, pending TOTP replaces the old secret at once, restricted session', async () => {
+  it('complete: new password, pending TOTP replaces the old secret at once, restricted session; the token is not spent yet', async () => {
     const { user, requestId, resetToken } = await approved();
     const res = await complete(resetToken).expect(200);
     const valid = schemaValidator('RecoveryCompletion');
@@ -64,35 +64,19 @@ describe('recovery completion (/auth/recovery/complete, /auth/totp/confirm)', ()
     expect(otpauth_uri).not.toContain('PostHistory');
 
     const { rows } = await h.pool.query(
-      `SELECT u.totp_enabled, u.totp_secret_enc, u.totp_pending_secret_enc IS NOT NULL AS pending, u.credential_reset_required, r.completed_at IS NOT NULL AS completed
+      `SELECT u.totp_enabled, u.totp_secret_enc, u.totp_pending_secret_enc IS NOT NULL AS pending, u.credential_reset_required,
+              r.completed_at IS NOT NULL AS completed, r.password_set_at IS NOT NULL AS password_set
          FROM users u JOIN recovery_requests r ON r.user_id = u.id WHERE r.id = $1`,
       [requestId],
     );
-    expect(rows[0]).toEqual({ totp_enabled: false, totp_secret_enc: null, pending: true, credential_reset_required: true, completed: true });
-    // الرمز لا يُستعمل مرتين، ولا شيء منه في التدقيق
-    expect((await complete(resetToken).expect(401)).body.code).toBe('unauthorized');
+    expect(rows[0]).toEqual({ totp_enabled: false, totp_secret_enc: null, pending: true, credential_reset_required: true, completed: false, password_set: true });
+    // خطوة كلمة المرور مُدقَّقة بلا شيء من الرمز أو السر؛ والإكمال وحدثه عند التأكيد لا هنا
     const { rows: audits } = await h.pool.query(`SELECT action, details::text AS details FROM audit_log WHERE target_id = $1 ORDER BY id`, [user.id]);
-    expect(audits.map((a) => a.action)).toEqual(['auth.recovery_approved', 'auth.reset_token_issued', 'auth.recovery_completed']);
+    expect(audits.map((a) => a.action)).toEqual(['auth.recovery_approved', 'auth.reset_token_issued', 'auth.recovery_password_set']);
     expect(JSON.stringify(audits)).not.toContain(resetToken);
     expect(JSON.stringify(audits)).not.toContain(secret_base32);
-    // ضوابط ADR 0012: الإكمال مُدقَّق بالمعتمِد، وحدثه يُنبّه صاحب الحساب
-    const { rows: completedAudit } = await h.pool.query(
-      `SELECT actor_id, details FROM audit_log WHERE target_id = $1 AND action = 'auth.recovery_completed'`,
-      [user.id],
-    );
-    expect(completedAudit).toEqual([{ actor_id: user.id, details: { recovery_request_id: requestId, target_user_id: user.id, approved_by: sup.id } }]);
-    const { rows: ev } = await h.pool.query(`SELECT payload::text AS payload, actor_id FROM outbox_events WHERE idempotency_key = $1`, [
-      `auth.recovery_completed:${requestId}`,
-    ]);
-    expect(ev).toHaveLength(1);
-    expect(JSON.parse(ev[0].payload)).toEqual({ recovery_request_id: requestId, office_id: office });
-    expect(ev[0].payload).not.toContain(resetToken);
-    await drainOutbox(h);
-    const { rows: alert } = await h.pool.query(`SELECT title, recovery_request_id FROM notifications WHERE user_id = $1 AND type = 'auth.recovery_completed'`, [
-      user.id,
-    ]);
-    expect(alert).toHaveLength(1);
-    expect(alert[0].recovery_request_id).toBeNull();
+    const { rows: early } = await h.pool.query(`SELECT 1 FROM outbox_events WHERE idempotency_key = $1`, [`auth.recovery_completed:${requestId}`]);
+    expect(early).toHaveLength(0);
 
     // الجلسة المقيّدة: me والخروج والتأكيد فقط
     const restricted = res.body.session.access_token;
@@ -107,8 +91,84 @@ describe('recovery completion (/auth/recovery/complete, /auth/totp/confirm)', ()
     }
     const blocked = await http().post('/v1/materials').set(bearer(restricted)).set('Idempotency-Key', randomUUID()).send({}).expect(403);
     expect(blocked.body.code).toBe('credential_reset_required');
-    // والدخول العادي بكلمة المرور الجديدة ممنوع حتى التأكيد
-    await login(user.email, newPassword).expect(401);
+    // والدخول العادي بكلمة المرور الجديدة ممنوح حتى التأكيد، برمز يقول لصاحبه ما الذي لم يكتمل؛ وكلمة المرور الخاطئة الرد العام
+    expect((await login(user.email, newPassword).expect(401)).body.code).toBe('activation_incomplete');
+    expect((await login(user.email, 'not the new passphrase').expect(401)).body.code).toBe('unauthorized');
+  });
+
+  it('closing the page before confirming: the same link restarts the step, and the token is spent by the confirmation', async () => {
+    const { user, requestId, resetToken } = await approved();
+    const check = (reset_token: string) => http().post('/v1/auth/recovery/check').send({ reset_token });
+    await check(resetToken).expect(204);
+    const first = (await complete(resetToken, 'the first passphrase typed').expect(200)).body;
+    // أُغلقت الصفحة: الدخول بكلمة المرور يقول إن التفعيل لم يكتمل، والرابط نفسه ما زال صالحًا
+    expect((await login(user.email, 'the first passphrase typed').expect(401)).body.code).toBe('activation_incomplete');
+    await check(resetToken).expect(204);
+    // إعادة فتحه: كلمة مرور جديدة، وسر معلّق جديد، والجلسة المقيّدة السابقة تبطل
+    const second = (await complete(resetToken).expect(200)).body;
+    expect(second.totp_enrollment.secret_base32).not.toBe(first.totp_enrollment.secret_base32);
+    await http().get('/v1/auth/me').set(bearer(first.session.access_token)).expect(401);
+    await http().post('/v1/auth/refresh').send({ refresh_token: first.session.refresh_token }).expect(401);
+    const stale = base32Decode(first.totp_enrollment.secret_base32);
+    expect((await confirm(second.session.access_token, freshTotp(user.id, stale)).expect(401)).body.code).toBe('unauthorized');
+    expect((await login(user.email, 'the first passphrase typed').expect(401)).body.code).toBe('unauthorized');
+    // المهلة لم تتمدد بإعادة الفتح
+    const { rows: [r] } = await h.pool.query(`SELECT reset_token_expires_at <= decided_at + interval '24 hours' AS bounded FROM recovery_requests WHERE id = $1`, [requestId]);
+    expect(r.bounded).toBe(true);
+
+    const secret = base32Decode(second.totp_enrollment.secret_base32);
+    const full = await confirm(second.session.access_token, freshTotp(user.id, secret)).expect(200);
+    await http().get('/v1/auth/sessions').set(bearer(full.body.access_token)).expect(200);
+    // التأكيد يستهلك الرمز: لا إكمال ولا فحص بعده، والدخول بكلمة المرور الثانية والسر الثاني يعمل
+    await complete(resetToken).expect(401);
+    await check(resetToken).expect(401);
+    await login(user.email, newPassword, freshTotp(user.id, secret)).expect(200);
+    const { rows: [done] } = await h.pool.query(`SELECT completed_at IS NOT NULL AS completed FROM recovery_requests WHERE id = $1`, [requestId]);
+    expect(done.completed).toBe(true);
+
+    // ضوابط ADR 0012 عند التأكيد: الإكمال مُدقَّق بالمعتمِد، وحدثه مرة واحدة ينبّه صاحب الحساب بلا معرّف الطلب
+    const { rows: completedAudit } = await h.pool.query(
+      `SELECT actor_id, details FROM audit_log WHERE target_id = $1 AND action = 'auth.recovery_completed'`,
+      [user.id],
+    );
+    expect(completedAudit).toEqual([{ actor_id: user.id, details: { recovery_request_id: requestId, target_user_id: user.id, approved_by: sup.id } }]);
+    const { rows: actions } = await h.pool.query(`SELECT action FROM audit_log WHERE target_id = $1 ORDER BY id`, [user.id]);
+    expect(actions.map((a) => a.action)).toEqual([
+      'auth.recovery_approved', 'auth.reset_token_issued', 'auth.recovery_password_set', 'auth.recovery_password_set', 'auth.totp_confirmed', 'auth.recovery_completed',
+    ]);
+    const { rows: ev } = await h.pool.query(`SELECT payload::text AS payload, actor_id FROM outbox_events WHERE idempotency_key = $1`, [
+      `auth.recovery_completed:${requestId}`,
+    ]);
+    expect(ev).toHaveLength(1);
+    expect(JSON.parse(ev[0].payload)).toEqual({ recovery_request_id: requestId, office_id: office });
+    expect(ev[0].payload).not.toContain(resetToken);
+    await drainOutbox(h);
+    const { rows: alert } = await h.pool.query(`SELECT title, recovery_request_id FROM notifications WHERE user_id = $1 AND type = 'auth.recovery_completed'`, [
+      user.id,
+    ]);
+    expect(alert).toHaveLength(1);
+    expect(alert[0].recovery_request_id).toBeNull();
+  });
+
+  it('the link check says nothing of the account and counts its refusals with completion', async () => {
+    const { user, requestId, resetToken } = await approved();
+    const check = (reset_token: string) => http().post('/v1/auth/recovery/check').send({ reset_token });
+    const ok = await check(resetToken).expect(204);
+    expect(ok.text).toBe('');
+    // ولا أثر: لا تدقيق ولا تغيير في الحساب
+    const { rows: audits } = await h.pool.query(`SELECT action FROM audit_log WHERE target_id = $1 ORDER BY id`, [user.id]);
+    expect(audits.map((a) => a.action)).toEqual(['auth.recovery_approved', 'auth.reset_token_issued']);
+    await check('short').expect(422);
+    const unknown = await check(randomBytes(32).toString('base64url')).expect(401);
+    expect(unknown.body.code).toBe('unauthorized');
+    await h.pool.query(`UPDATE recovery_requests SET reset_token_expires_at = now() - interval '1 second' WHERE id = $1`, [requestId]);
+    const expired = await check(resetToken).expect(401);
+    expect({ code: expired.body.code, message: expired.body.message }).toEqual({ code: unknown.body.code, message: unknown.body.message });
+    // الفحص المرفوض والإكمال المرفوض يُعدّان معًا على الرمز نفسه
+    const guessed = randomBytes(32).toString('base64url');
+    for (let i = 0; i < 3; i++) await check(guessed).expect(401);
+    for (let i = 0; i < 2; i++) await complete(guessed).expect(401);
+    await check(guessed).expect(429);
   });
 
   it('confirm: a wrong code is 401, the right one activates the secret, revokes the restricted session and issues a full one', async () => {
@@ -181,6 +241,8 @@ describe('recovery completion (/auth/recovery/complete, /auth/totp/confirm)', ()
       .expect(200);
     const { rows } = await h.pool.query(`SELECT totp_pending_secret_enc, credential_reset_required FROM users WHERE id = $1`, [user.id]);
     expect(rows[0]).toEqual({ totp_pending_secret_enc: null, credential_reset_required: true });
+    // ورمز الطلب الأول الذي لم يُؤكَّد يبطل: لا يبقى للحساب رمزان صالحان
+    await complete(resetToken).expect(401);
   });
 
   // آخر الملف: يستنفد عدّاد العنوان المشترك أيضًا

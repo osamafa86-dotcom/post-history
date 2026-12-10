@@ -43,8 +43,8 @@ describe('staff directory and platform settings', () => {
       const valid = schemaValidator('StaffUserPage');
       expect(valid(res.body) ? [] : valid.errors).toEqual([]);
       expect(res.body.items).toEqual([
-        { id: suspended.id, work_name: `محرر تجريبي ${run}`, roles: ['reporter', 'supervisor'], governorate: null, status: 'suspended', last_active_at: null },
-        { id: reporter.id, work_name: `مراسل تجريبي ${run}`, roles: ['reporter'], governorate: 'khan_younis', status: 'active', last_active_at: expect.any(String) },
+        { id: suspended.id, work_name: `محرر تجريبي ${run}`, roles: ['reporter', 'supervisor'], governorate: null, status: 'suspended', last_active_at: null, activation_pending: false },
+        { id: reporter.id, work_name: `مراسل تجريبي ${run}`, roles: ['reporter'], governorate: 'khan_younis', status: 'active', last_active_at: expect.any(String), activation_pending: false },
       ]);
       // لا بريد ولا اسم حقيقي ولا حساب مشترٍ
       expect(JSON.stringify(res.body)).not.toContain('@');

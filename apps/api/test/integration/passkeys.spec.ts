@@ -220,11 +220,11 @@ describe('passkeys (WebAuthn registration, sign-in, list and revoke)', () => {
 
   it('a restricted session after recovery cannot add a passkey; failed re-checks are rate-limited per account', async () => {
     const u = await signedIn();
-    // جلسة ما بعد إكمال الاستعادة وقبل تأكيد TOTP: طلب مكتمل ومهلته مفتوحة
+    // جلسة ما بعد خطوة كلمة المرور وقبل تأكيد TOTP: طلب مرّ بكلمة المرور ولم يُؤكَّد ومهلته مفتوحة
     await h.pool.query(`UPDATE users SET credential_reset_required = true WHERE id = $1`, [u.id]);
     await h.pool.query(
       `INSERT INTO recovery_requests (user_id, state, approved_by, verification_note, decided_at, expires_at, reset_token_hash,
-                                      reset_token_expires_at, completed_at)
+                                      reset_token_expires_at, password_set_at)
        VALUES ($1, 'approved', $1, 'test', now(), now() + interval '1 hour', $2, now() + interval '1 hour', now())`,
       [u.id, randomBytes(32)],
     );

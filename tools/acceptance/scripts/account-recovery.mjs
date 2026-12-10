@@ -3,7 +3,7 @@
 // No row of the plan's acceptance table: its source is the coordinator's decision (ADR 0107), beside the SEC-01 tests.
 //   1. A system admin issues a one-time reset link: the token comes back once (a replay with the same Idempotency-Key answers
 //      without it), the account's sessions stop at once, and the link completes through /auth/recovery/complete and
-//      /auth/totp/confirm exactly once.
+//      /auth/totp/confirm; it stays valid until the confirmation (reopened before it, the step starts over), and is spent by it.
 //   2. The account generates ten backup codes; one of them opens a recovery request and is spent.
 //   3. With ACCT_ORIGIN and passkeys on: a passkey is registered after the password and TOTP re-check, signs in without a password,
 //      and no longer signs in once revoked. A software authenticator (lib/webauthn-soft.mjs), not a browser.
@@ -84,17 +84,26 @@ export async function run(argv = process.argv.slice(2), env = process.env, deps 
 
   const password = randomBytes(18).toString("base64url");
   const complete = () => http.call(null, "POST", "/auth/recovery/complete", { body: { reset_token: token, new_password: password }, key: null });
+  const linkCheck = async () => (await http.call(null, "POST", "/auth/recovery/check", { body: { reset_token: token }, key: null })).status;
+  const first = await complete();
+  const firstB32 = first.body?.totp_enrollment?.secret_base32;
+  if (typeof firstB32 === "string") secrets.push(firstB32);
+  check("the link completes: a new password and a new TOTP enrolment behind a restricted session", first.status === 200 && typeof firstB32 === "string", `status ${first.status}`);
+  // ADR 0107 addendum: the link stays valid until the confirmation; reopening it starts the step over with a new secret
+  check("the link still checks as usable before the confirmation", (await linkCheck()) === 204);
   const done = await complete();
   const secretB32 = done.body?.totp_enrollment?.secret_base32;
   if (typeof secretB32 === "string") secrets.push(secretB32);
-  check("the link completes once: a new password and a new TOTP enrolment behind a restricted session", done.status === 200 && typeof secretB32 === "string", `status ${done.status}`);
-  check("the same link a second time is 401", (await complete()).status === 401);
+  const stale = first.body?.session?.access_token ? (await http.get(first.body.session.access_token, "/auth/me")).status : 0;
+  check("reopened before the confirmation, the step starts over with a new secret and the earlier restricted session stops",
+    done.status === 200 && typeof secretB32 === "string" && secretB32 !== firstB32 && stale === 401, `status ${done.status}, earlier session ${stale}`);
   const secretHex = typeof secretB32 === "string" ? base32ToHex(secretB32) : null;
   const confirm = secretHex
     ? await http.call(done.body.session.access_token, "POST", "/auth/totp/confirm", { body: { totp_code: freshTotp(secretHex) }, key: null })
     : { status: 0 };
   const full = confirm.body?.access_token;
   check("confirming the new TOTP gives a full session", confirm.status === 200 && typeof full === "string", `status ${confirm.status}`);
+  check("the confirmation spends the link: completing or checking it again is 401", (await complete()).status === 401 && (await linkCheck()) === 401);
 
   // ---------- 2. backup codes ----------
   // ADR 0117: the password and TOTP again before codes are generated, as before a passkey

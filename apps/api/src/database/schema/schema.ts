@@ -1,5 +1,5 @@
 import { bytea } from "../bytea"
-import { pgTable, uuid, text, timestamp, index, foreignKey, unique, check, integer, jsonb, bigint, uniqueIndex, time, boolean, smallint, type AnyPgColumn, real, primaryKey, numeric, pgSequence } from "drizzle-orm/pg-core"
+import { pgTable, uuid, text, timestamp, index, foreignKey, unique, check, integer, jsonb, bigint, time, boolean, uniqueIndex, smallint, type AnyPgColumn, real, primaryKey, numeric, pgSequence } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 
@@ -220,6 +220,7 @@ export const recoveryRequests = pgTable("recovery_requests", {
 	resetTokenHash: bytea("reset_token_hash"),
 	resetTokenExpiresAt: timestamp("reset_token_expires_at", { withTimezone: true, mode: 'string' }),
 	completedAt: timestamp("completed_at", { withTimezone: true, mode: 'string' }),
+	passwordSetAt: timestamp("password_set_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
 	index("recovery_requests_pending_idx").using("btree", table.userId.asc().nullsLast().op("timestamptz_ops"), table.createdAt.desc().nullsFirst().op("timestamptz_ops")).where(sql`(state = 'pending_approval'::text)`),
 	uniqueIndex("recovery_requests_reset_token_key").using("btree", table.resetTokenHash.asc().nullsLast().op("bytea_ops")).where(sql`(reset_token_hash IS NOT NULL)`),
@@ -234,6 +235,7 @@ export const recoveryRequests = pgTable("recovery_requests", {
 			name: "recovery_requests_user_id_fkey"
 		}).onDelete("cascade"),
 	check("recovery_requests_approved_by_note", sql`(state <> 'approved'::text) OR ((approved_by IS NOT NULL) AND (verification_note IS NOT NULL))`),
+	check("recovery_requests_completed_after_password", sql`(completed_at IS NULL) OR (password_set_at IS NOT NULL)`),
 	check("recovery_requests_completed_needs_token", sql`(completed_at IS NULL) OR (reset_token_hash IS NOT NULL)`),
 	check("recovery_requests_decision_consistent", sql`((state = 'pending_approval'::text) AND (decided_at IS NULL)) OR ((state <> 'pending_approval'::text) AND (decided_at IS NOT NULL))`),
 	check("recovery_requests_reset_only_when_approved", sql`(reset_token_hash IS NULL) OR (state = 'approved'::text)`),
