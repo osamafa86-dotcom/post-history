@@ -760,7 +760,7 @@ open class MaterialsAPI {
     /**
      تعديل الحقول الوصفية (لا الحالات)
      - PATCH /materials/{id}
-     - تعديل مادة بعد الاعتماد (`accepted` فما بعد) يرفع `version` ويعيد الحالة التحريرية إلى `final_review` لأن ما يُعتمد هو إصدار محدد. الحالات لا تُعدَّل هنا بل عبر `transitions`.
+     - تعديل مادة بعد الاعتماد (`accepted` فما بعد) يرفع `version` ويعيد الحالة التحريرية إلى `final_review` لأن ما يُعتمد هو إصدار محدد. الحالات لا تُعدَّل هنا بل عبر `transitions`. إصدار النموذج لا يُخفض: `form_version` أدنى من إصدار المادة المخزن `409 form_version_conflict`، ولا يتغيّر الإصدار إلا مع `dynamic_fields` كاملة بقيمه (`422 validation_failed` على `/dynamic_fields` بدونها). والحقول المحجوبة عن المستدعي (حقل حساس بلا `protected_source:read`، أو موقع بلا `sensitive_location:read`، في إصدار المادة المخزن أو المطلوب) تُحمل من المخزن كما هي ولا تُقبل منه: ما يرسله لها يُهمل، فلا يمحوها ولا يكتبها ولا يكشفها.
      - Bearer Token:
        - type: http
        - name: bearerAuth

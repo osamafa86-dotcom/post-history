@@ -23,8 +23,9 @@ public struct MaterialUpdate: Sendable, Codable, Hashable {
     public var priority: Priority?
     public var sensitivity: Sensitivity?
     public var displayName: DisplayName?
-    /** يُرسل مع `dynamic_fields` عند إكمال مسودة قديمة بإصدار أحدث */
+    /** يُرسل مع `dynamic_fields` كاملة عند ترقية المادة إلى إصدار أحدث؛ لا يقل عن إصدار المادة المخزن (`409 form_version_conflict`)، وتغييره بلا `dynamic_fields` `422` */
     public var formVersion: Int?
+    /** القيم كلها بإصدار النموذج (تستبدل المخزنة). مفاتيح الحقول المحجوبة عن المستدعي لا تُقبل منه: تبقى قيمها المخزنة كما هي */
     public var dynamicFields: [String: JSONValue]?
     /** وسوم المادة (ADR 0086، أُضيف بعد v0.3 فقد يغيب). اختياري في العقد حفاظًا على عملاء v0 (القاعدة 12)، والخادم يحفظ الغائب مصفوفة فارغة؛ أما واجهات المراسل v2 فتُلزم وسمًا واحدًا على الأقل قبل الإرسال (قرار المالك 2026-11-01). نص حرّ قد يحوي أسماءً حساسة، فلا يدخل حمولة Outbox ولا إشعارًا ولا مخططًا يراه المشتري. */
     public var tags: Set<String>?

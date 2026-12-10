@@ -599,7 +599,7 @@ export interface paths {
         head?: never;
         /**
          * تعديل الحقول الوصفية (لا الحالات)
-         * @description تعديل مادة بعد الاعتماد (`accepted` فما بعد) يرفع `version` ويعيد الحالة التحريرية إلى `final_review` لأن ما يُعتمد هو إصدار محدد. الحالات لا تُعدَّل هنا بل عبر `transitions`.
+         * @description تعديل مادة بعد الاعتماد (`accepted` فما بعد) يرفع `version` ويعيد الحالة التحريرية إلى `final_review` لأن ما يُعتمد هو إصدار محدد. الحالات لا تُعدَّل هنا بل عبر `transitions`. إصدار النموذج لا يُخفض: `form_version` أدنى من إصدار المادة المخزن `409 form_version_conflict`، ولا يتغيّر الإصدار إلا مع `dynamic_fields` كاملة بقيمه (`422 validation_failed` على `/dynamic_fields` بدونها). والحقول المحجوبة عن المستدعي (حقل حساس بلا `protected_source:read`، أو موقع بلا `sensitive_location:read`، في إصدار المادة المخزن أو المطلوب) تُحمل من المخزن كما هي ولا تُقبل منه: ما يرسله لها يُهمل، فلا يمحوها ولا يكتبها ولا يكشفها.
          */
         patch: operations["updateMaterial"];
         trace?: never;
@@ -3160,8 +3160,9 @@ export interface components {
             priority?: components["schemas"]["Priority"];
             sensitivity?: components["schemas"]["Sensitivity"];
             display_name?: components["schemas"]["DisplayName"];
-            /** @description يُرسل مع `dynamic_fields` عند إكمال مسودة قديمة بإصدار أحدث */
+            /** @description يُرسل مع `dynamic_fields` كاملة عند ترقية المادة إلى إصدار أحدث؛ لا يقل عن إصدار المادة المخزن (`409 form_version_conflict`)، وتغييره بلا `dynamic_fields` `422` */
             form_version?: number;
+            /** @description القيم كلها بإصدار النموذج (تستبدل المخزنة). مفاتيح الحقول المحجوبة عن المستدعي لا تُقبل منه: تبقى قيمها المخزنة كما هي */
             dynamic_fields?: {
                 [key: string]: unknown;
             };
