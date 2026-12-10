@@ -95,7 +95,7 @@ try {
     RECEIPT_ESCALATION_SECONDS: String(stack.escalationSeconds),
     ...(s3 ? { S3_ENDPOINT: s3.endpoint, S3_ACCESS_KEY: s3.accessKey, S3_SECRET_KEY: s3.secretKey, S3_REGION: s3.region ?? "us-east-1" } : {}),
     LOAD_API_URL: stack.apiUrl, LOAD_TOKENS: tokens, PERF_API_URL: stack.apiUrl, PERF_TOKENS: tokens,
-    RECEIPT_API_URL: stack.apiUrl, RECEIPT_TOKENS: tokens, RECEIPT_RUNS: process.env.RECEIPT_RUNS ?? "20",
+    RECEIPT_API_URL: stack.apiUrl, RECEIPT_TOKENS: JSON.stringify({ ...s.tokens, reporter_unsupervised: s.allTokens.reporter_unsupervised }), RECEIPT_RUNS: process.env.RECEIPT_RUNS ?? "20",
     // core-gate scripts (run only with CORE_ACCEPTANCE=1: they measure server work that lands with #69 and #75)
     RESERVE_API_URL: stack.apiUrl, RESERVE_TOKENS: JSON.stringify({ ...s.tokens, producer_b: s.allTokens.producer_b }),
     OCC_API_URL: stack.apiUrl, OCC_TOKENS: tokens,
