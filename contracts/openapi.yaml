@@ -1215,6 +1215,11 @@ paths:
     get:
       tags: [materials]
       summary: سجل انتقالات المادة في المسارات الثلاثة
+      description: >-
+        لمن يقرأ المادة في نطاقه. السبب ومنفّذه بحسب القارئ، في الخادم نفسه (قرار المنسّق 2026-11-15 في ADR 0103، وملحقه
+        2026-12-10): الطاقم الذي يقرأ المادة يأخذ سبب كل انتقال وتوقيت ملاحظته ومنفّذه؛ وصاحب المادة يأخذها للانتقالات التي تصله
+        (طلب التعديل والرفض في المسار التحريري) وللتي نفّذها هو؛ وغيرها بسبب فارغ وبلا توقيت ومنفّذ محايد (`actor_id` فارغ). اسم
+        عمل المنفّذ للطاقم وحده.
       operationId: listTransitions
       x-roles: [reporter, supervisor, producer, editor_in_chief, rights_officer, system_admin]
       responses:
@@ -5879,9 +5884,19 @@ components:
         track: { type: string, enum: [editorial, technical, rights] }
         from: { type: string }
         to: { type: string }
-        reason: { type: string }
-        note_timecode_ms: { type: [integer, "null"], minimum: 0 }
-        actor_id: { type: [string, "null"], format: uuid, description: فارغ للانتقالات التي يكتبها الخادم }
+        reason:
+          type: string
+          description: >-
+            سبب الانتقال لقارئه (`GET /materials/{id}/transitions`): كاملًا للطاقم الذي يقرأ المادة، ولصاحبها في الانتقالات التي تصله
+            أو التي نفّذها هو، وفارغًا لغيرها
+        note_timecode_ms:
+          type: [integer, "null"]
+          minimum: 0
+          description: توقيت الملاحظة في المقطع؛ يتبع السبب فيكون `null` حيث السبب فارغ للقارئ
+        actor_id:
+          type: [string, "null"]
+          format: uuid
+          description: فارغ للانتقالات التي يكتبها الخادم، ولانتقال لا يصل قارئه سببه (منفّذ محايد)
         actor_name:
           type: [string, "null"]
           maxLength: 80

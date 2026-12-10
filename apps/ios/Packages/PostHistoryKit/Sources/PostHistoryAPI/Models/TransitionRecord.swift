@@ -21,9 +21,11 @@ public struct TransitionRecord: Sendable, Codable, Hashable {
     public var track: Track
     public var from: String
     public var to: String
+    /** سبب الانتقال لقارئه (`GET /materials/{id}/transitions`): كاملًا للطاقم الذي يقرأ المادة، ولصاحبها في الانتقالات التي تصله أو التي نفّذها هو، وفارغًا لغيرها */
     public var reason: String
+    /** توقيت الملاحظة في المقطع؛ يتبع السبب فيكون `null` حيث السبب فارغ للقارئ */
     public var noteTimecodeMs: Int?
-    /** فارغ للانتقالات التي يكتبها الخادم */
+    /** فارغ للانتقالات التي يكتبها الخادم، ولانتقال لا يصل قارئه سببه (منفّذ محايد) */
     public var actorId: UUID?
     /** اسم عمل المنفّذ (ADR 0035)؛ `null` للخادم، أو لمنفّذ بلا اسم معيَّن، أو لمراسل (هوية المراسل يحكمها ADR 0021). أُضيف بعد v0.3 فقد يغيب */
     public var actorName: String?
