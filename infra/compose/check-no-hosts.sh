@@ -24,8 +24,8 @@ ip_private='^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|
 # (معرّف حزمة بترتيب DNS المعكوس مثل ABCDE12345.org.example.field لا يطابق: الاسم يجب أن ينتهي عند النطاق الأعلى.)
 # نطاقات المزوّدين والأدوات العامة التي يشير إليها التشغيل (سجلات الصور، الشهادات، الأوزان، التوثيق، ومزوّد الدفع)، والمعايير (W3C والمخططات)
 # ورخص الخطوط ومصدرا Node وChrome Headless Shell في صورة العامل، والمضيف المثالي في متجه اختبار SigV4 من توثيق AWS، واسم
-# رمز SF Symbols في تطبيق iOS (ليس مضيفًا).
-host_allow='(^|\.)(example\.(com|net|org)|github\.com|githubusercontent\.com|ghcr\.io|quay\.io|docker\.(com|io)|containerd\.io|cloudflare\.com|cloudflarestorage\.com|letsencrypt\.org|huggingface\.co|crates\.io|age-encryption\.org|npmjs\.(org|com)|ubuntu\.com|debian\.org|alpinelinux\.org|apple\.com|googleapis\.com|google\.com|sentry\.io|glitchtip\.com|grafana\.com|prometheus\.io|opentelemetry\.io|min\.io|caddyserver\.com|nginx\.org|tus\.io|postgresql\.org|redis\.io|stripe\.com|w3\.org|json-schema\.org|schema\.org|sil\.org|openfontlicense\.org|nodejs\.org|remotion\.media|examplebucket\.s3\.amazonaws\.com|arrow\.up\.forward\.app)$'
+# رمز SF Symbols في تطبيق iOS (ليس مضيفًا)، وMaven Central لجرة مولّد عميل iOS (ينزّلها CI بإعادة المحاولة ويقبلها ببصمتها).
+host_allow='(^|\.)(example\.(com|net|org)|github\.com|githubusercontent\.com|ghcr\.io|quay\.io|docker\.(com|io)|containerd\.io|cloudflare\.com|cloudflarestorage\.com|letsencrypt\.org|huggingface\.co|crates\.io|age-encryption\.org|npmjs\.(org|com)|ubuntu\.com|debian\.org|alpinelinux\.org|apple\.com|googleapis\.com|google\.com|sentry\.io|glitchtip\.com|grafana\.com|prometheus\.io|opentelemetry\.io|min\.io|caddyserver\.com|nginx\.org|tus\.io|postgresql\.org|redis\.io|stripe\.com|w3\.org|json-schema\.org|schema\.org|sil\.org|openfontlicense\.org|nodejs\.org|remotion\.media|examplebucket\.s3\.amazonaws\.com|arrow\.up\.forward\.app|maven\.org)$'
 tlds='com|net|org|io|dev|app|cloud|co|info|xyz|ps|news|tv|media|site|online|tech|me|ai|uk|de|fr|eu'
 
 bad=()
