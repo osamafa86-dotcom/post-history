@@ -103,6 +103,9 @@ class UploadsViewModel(private val app: Application, private val container: AppC
     val tasks: StateFlow<List<UploadTaskEntity>> = combine(container.database.uploads().observeAll(), container.scope) { rows, scope -> rows.filter { scope.owns(it.ownerAccount) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** What left the phone for each row a run is sending (ADR 0010, amendment of 2026-12-10): shown, never stored. */
+    val live: StateFlow<Map<String, Long>> = container.liveUploads.offsets
+
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online
     private val _paused = MutableStateFlow(container.settings.uploadsPaused)
@@ -173,8 +176,8 @@ class UploadsViewModel(private val app: Application, private val container: AppC
             return open + arrived
         }
 
-        fun itemOf(r: UploadTaskEntity, paused: Boolean) =
-            UploadItem(r.id, r.materialId, r.sizeBytes, r.bytesConfirmed, UploadItem.stateOf(UploadState.valueOf(r.state)), paused = paused)
+        fun itemOf(r: UploadTaskEntity, paused: Boolean, sentBytes: Long? = null) =
+            UploadItem(r.id, r.materialId, r.sizeBytes, r.bytesConfirmed, UploadItem.stateOf(UploadState.valueOf(r.state)), paused = paused, sentBytes = sentBytes)
     }
 }
 
@@ -186,10 +189,11 @@ fun UploadsScreen(container: AppContainer, onBack: () -> Unit, onReceipt: (Strin
     val online by vm.online.collectAsStateWithLifecycle()
     val paused by vm.paused.collectAsStateWithLifecycle()
     val wifiOnly by vm.wifiOnly.collectAsStateWithLifecycle()
+    val live by vm.live.collectAsStateWithLifecycle()
     val last = vm.lastBatch()
     val materials by container.materials.state.collectAsStateWithLifecycle()
     val rows = UploadsViewModel.rowsInScope(tasks, last)
-    val items = rows.map { UploadsViewModel.itemOf(it, paused) }
+    val items = rows.map { UploadsViewModel.itemOf(it, paused, live[it.id]) }
     val ring = UploadOverview.ringState(items, online && !paused)
     val fraction = UploadOverview.fraction(items).toFloat()
     // Cancelling or removing never happens on a gesture: a button asks here first, so a scroll can't lose an upload.
@@ -242,7 +246,7 @@ fun UploadsScreen(container: AppContainer, onBack: () -> Unit, onReceipt: (Strin
                 val material = materials.items.firstOrNull { it.id.toString() == t.materialId }
                 UploadRow(
                     container, t, concealed = PlaybackSourcePolicy.concealsUpload(material, container.sendBatches.batchContaining(t.materialId)?.sensitive),
-                    online = online, paused = paused,
+                    online = online, paused = paused, fraction = UploadsViewModel.itemOf(t, paused, live[t.id]).shownFraction.toFloat(),
                     onOpen = { if (t.state in UploadsViewModel.DONE) onReceipt(t.id) }, onRetry = { vm.retry(t) }, onPickFile = { onPickFileFor(t.materialId) },
                     onRemove = { pendingRemoveId = t.id },
                 )
@@ -265,7 +269,7 @@ fun UploadsScreen(container: AppContainer, onBack: () -> Unit, onReceipt: (Strin
  */
 @Composable
 private fun UploadRow(
-    container: AppContainer, t: UploadTaskEntity, concealed: Boolean, online: Boolean, paused: Boolean,
+    container: AppContainer, t: UploadTaskEntity, concealed: Boolean, online: Boolean, paused: Boolean, fraction: Float,
     onOpen: () -> Unit, onRetry: () -> Unit, onPickFile: () -> Unit, onRemove: () -> Unit,
 ) {
     val state = UploadState.valueOf(t.state)
@@ -286,7 +290,7 @@ private fun UploadRow(
                 announced == UploadAnnouncement.FAILED -> Triple(Icons.Outlined.ErrorOutline, stringResource(R.string.upload_state_failed), c.stateDanger)
                 announced == UploadAnnouncement.PAUSED -> Triple(Icons.Outlined.Pause, stringResource(R.string.a2_paused), c.stateWarn)
                 !online -> Triple(Icons.Outlined.CloudOff, stringResource(R.string.a2_waiting_network), c.stateWarn)
-                state == UploadState.UPLOADING -> Triple(null, "${(t.progressFraction() * 100).roundToInt()}%", c.textBrand)
+                state == UploadState.UPLOADING -> Triple(null, "${(fraction * 100).roundToInt()}%", c.textBrand)
                 state == UploadState.AWAITING_RECEIPT -> Triple(Icons.Outlined.Schedule, stringResource(R.string.a2_awaiting_digest), c.stateMuted)
                 else -> Triple(Icons.Outlined.Schedule, stringResource(R.string.a2_preparing), c.stateMuted)
             }
@@ -299,7 +303,7 @@ private fun UploadRow(
         }
         if (state == UploadState.UPLOADING && !done) {
             Box(Modifier.fillMaxWidth().height(VlBorder.progress).clip(RoundedCornerShape(VlRadius.full)).background(c.borderLine)) {
-                Box(Modifier.fillMaxWidth(t.progressFraction()).height(VlBorder.progress).clip(RoundedCornerShape(VlRadius.full)).background(if (online && !paused) c.actionPrimary else c.stateMuted))
+                Box(Modifier.fillMaxWidth(fraction).height(VlBorder.progress).clip(RoundedCornerShape(VlRadius.full)).background(if (online && !paused) c.actionPrimary else c.stateMuted))
             }
         }
         if (state == UploadState.FAILED) Text(failureLabel(t), style = Vl.text.body, color = c.textPrimary)
@@ -317,8 +321,6 @@ private fun UploadRow(
         }
     }
 }
-
-private fun UploadTaskEntity.progressFraction(): Float = if (sizeBytes > 0) (bytesConfirmed.toFloat() / sizeBytes).coerceIn(0f, 1f) else 0f
 
 /**
  * The row's picture: the system's thumbnail of the picked file, never a copy. While the material may be sensitive it is blurred

@@ -70,8 +70,11 @@ class UploadRunner(private val context: Context, private val container: AppConta
                     val show = { percent: Int? -> if (index >= 0 && owns(task)) progress.update(mineDone + index, mineDone + mine.size, percent) else progress.update(-1, -1, null) }
                     show((task.progress * 100).toInt())
                     val outcome = try {
-                        engine.run(task.id, stop) { t: UploadTask, sent: Long ->
-                            show(if (t.sizeBytes > 0) ((sent * 100) / t.sizeBytes).toInt() else null)
+                        // What left the phone, at most four times a second, for the screens and the notification alone (ADR 0010,
+                        // amendment of 2026-12-10); the row keeps what the server confirmed, and the screens fall back to it when the run ends.
+                        engine.run(task.id, stop) { t: UploadTask, shown: Long ->
+                            container.liveUploads.show(t.id, shown)
+                            show(if (t.sizeBytes > 0) ((shown * 100) / t.sizeBytes).toInt() else null)
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -80,6 +83,8 @@ class UploadRunner(private val context: Context, private val container: AppConta
                         // of taking the process down, and with it every later launch that resumes the queue.
                         try { engine.failUnexpected(task.id) } catch (c: CancellationException) { throw c } catch (ignored: Exception) { /* storage gone too: the next run sees the row again */ }
                         RunOutcome.Finished
+                    } finally {
+                        container.liveUploads.clear(task.id)
                     }
                     val after = store.get(task.id)
                     when (outcome) {

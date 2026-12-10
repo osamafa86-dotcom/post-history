@@ -15,6 +15,7 @@ import net.palpost.library.core.auth.AuthManager
 import net.palpost.library.core.auth.TokenStore
 import net.palpost.library.core.upload.AbortStore
 import net.palpost.library.core.upload.FileSource
+import net.palpost.library.core.upload.LiveUploadOffsets
 import net.palpost.library.core.upload.SessionAborts
 import net.palpost.library.core.upload.TransferHalt
 import net.palpost.library.data.RoomAbortStore
@@ -73,6 +74,9 @@ class AppContainer(context: Context) {
 
     /** Rows the reporter cancelled in this process: their run stops at its next chunk and writes nothing more (ADR 0112). */
     val cancelledUploads: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** What left the phone for each row a run is sending, for the screens alone: in memory, never stored (ADR 0010, amendment of 2026-12-10). */
+    val liveUploads = LiveUploadOffsets()
 
     /** Cancelled rows' server sessions, ended in their owner's name alone (ADR 0112, 0093); a run passes its guarded store. */
     fun sessionAborts(store: AbortStore = abortStore): SessionAborts = SessionAborts(store, uploadsApi, mayAct = { owner -> scope.value.owns(owner) })
