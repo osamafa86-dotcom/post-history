@@ -4,7 +4,7 @@ import { unionAll } from 'drizzle-orm/pg-core';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { APP_CONFIG, type AppConfig, fieldKeyring } from '../config/config';
-import { staffWorkName, workNameFor } from '../common/design-fields';
+import { maySeeWorkNames, staffWorkName, workNameFor } from '../common/design-fields';
 import type { FieldKeyring } from '../common/crypto';
 import { pgError } from '../common/db-errors';
 import { ApiError } from '../common/errors';
@@ -33,6 +33,7 @@ import {
   toMaterialDtos,
 } from './material-store';
 import { APPROVED_STATES, transitionOwners, STATE_COLUMN, type Track } from './transitions';
+import { transitionForReader } from './transition-reader';
 
 type MaterialCreate = components['schemas']['MaterialCreate'];
 type MaterialUpdate = components['schemas']['MaterialUpdate'];
@@ -134,23 +135,31 @@ export class MaterialsService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async transitions(p: Principal, id: string): Promise<TransitionRecord[]> {
-    if (!(await findScoped(this.db, p, id))) throw ApiError.notFound();
+    const m = await findScoped(this.db, p, id);
+    if (!m) throw ApiError.notFound();
+    // السبب ومنفّذه بحسب القارئ في الخادم نفسه، لا في الـBFF وحده (الهاتف يقرأ /v1 مباشرة)
+    const reader = { userId: p.userId, staff: maySeeWorkNames(p), owner: m.reporterId === p.userId };
     const rows = await this.db
       .select({ ...getTableColumns(materialTransitions), actorName: staffWorkName(sql`${materialTransitions.actorId}`) })
       .from(materialTransitions)
       .where(eq(materialTransitions.materialId, id))
       .orderBy(asc(materialTransitions.id));
-    return rows.map((r) => ({
-      id: String(r.id),
-      track: r.track as Track,
-      from: r.fromState,
-      to: r.toState,
-      reason: r.reason,
-      note_timecode_ms: r.noteTimecodeMs,
-      actor_id: r.actorId,
-      actor_name: workNameFor(p, r.actorName),
-      occurred_at: iso(r.occurredAt)!,
-    }));
+    return rows.map((r) =>
+      transitionForReader(
+        {
+          id: String(r.id),
+          track: r.track as Track,
+          from: r.fromState,
+          to: r.toState,
+          reason: r.reason,
+          note_timecode_ms: r.noteTimecodeMs,
+          actor_id: r.actorId,
+          actor_name: workNameFor(p, r.actorName),
+          occurred_at: iso(r.occurredAt)!,
+        },
+        reader,
+      ),
+    );
   }
 
   // ---------- الإنشاء والتعديل ----------
