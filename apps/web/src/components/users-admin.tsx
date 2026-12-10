@@ -98,6 +98,10 @@ function StatusBadge({ status, locale }: { status: StaffUser["status"]; locale: 
   const { tone, icon } = staffStatusTone[status];
   return <ToneBadge tone={tone} icon={icon} testId="staff-status">{messages[locale].admin.statuses[status]}</ToneBadge>;
 }
+/** صدر للحساب رابط لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (ملحق ADR 0107): لا يدخل بعد، وهذا غير «لم يدخل بعد». */
+function ActivationBadge({ locale }: { locale: Locale }) {
+  return <ToneBadge tone="warn" icon="key" testId="activation-pending">{messages[locale].admin.activationPending}</ToneBadge>;
+}
 
 function StaffRow({ user, locale, onOpen }: { user: StaffUser; locale: Locale; onOpen: () => void }) {
   const t = messages[locale].admin, name = nameOf(user, locale);
@@ -106,7 +110,7 @@ function StaffRow({ user, locale, onOpen }: { user: StaffUser; locale: Locale; o
     <td data-label={t.columns.roles}><RoleBadges roles={user.roles} locale={locale} /></td>
     <td data-label={t.columns.governorate}>{user.governorate ?? <span className="muted" aria-label={t.noGovernorate}>—</span>}</td>
     <td data-label={t.columns.lastActive}><span className="muted">{relativeTime(user.last_active_at, locale) ?? t.never}</span></td>
-    <td data-label={t.columns.status}><StatusBadge status={user.status} locale={locale} /></td>
+    <td data-label={t.columns.status}><StatusBadge status={user.status} locale={locale} />{user.activation_pending && <> <ActivationBadge locale={locale} /></>}</td>
     <td className="cell-action"><button type="button" className="icon-button" aria-label={fill(t.manage, { name })} onClick={onOpen}><Icon name="more" /></button></td>
   </tr>;
 }
@@ -132,7 +136,7 @@ type Intent = { kind: "grant" | "revoke"; permission: Permission; reason: string
 /** إدارة حساب واحد: اسم العمل والصلاحيات المستقلة وحالة الحساب وسجل الصلاحيات، كلٌّ بنقطته القائمة بمعرّفه. كل تغيير بتأكيد يقول أثره. */
 function AccountView({ user, locale, onBack }: { user: StaffUser; locale: Locale; onBack: () => void }) {
   const m = messages[locale], t = m.admin, me = useUser(), mutation = useMutation();
-  const [status, setStatus] = useState(user.status), [reason, setReason] = useState(""), [intent, setIntent] = useState<Intent | null>(null), [revision, setRevision] = useState(0), [done, setDone] = useState("");
+  const [status, setStatus] = useState(user.status), [pending, setPending] = useState(!!user.activation_pending), [reason, setReason] = useState(""), [intent, setIntent] = useState<Intent | null>(null), [revision, setRevision] = useState(0), [done, setDone] = useState("");
   const [roles, setRoles] = useState<RoleName[]>(user.roles), [workNameNow, setWorkNameNow] = useState<string | null>(user.work_name ?? null);
   // ما يحمله الحساب الآن من الصلاحيات المستقلة: من سجلها (حتى 100 حدث)، ويُعاد بعد كل منح أو سحب
   const [held, setHeld] = useState<Record<Permission, boolean | null> | null>(null);
@@ -164,13 +168,13 @@ function AccountView({ user, locale, onBack }: { user: StaffUser; locale: Locale
   return <>
     <button type="button" className="quiet back-link" onClick={onBack}><Icon name="chevron" /> {t.back}</button>
     <div className="page-head account-head"><div className="person large"><Avatar name={workNameNow} fallback="?" /><div><h1><bdi>{name}</bdi></h1>
-      <p className="account-meta"><RoleBadges roles={roles} locale={locale} /><StatusBadge status={status} locale={locale} /></p>
+      <p className="account-meta"><RoleBadges roles={roles} locale={locale} /><StatusBadge status={status} locale={locale} />{pending && <ActivationBadge locale={locale} />}</p>
       <p className="muted">{[user.governorate, relativeTime(user.last_active_at, locale) ?? t.never].filter(Boolean).join(" · ")} · <span className="mono" dir="ltr">{user.id.slice(0, 8)}</span></p></div></div></div>
     {done && <p className="notice good" role="status">{done}</p>}
     {!intent && mutation.status !== 200 && <ActionStatus status={mutation.status} locale={locale} />}
     <div className="account-grid">
       <section className="card" aria-labelledby="account-status-title"><h2 id="account-status-title">{t.status}</h2><p className="muted">{t.statusHelp}</p>
-        {self && <p className="notice">{t.self}</p>}{otherAdmin && <p className="notice">{t.adminQuorum}</p>}{status === "recovery" && <p className="notice">{t.recoveryNote}</p>}
+        {self && <p className="notice">{t.self}</p>}{otherAdmin && <p className="notice">{t.adminQuorum}</p>}{status === "recovery" && <p className="notice">{t.recoveryNote}</p>}{pending && <p className="notice" data-testid="activation-pending-note">{t.activationPendingNote}</p>}
         <div className="actions">{status === "suspended" ? <button type="button" className="secondary" disabled={mutation.busy} onClick={() => ask({ kind: "status", status: "active" })}>{t.activate}</button>
           : <button type="button" className="danger" disabled={mutation.busy || self || otherAdmin} onClick={() => ask({ kind: "status", status: "suspended" })}>{t.suspend}</button>}</div>
       </section>
@@ -186,7 +190,7 @@ function AccountView({ user, locale, onBack }: { user: StaffUser; locale: Locale
       </section>
     </div>
     <RolesCard user={user} name={name} locale={locale} onChanged={setRoles} />
-    {hasRole(me, ...resetLinkIssuers) && <ResetLinkCard user={user} name={name} status={status} locale={locale} onIssued={() => { setStatus("recovery"); setRevision(n => n + 1); }} />}
+    {hasRole(me, ...resetLinkIssuers) && <ResetLinkCard user={user} name={name} status={status} locale={locale} onIssued={() => { setStatus("recovery"); setPending(true); setRevision(n => n + 1); }} />}
     <WorkNameEditor id={user.id} locale={locale} initial={workNameNow} onSaved={setWorkNameNow} />
     <PermissionHistory id={user.id} revision={revision} locale={locale} names={{ [user.id]: workNameNow }} />
     {intent && <ConfirmDialog locale={locale} testId="confirm-account" title={intent.kind === "status" ? (intent.status === "suspended" ? t.suspend : t.activate) : intent.kind === "grant" ? t.grant : t.revoke} confirm={t.confirm} busy={mutation.busy} status={mutation.status} danger={intent.kind === "status" && intent.status === "suspended"} onConfirm={() => void apply()} onCancel={() => setIntent(null)}>

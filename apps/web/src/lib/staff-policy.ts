@@ -55,6 +55,8 @@ export function safeStaffUser(user: StaffUser): StaffUser | null {
   return {
     id: user.id, work_name: workName(user.work_name), roles: user.roles.filter(role => (allRoles as readonly string[]).includes(role)),
     governorate: plainText(user.governorate, 64) ? user.governorate : null, status: user.status, last_active_at: dateTime(user.last_active_at) ? user.last_active_at : null,
+    // بانتظار إكمال التفعيل (ملحق ADR 0107): منطقي وحده، وغيابه من خادم أقدم «لا»
+    activation_pending: user.activation_pending === true,
   };
 }
 

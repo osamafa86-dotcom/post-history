@@ -34,7 +34,7 @@ import { safeRule } from "@/lib/notification-policy";
 import { manageForms } from "./form-admin";
 import { formBodyLimit } from "@/lib/form-admin";
 import { adminRead, adminReadPath } from "./admin";
-import { completeInvite, confirmInvite } from "./invite";
+import { checkInvite, completeInvite, confirmInvite } from "./invite";
 import { accountPublic, accountRead, accountReadPath, accountWrite, accountWritePath, publicAccountPaths } from "./account";
 import { remainingHeader } from "@/lib/session-clock";
 
@@ -96,14 +96,15 @@ async function respond(request: NextRequest, path: string, deps?: Deps): Promise
     const isWrite = ["POST", "PUT", "DELETE", "PATCH"].includes(request.method);
     if (isWrite) assertSameOrigin(request, config);
     if (request.method !== "GET" && !isWrite) throw new WebError(405, "request_failed");
-    if (isWrite && !(isPost && ["auth/login", "auth/logout", "auth/recovery/complete", "auth/totp/confirm", "forms", ...publicAccountPaths].includes(path)) && !actionPath(path, request.method) && !uploadPath(path, request.method) && !materialEditPath(path, request.method) && !accountWritePath(path, request.method)) throw new WebError(405, "request_failed");
+    if (isWrite && !(isPost && ["auth/login", "auth/logout", "auth/recovery/check", "auth/recovery/complete", "auth/totp/confirm", "forms", ...publicAccountPaths].includes(path)) && !actionPath(path, request.method) && !uploadPath(path, request.method) && !materialEditPath(path, request.method) && !accountWritePath(path, request.method)) throw new WebError(405, "request_failed");
 
     if (path === "auth/login" && isPost) {
       const input = await bodyOf(request);
       if (typeof input.email !== "string" || input.email.length > 254 || !input.email.includes("@") || typeof input.password !== "string" || input.password.length < 8 || input.password.length > 1024 || (input.totp_code !== undefined && (typeof input.totp_code !== "string" || !/^\d{6}$/.test(input.totp_code)))) throw new WebError(422, "request_failed");
       const body: components["schemas"]["LoginRequest"] = { email: input.email, password: input.password, ...(input.totp_code ? { totp_code: input.totp_code as string } : {}) };
       const result = await upstream(config, undefined, transport, clientAddress(request, config)).POST("/auth/login", { body });
-      if (result.response.status === 401) throw new WebError(401, result.error?.code === "totp_required" ? "totp_required" : "login_failed");
+      // التفعيل الذي لم يكتمل يُقال باسمه (ملحق ADR 0107): الخادم لا يردّه إلا لكلمة مرور عيّنها صاحبها بالرابط
+      if (result.response.status === 401) throw new WebError(401, result.error?.code === "totp_required" ? "totp_required" : result.error?.code === "activation_incomplete" ? "activation_incomplete" : "login_failed");
       // حدّ المعدّل ليس «بيانات خاطئة»: يصل المتصفح باسمه وبمهلته إن كانت عددًا معقولًا من الثواني، ولا شيء آخر من ردّ الخادم.
       if (result.response.status === 429) { const wait = retryAfter(result.response); throw new WebError(429, "too_many_attempts", wait ? { retry_after_seconds: wait } : undefined); }
       requireOk(result); assertSession(result.data);
@@ -115,6 +116,7 @@ async function respond(request: NextRequest, path: string, deps?: Deps): Promise
 
     // قبول الدعوة (S5): إكمال الاستعادة بلا جلسة، ثم تأكيد TOTP بالجلسة المقيّدة (server/invite.ts).
     const cookie: Parameters<typeof completeInvite>[6] = (response, value) => setSession(response, config!, value);
+    if (path === "auth/recovery/check" && isPost) return await checkInvite(request, await bodyOf(request), config, transport);
     if (path === "auth/recovery/complete" && isPost) return await completeInvite(request, await bodyOf(request), config, store, id, json, cookie, transport);
     if (path === "auth/totp/confirm" && isPost) return await confirmInvite(await bodyOf(request), config, store, id, json, cookie, transport);
     // استعادة الحساب برمز احتياطي والدخول بمفتاح المرور بلا جلسة (ADR 0107، 0108، server/account.ts)

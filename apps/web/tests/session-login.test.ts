@@ -38,6 +38,31 @@ describe("sign-in answers that are not about the credentials", () => {
     expect(down.status).toBe(503); expect(await down.json()).toEqual({ code: "temporarily_unavailable" });
     expect(broken.status).toBe(503); expect(await broken.json()).toEqual({ code: "request_failed" });
   });
+  it("says an unfinished activation by name and what to do, and keeps a wrong password general", async () => {
+    const pending = await login(() => Response.json({ code: "activation_incomplete", message: "never-display-canary" }, { status: 401 }));
+    expect(pending.status).toBe(401); expect(await pending.json()).toEqual({ code: "activation_incomplete" });
+    const wrong = await login(() => Response.json({ code: "unauthorized" }, { status: 401 }));
+    expect(await wrong.json()).toEqual({ code: "login_failed" });
+    expect(loginFailure(401, { code: "activation_incomplete" })).toEqual({ kind: "activation" });
+    expect(loginFailureText({ kind: "activation" }, "ar")).toBe(ar.loginActivationIncomplete);
+    expect(ar.loginActivationIncomplete).toContain("افتح رابط التفعيل نفسه مرة أخرى"); expect(loginFailureText({ kind: "activation" }, "en")).toBe(en.loginActivationIncomplete);
+  });
+  it("checks a link token when its page opens: 204 or one 401, and a missing check is not called invalid", async () => {
+    const token = "synthetic-reset-token-000000000001-abcdefghijkl";
+    const check = (answer: (request: Request) => Response | Promise<Response>, body: unknown = { reset_token: token }) =>
+      handle(request("auth/recovery/check", undefined, body), "auth/recovery/check", { config, store: new MemoryStore(), fetch: transport(answer) });
+    const ok = await check(async r => { expect(new URL(r.url).pathname).toBe("/v1/auth/recovery/check"); expect(await r.json()).toEqual({ reset_token: token }); return new Response(null, { status: 204 }); });
+    expect(ok.status).toBe(204); expect(await ok.text()).toBe(""); expect(ok.headers.get("cache-control")).toContain("no-store");
+    const invalid = await check(() => Response.json({ code: "unauthorized", message: "never-display-canary" }, { status: 401 }));
+    expect(invalid.status).toBe(401); expect(await invalid.json()).toEqual({ code: "invite_invalid" });
+    // خادم قبل هذه العملية (404) أو متعذّر: لا يُقال «غير صالح»
+    expect((await check(() => Response.json({}, { status: 404 }))).status).toBe(503);
+    expect((await check(() => new Response(null, { status: 429 }))).status).toBe(429);
+    for (const body of [{}, { reset_token: "short" }, { reset_token: token, new_password: "x".repeat(12) }]) {
+      let called = false; const refused = await check(() => { called = true; return new Response(null, { status: 204 }); }, body);
+      expect(refused.status).toBe(422); expect(called).toBe(false);
+    }
+  });
   it("names the reason in the visitor's language", () => {
     expect(loginFailure(401, { code: "login_failed" })).toEqual({ kind: "credentials" });
     expect(loginFailure(401, { code: "totp_required" })).toEqual({ kind: "totp" });

@@ -88,9 +88,9 @@ test("S5 invite: the token from the link, a 12-character password, then TOTP; th
   await page.getByLabel(t.code).fill("000000"); await page.getByRole("button", { name: t.confirm }).click(); await expect(page.getByText(t.codeWrong)).toBeVisible();
   await page.getByLabel(t.code).fill("123456"); await page.getByRole("button", { name: t.confirm }).click(); await expect(page).toHaveURL(/\/ar\/store$/);
   await expect(page.getByTestId("catalog-card")).toHaveCount(2);
+  // الرابط استُهلك بالتأكيد: يُقال ذلك عند فتحه، قبل أن يُكتب شيء
   await page.context().clearCookies(); await page.goto(`/ar/invite#token=${token}`);
-  await page.getByLabel(t.newPassword).fill("synthetic-pass-12"); await page.getByLabel(t.repeatPassword).fill("synthetic-pass-12"); await page.getByRole("button", { name: t.submit }).click();
-  await expect(page.getByTestId("invite-invalid")).toContainText(t.invalidTitle); await expect(page.getByRole("link", { name: t.signIn })).toHaveAttribute("href", "/ar/login");
+  await expect(page.getByTestId("invite-invalid")).toContainText(t.invalidTitle); await expect(page.getByLabel(t.newPassword)).toHaveCount(0); await expect(page.getByRole("link", { name: t.signIn })).toHaveAttribute("href", "/ar/login");
 });
 
 test("S5 without a link asks for the code, in English and at 1280", async ({ page }) => {

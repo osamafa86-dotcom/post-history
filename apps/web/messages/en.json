@@ -36,6 +36,7 @@
   "signIn": "Sign in",
   "signingIn": "Signing in…",
   "loginFailed": "Could not sign in. Check your credentials.",
+  "loginActivationIncomplete": "Your account activation is not complete: open the same activation link again to finish it, or ask your administrator for a new link.",
   "loginThrottled": "Too many attempts. Wait {wait}, then try again.",
   "loginThrottledSoon": "Too many attempts. Wait a little, then try again.",
   "loginUnavailable": "The server could not be reached. Your details were not checked; try again shortly.",
@@ -47,7 +48,7 @@
   "resetIncomplete": {
     "title": "Account setup is not finished",
     "body": "The password is set, but the authenticator app was not linked; the account cannot sign in yet, and this is not about your role's permissions.",
-    "next": "The earlier link no longer works and the secret is not shown twice. Ask whoever gave you the first link for a new one, then finish both steps without closing the page."
+    "next": "Open the same link again to finish both steps: while it is valid you start over with a new secret. If it has expired, ask whoever gave you the first link for a new one."
   },
   "revoked": "Your session was revoked",
   "signedOut": "You have signed out",
@@ -495,6 +496,8 @@
       "suspended": "Suspended",
       "recovery": "Recovery in progress"
     },
+    "activationPending": "Awaiting activation",
+    "activationPendingNote": "This account was given a link its owner has not finished up to the two-factor confirmation, so it cannot sign in yet. The owner finishes it with the same link while it is valid; otherwise issue a new link.",
     "unnamed": "Account {id}",
     "noWorkName": "No work name",
     "noGovernorate": "No governorate office",
@@ -985,7 +988,7 @@
     "invite": {
       "badge": "Store invitation",
       "title": "Set your password",
-      "lead": "Your organization's admin invited you to the organizations store. Set a password for your account, then link an authenticator app. The link works once, for up to 24 hours.",
+      "lead": "Your organization's admin invited you to the organizations store. Set a password for your account, then link an authenticator app. The link stays valid until you finish both steps, for up to 24 hours.",
       "stepsLabel": "Invitation steps",
       "stepPassword": "1 Password",
       "stepTotp": "2 Two-step verification",
@@ -1006,16 +1009,17 @@
       "totpLead": "Add an account in your authenticator app with the secret below, then enter the six-digit code it shows.",
       "secret": "Secret for manual entry",
       "secretOnce": "The secret is shown here once and we don't keep it. Don't copy it anywhere else, and don't share it.",
-      "keepOpen": "Do not close or reload this page before entering the code. If the secret is lost before you confirm, ask your organization's admin for a new code.",
+      "keepOpen": "Enter the code before you close the page. If you close it before confirming, open the same invitation link again and start over; the secret changes, so remove the old one from your authenticator app.",
       "openApp": "Open in authenticator app",
       "code": "Code from the app",
       "codeInvalid": "Enter the six-digit code.",
       "codeWrong": "The code is wrong or expired. Enter the current code from the app.",
       "confirm": "Confirm and enter the store",
       "invalidTitle": "This link is no longer valid",
-      "invalidBody": "Invitation links work once, for up to 24 hours. Ask your organization's admin to invite you again for a new link.",
+      "invalidBody": "An invitation link works until the account is activated, for up to 24 hours, and a newer invitation replaces it. Ask your organization's admin to invite you again for a new link.",
       "expiredTitle": "This step timed out",
-      "expiredBody": "The authenticator app wasn't linked in time. Ask your organization's admin to invite you again.",
+      "expiredBody": "This step's session ended. Open the same invitation link again if it is still valid; otherwise ask your organization's admin to invite you again.",
+      "checking": "Checking the link…",
       "signIn": "Have an account? Sign in"
     },
     "org": {
@@ -1627,6 +1631,7 @@
       "active": "Active",
       "suspended": "Suspended"
     },
+    "activationPending": "Awaiting activation",
     "totp": "Two-step verification",
     "yes": "On",
     "no": "Off",
@@ -2320,7 +2325,7 @@
     "reset": {
       "badge": "Account reset",
       "title": "Set a new password",
-      "lead": "A system administrator or your supervisor handed you this link after checking who you are. Set a new password, then link your authenticator app again. The link works once, for a short time.",
+      "lead": "A system administrator or your supervisor handed you this link after checking who you are. Set a new password, then link your authenticator app again. The link stays valid until you finish both steps, for a short time.",
       "stepsLabel": "Reset steps",
       "stepPassword": "1 Password",
       "stepTotp": "2 Two-factor",
@@ -2341,16 +2346,17 @@
       "totpLead": "Add an account in your authenticator app with the secret below, then enter the six-digit code it shows.",
       "secret": "Secret to add by hand",
       "secretOnce": "The secret is shown here once and we do not keep it. Do not copy it anywhere else, and do not share it.",
-      "keepOpen": "Do not close or reload this page before entering the code. If the secret is lost before you confirm, you will need a new link.",
+      "keepOpen": "Enter the code before you close the page. If you close it before confirming, open the same link again and start over; the secret changes, so remove the old one from your authenticator app.",
       "openApp": "Open in authenticator app",
       "code": "Code from the app",
       "codeInvalid": "Enter the six-digit code.",
       "codeWrong": "The code is wrong or has expired. Enter the current code from the app.",
       "confirm": "Confirm and sign in",
       "invalidTitle": "This link no longer works",
-      "invalidBody": "A reset link works once, for a short time, and a newer link replaces it. Ask a system administrator or your supervisor for a new link.",
+      "invalidBody": "A reset link works until you finish both steps, for a short time, and a newer link replaces it. Ask a system administrator or your supervisor for a new link.",
       "expiredTitle": "This step timed out",
-      "expiredBody": "Linking the authenticator app did not finish in time. Ask a system administrator or your supervisor for a new link.",
+      "expiredBody": "This step's session ended. Open the same link again if it is still valid; otherwise ask a system administrator or your supervisor for a new link.",
+      "checking": "Checking the link…",
       "signIn": "Back to sign in"
     },
     "approve": {

@@ -15,6 +15,11 @@ export function inviteInput(body: Record<string, unknown>): { reset_token: strin
   if (!validToken(token) || typeof password !== "string" || !validPassword(password)) return null;
   return { reset_token: token, new_password: password };
 }
+/** فحص الرمز عند فتح الرابط (`/auth/recovery/check`): الرمز وحده بقاعدة الإكمال نفسها. */
+export function checkInput(body: Record<string, unknown>): { reset_token: string } | null {
+  const token = typeof body.reset_token === "string" ? cleanToken(body.reset_token) : "";
+  return validToken(token) && Object.keys(body).every(key => key === "reset_token") ? { reset_token: token } : null;
+}
 export function totpInput(body: Record<string, unknown>): { totp_code: string } | null {
   return typeof body.totp_code === "string" && /^[0-9]{6}$/.test(body.totp_code) ? { totp_code: body.totp_code } : null;
 }

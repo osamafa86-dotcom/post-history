@@ -69,7 +69,7 @@ export function safeOrganization(o: Organization): Organization {
   return { id: o.id, legal_name: o.legal_name, display_name: { ar: o.display_name.ar, en: o.display_name.en }, country: o.country, billing_email: o.billing_email, seats: o.seats, status: o.status, active_members: o.active_members, ...(Number.isSafeInteger(o.invited_members) && o.invited_members! >= 0 ? { invited_members: o.invited_members } : {}), verified_at: o.verified_at ?? null, ...reason, created_at: o.created_at, updated_at: o.updated_at };
 }
 export function safeMember(m: Member): Member {
-  return { user_id: m.user_id, email: m.email, role: m.role, status: m.status, totp_enabled: m.totp_enabled, created_at: m.created_at };
+  return { user_id: m.user_id, email: m.email, role: m.role, status: m.status, totp_enabled: m.totp_enabled, activation_pending: m.activation_pending === true, created_at: m.created_at };
 }
 /** المقاعد المشغولة: النشطون والمدعوون معًا. `invited` غائب حين لا يرسله الخادم، فيبقى العدّ بالنشطين وحدهم. */
 export function seatsOf(o: Pick<Organization, "seats" | "active_members" | "invited_members">): { used: number; active: number; invited: number | null; seats: number } {

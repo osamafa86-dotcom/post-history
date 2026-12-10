@@ -31,6 +31,8 @@ export function setPasskeysOff(off: boolean) { passkeysOff = off; }
 /** رمز إعادة تعيين صادر لم يُستهلك، ويُستهلك مرة واحدة. */
 export const resetTokenKnown = (token: string) => resetTokens.has(token);
 export function consumeResetToken(token: string) { return resetTokens.delete(token); }
+/** رمز رابط صادر كما يصدره المدير، لاختبار صفحة الرابط وحدها (`/__test/reset-token`). */
+export function mintResetToken() { const token = `${resetTokenPrefix}${String(++issued).padStart(12, "0")}`; resetTokens.add(token); return token; }
 
 function challenge(owner: Me | null, kind: "register" | "login") {
   const id = randomUUID(), expires = Date.now() + 300000;
