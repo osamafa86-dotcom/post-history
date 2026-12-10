@@ -1,3 +1,4 @@
+import { strongTag } from "@/lib/etag";
 import { internalNames, workName } from "@/lib/work-name";
 import { NextResponse } from "next/server";
 import type { components } from "@/generated/schema";
@@ -91,8 +92,9 @@ export async function reviewAction(request: Request, path: string, api: Api, me:
   if (!idempotencyKey || !uuid.test(idempotencyKey)) throw new WebError(400, "request_failed");
   const header = { "Idempotency-Key": idempotencyKey };
   const versioned = () => {
-    const tag = request.headers.get("If-Match");
-    if (!tag || !/^"[0-9]{1,19}"$/.test(tag)) throw new WebError(428, "version_required");
+    // الوسم الضعيف من وسيط ضاغط يُطبَّع قبل التحقق والتمرير (ADR 0103، ملحق الوسم الضعيف)
+    const tag = strongTag(request.headers.get("If-Match"));
+    if (!tag) throw new WebError(428, "version_required");
     return { ...header, "If-Match": tag };
   };
   const materialPath = /^materials\/([^/]+)\/(transitions|contributors|reservation)$/.exec(path);
@@ -205,8 +207,8 @@ export async function reviewAction(request: Request, path: string, api: Api, me:
     requireRole(me, ...listingWriters); const input = listingInput(body); if (!input) throw new WebError(422, "request_failed");
     const params = { path: { id: listingPath[1] } };
     const result = request.method === "PUT" ? await api.PUT("/materials/{id}/listing", { params: { ...params, header: versioned() }, body: input }) : await api.POST("/materials/{id}/listing", { params: { ...params, header }, body: input });
-    const response = NextResponse.json(safeListing(refusalOk(result, { listing: true })), { status: request.method === "PUT" ? 200 : 201, headers: privateHeaders }), tag = result.response.headers.get("ETag");
-    if (tag && /^"[0-9]{1,19}"$/.test(tag)) response.headers.set("ETag", tag);
+    const response = NextResponse.json(safeListing(refusalOk(result, { listing: true })), { status: request.method === "PUT" ? 200 : 201, headers: privateHeaders }), tag = strongTag(result.response.headers.get("ETag"));
+    if (tag) response.headers.set("ETag", tag);
     return response;
   }
   // إدارة الوسوم وهوية المنصة (ADR 0098، 0099): الاستبدال بـ If-Match، والدمج بلا If-Match لأن الخادم يحسم الوضع في معاملته.

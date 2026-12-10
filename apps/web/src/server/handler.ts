@@ -1,3 +1,4 @@
+import { strongTag } from "@/lib/etag";
 import { NextRequest, NextResponse } from "next/server";
 import { readConfig, type WebConfig } from "./config";
 import { clientAddress, requireOk, upstream, withSession, assertSession } from "./auth";
@@ -199,8 +200,8 @@ async function respond(request: NextRequest, path: string, deps?: Deps): Promise
         const result = await api.GET("/materials/{id}/listing", { params: { path: { id: listing[1] } } });
         // مادة بلا إدراج: حالة فارغة لا خطأ، فتصل 204 بلا جسم (لا «فشل تحميل مورد» في وحدة التحكم).
         if (result.response.status === 404) return new NextResponse(null, { status: 204, headers: privateHeaders });
-        const data = requireOk(result), response = json(safeListing(data)), tag = result.response.headers.get("ETag");
-        if (tag && /^"[0-9]{1,19}"$/.test(tag)) response.headers.set("ETag", tag);
+        const data = requireOk(result), response = json(safeListing(data)), tag = strongTag(result.response.headers.get("ETag"));
+        if (tag) response.headers.set("ETag", tag);
         return response;
       }
       const history = /^materials\/([^/]+)\/transitions$/.exec(path);

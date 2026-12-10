@@ -1,3 +1,4 @@
+import { strongTag } from "@/lib/etag";
 import { NextResponse } from "next/server";
 import { formReaders, formWriters, publishBody, safeFormSummary, validForm } from "@/lib/form-admin";
 import { hasRole } from "@/lib/review";
@@ -15,10 +16,11 @@ export async function manageForms(request: Request, api: ReturnType<typeof upstr
     return json({ items: requireOk(await api.GET("/forms")).items.map(safeFormSummary) });
   }
   if (!hasRole(me, ...formWriters)) throw new WebError(403, "request_failed");
-  const key = request.headers.get("Idempotency-Key"), tag = request.headers.get("If-Match");
+  const key = request.headers.get("Idempotency-Key"), sent = request.headers.get("If-Match"), tag = strongTag(sent);
   if (!key || !uuid.test(key)) throw new WebError(400, "request_failed");
-  if (!tag) throw new WebError(428, "request_failed");
-  if (!/^"(?:0|[1-9]\d{0,8})"$/.test(tag)) throw new WebError(400, "request_failed");
+  if (!sent) throw new WebError(428, "request_failed");
+  // الوسم الضعيف من وسيط ضاغط يُطبَّع قبل التحقق والتمرير (ADR 0103، ملحق الوسم الضعيف)
+  if (!tag || !/^\x22(?:0|[1-9]\d{0,8})\x22$/.test(tag)) throw new WebError(400, "request_failed");
   if (!validForm(body) || body.version !== Number(tag.slice(1, -1)) + 1) throw new WebError(422, "request_failed");
   const result = requireOk(await api.POST("/forms", { params: { header: { "Idempotency-Key": key, "If-Match": tag } }, body: publishBody(body) }));
   if (!validForm(result)) throw new WebError(502, "request_failed");

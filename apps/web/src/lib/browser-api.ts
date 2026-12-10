@@ -2,6 +2,7 @@ import { createApiClient } from "@/generated/client";
 import type { Locale } from "./i18n";
 import { clearUploads } from "./upload-store";
 import { returnPath } from "./return-path";
+import { withStrongEtag } from "./etag";
 
 let departing = false;
 
@@ -16,7 +17,8 @@ export function browserApi() {
         request.headers.set("Content-Type", "application/json");
         if (!request.body) request = new Request(request, { body: "{}" });
       }
-      return fetch(request);
+      // وسيط ضاغط يُضعف ETag؛ تُعاد قوية هنا مرة واحدة لكل الشاشات (ADR 0103، ملحق الوسم الضعيف)
+      return fetch(request).then(withStrongEtag);
     },
   });
 }

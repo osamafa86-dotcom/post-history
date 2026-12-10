@@ -78,6 +78,8 @@ describe("form administration BFF", () => {
       return Response.json(snapshots.get(path.endsWith("current") ? 2 : 1));
     };
     expect((await call("forms", { method: "POST", body: draft, headers: { "Idempotency-Key": key }, upstream })).result.status).toBe(201);
+    // وسيط ضاغط أضعف الوسم (ADR 0103، ملحق الوسم الضعيف): يُمرَّر قويًا ويُنشر
+    expect((await call("forms", { method: "POST", body: draft, headers: { "Idempotency-Key": key, "If-Match": 'W/"1"' }, upstream })).result.status).toBe(201);
     expect(await (await call("forms/current", { upstream })).result.json()).toEqual(draft);
     expect(await (await call("forms/1", { upstream })).result.json()).toEqual(form);
   });
@@ -88,12 +90,13 @@ describe("form administration BFF", () => {
       await call("forms", { method: "POST", headers: { Origin: "https://evil.example" } }),
       await call("forms", { method: "POST", headers: { "If-Match": "" } }),
       await call("forms", { method: "POST", headers: { "If-Match": '"01"' } }),
+      await call("forms", { method: "POST", headers: { "If-Match": 'w/"1"' } }),
       await call("forms", { method: "POST", headers: { "Idempotency-Key": "bad" } }),
       await call("forms", { method: "POST", body: { version: 1, fields: [] } }),
       await call("forms/1", { method: "PUT" }), await call("forms", { method: "DELETE" }),
       await call("forms", { method: "POST", body: { version: 2, fields: [], extra: "x".repeat(formBodyLimit) } }),
     ];
-    expect(rejected.map(x => x.result.status)).toEqual([403, 403, 403, 428, 400, 400, 422, 405, 405, 413]);
+    expect(rejected.map(x => x.result.status)).toEqual([403, 403, 403, 428, 400, 400, 400, 422, 405, 405, 413]);
     rejected.forEach(x => expect(x.calls).toHaveLength(0));
     for (const path of ["forms?other=1", "forms/1?other=1", "forms/current?material_type=report&material_type=interview", "forms/current?other=1"]) expect((await call(path)).result.status).toBe(400);
   });

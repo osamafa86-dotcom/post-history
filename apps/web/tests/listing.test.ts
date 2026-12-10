@@ -47,6 +47,9 @@ describe("listing BFF", () => {
     expect(created.result.status).toBe(201); expect(created.calls[0].headers.get("Idempotency-Key")).toBe(key);
     const replaced = await call(`materials/${item.id}/listing`, { method: "PUT", body: { ...input, state: "listed" }, headers: { "If-Match": '"1"' }, upstream: () => Response.json({ ...stored, state: "listed" }, { headers: { ETag: '"2"' } }) });
     expect(replaced.result.status).toBe(200); expect(replaced.calls[0].headers.get("If-Match")).toBe('"1"'); expect(replaced.result.headers.get("ETag")).toBe('"2"');
+    // وسيط ضاغط بين الطرفين (ADR 0103، ملحق الوسم الضعيف): W/ من المتصفح تُمرَّر قوية، ومن الخادم تُعاد قوية
+    const proxied = await call(`materials/${item.id}/listing`, { method: "PUT", body: { ...input, state: "listed" }, headers: { "If-Match": 'W/"2"' }, upstream: () => Response.json({ ...stored, state: "listed" }, { headers: { ETag: 'W/"3"' } }) });
+    expect(proxied.result.status).toBe(200); expect(proxied.calls[0].headers.get("If-Match")).toBe('"2"'); expect(proxied.result.headers.get("ETag")).toBe('"3"');
     const conflict = await call(`materials/${item.id}/listing`, { body: { ...input, state: "listed" }, upstream: () => Response.json({ code: "rights_not_sellable", message: "canary" }, { status: 409 }) });
     expect(conflict.result.status).toBe(409); expect(await conflict.result.text()).not.toContain("canary");
     for (const user of [chief, supervisor]) { const denied = await call(`materials/${item.id}/listing`, { user, body: input }); expect(denied.result.status).toBe(403); expect(denied.calls).toHaveLength(0); }

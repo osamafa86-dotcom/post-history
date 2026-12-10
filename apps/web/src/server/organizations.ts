@@ -1,3 +1,4 @@
+import { strongTag } from "@/lib/etag";
 import { NextResponse } from "next/server";
 import type { Me } from "@/lib/types";
 import { hasRole } from "@/lib/review";
@@ -10,7 +11,7 @@ import { WebError } from "./errors";
 const privateHeaders = { "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache", "Vary": "Cookie" };
 const json = (value: unknown, status = 200, tag?: string | null) => {
   const response = NextResponse.json(value, { status, headers: privateHeaders });
-  if (tag && /^"[0-9]{1,19}"$/.test(tag)) response.headers.set("ETag", tag);
+  const strong = strongTag(tag); if (strong) response.headers.set("ETag", strong);
   return response;
 };
 // عزل المستأجرين في الـBFF أيضًا: المشتري لا يطلب مؤسسة غير مؤسسته، فيرى 404 كالمفقود دون سؤال الخادم.

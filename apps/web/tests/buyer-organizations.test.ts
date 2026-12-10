@@ -44,6 +44,8 @@ describe("buyer organization BFF", () => {
   it("keeps a buyer inside their own organization without asking the API", async () => {
     const own = await call(`buyer-organizations/${org}`, { method: "GET", user: buyerMember, upstream: () => Response.json(stored, { headers: { ETag: '"3"' } }) });
     expect(own.result.status).toBe(200); expect(own.result.headers.get("ETag")).toBe('"3"');
+    const proxied = await call(`buyer-organizations/${org}`, { method: "GET", user: buyerMember, upstream: () => Response.json(stored, { headers: { ETag: 'W/"3"' } }) });
+    expect(proxied.result.headers.get("ETag")).toBe('"3"');
     for (const path of [`buyer-organizations/${other}`, `buyer-organizations/${other}/members`]) { const { result, calls } = await call(path, { method: "GET", user: buyerAdmin }); expect(result.status).toBe(404); expect(calls).toHaveLength(0); }
     const write = await call(`buyer-organizations/${other}/members`, { user: buyerAdmin, body: { email: "a@example.test", role: "buyer_member" } }); expect(write.result.status).toBe(404); expect(write.calls).toHaveLength(0);
     expect((await call(`buyer-organizations/${org}/members`, { method: "GET", user: buyerMember })).result.status).toBe(403);

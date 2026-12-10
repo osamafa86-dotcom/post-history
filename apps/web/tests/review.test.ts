@@ -29,7 +29,9 @@ describe("review action visibility", () => {
     expect(materialTag(new Response(), { ...material(), version: 5, row_version: 17 })).toBe('"17"');
     expect(materialTag(new Response(), material())).toBeNull();
     expect(materialTag(new Response(null, { headers: { ETag: '"19"' } }), material())).toBe('"19"');
-    expect(materialTag(new Response(null, { headers: { ETag: 'W/"5"' } }), material())).toBeNull();
+    // الوسم الضعيف من وسيط ضاغط يُقرأ كقيمته القوية (ADR 0103، ملحق الوسم الضعيف)، والمشوّه لا يُقرأ
+    expect(materialTag(new Response(null, { headers: { ETag: 'W/"5"' } }), material())).toBe('"5"');
+    expect(materialTag(new Response(null, { headers: { ETag: 'w/"5"' } }), material())).toBeNull();
   });
 });
 it("validates contributor totals in integer hundredths, unique users and two decimal places", () => {
