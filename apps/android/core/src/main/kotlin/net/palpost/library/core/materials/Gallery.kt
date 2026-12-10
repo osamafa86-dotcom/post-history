@@ -180,14 +180,51 @@ sealed interface GalleryDay {
     }
 }
 
+/** The rows above the groups with the «All» chip (the owner's call after iOS build 19): the latest, then breaking, then photo stories. */
+enum class GalleryShelfKind {
+    /** The newest materials of every kind ([MaterialGallery.LATEST_COUNT]). */
+    LATEST,
+    /** Materials of «urgent» priority, as the «Urgent» chip. */
+    BREAKING,
+    /** Materials whose media are photos, or whose coverage type is «photos». */
+    PHOTO_STORIES,
+}
+
+/** A row above the groups: its kind and its materials newest first. An empty row is not shown; a material may be in «Latest», another row and its group. */
+data class GalleryShelf(val kind: GalleryShelfKind, val materials: List<Material>) {
+    val id: String get() = "shelf:" + kind.name
+}
+
 object MaterialGallery {
+    /** How many materials the «Latest» row holds. */
+    const val LATEST_COUNT = 12
+
+    /**
+     * The three rows above the groups, with the «All» chip only (the sheet's filters apply to them as to the groups); with another
+     * chip there are none and the gallery is as it was. An empty row is left out. The same rule as iOS `MaterialGallery.shelves`.
+     */
+    fun shelves(
+        items: List<Material>, filter: GalleryFilter = GalleryFilter(), nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(), kind: (Material) -> MediaKind,
+    ): List<GalleryShelf> {
+        if (filter.quick != GalleryQuickFilter.ALL) return emptyList()
+        val visible = newestFirst(items, filter, nowMs, zone, kind)
+        return GalleryShelfKind.entries.mapNotNull { shelf ->
+            val members = when (shelf) {
+                GalleryShelfKind.LATEST -> visible.take(LATEST_COUNT)
+                GalleryShelfKind.BREAKING -> visible.filter { GalleryQuickFilter.URGENT.matches(it, kind(it)) }
+                GalleryShelfKind.PHOTO_STORIES -> visible.filter { kind(it) == MediaKind.PHOTO || MaterialType.photos in it.materialTypes }
+            }
+            if (members.isEmpty()) null else GalleryShelf(shelf, members)
+        }
+    }
+
     /** The materials after the filter, newest first, in groups ordered by their newest material. */
     fun sections(
         items: List<Material>, grouping: GalleryGrouping, filter: GalleryFilter = GalleryFilter(), nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(), kind: (Material) -> MediaKind,
     ): List<GallerySection> {
-        val visible = items.withIndex().filter { filter.matches(it.value, kind(it.value), nowMs, zone) }
-            .sortedWith(compareByDescending<IndexedValue<Material>> { it.value.createdAt }.thenBy { it.index }).map { it.value }
+        val visible = newestFirst(items, filter, nowMs, zone, kind)
         val groups = LinkedHashMap<String, MutableList<Material>>()
         for (m in visible) groups.getOrPut(groupId(m, grouping)) { ArrayList() }.add(m)
         return groups.map { (id, members) ->
@@ -202,6 +239,11 @@ object MaterialGallery {
             )
         }
     }
+
+    /** What the filter lets through, newest first (and in the list's order when equal). */
+    private fun newestFirst(items: List<Material>, filter: GalleryFilter, nowMs: Long, zone: ZoneId, kind: (Material) -> MediaKind): List<Material> =
+        items.withIndex().filter { filter.matches(it.value, kind(it.value), nowMs, zone) }
+            .sortedWith(compareByDescending<IndexedValue<Material>> { it.value.createdAt }.thenBy { it.index }).map { it.value }
 
     fun groupId(m: Material, grouping: GalleryGrouping): String = when (grouping) {
         GalleryGrouping.COVERAGE -> "coverage:" + CoverageTitle.key(m.title)

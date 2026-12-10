@@ -526,6 +526,9 @@
     </plurals>
     <string name="gallery_group_by_title">بعنوان التغطية</string>
     <string name="gallery_group_by_type">بنوع التغطية</string>
+    <string name="gallery_shelf_latest">الأحدث</string>
+    <string name="gallery_shelf_breaking">عاجل</string>
+    <string name="gallery_shelf_photo_stories">قصص مصورة</string>
     <string name="gallery_empty_title">لم ترسل شيئًا بعد</string>
     <string name="gallery_empty_body">ما ترسله من الميدان يظهر هنا بحالاته الثلاث.</string>
     <string name="gallery_load_failed">تعذّر تحديث موادك. تحقّق من الشبكة وأعد المحاولة.</string>

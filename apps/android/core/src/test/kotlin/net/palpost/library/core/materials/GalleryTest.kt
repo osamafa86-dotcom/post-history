@@ -41,6 +41,45 @@ class GalleryTest {
         assertEquals(listOf(MaterialType.interview, MaterialType.report), byType.map { it.type })
     }
 
+    /** With «All»: the latest, then breaking, then photo stories, above the groups (the owner's call after build 19; as iOS). */
+    @Test
+    fun `with All the rows come latest then breaking then photo stories`() {
+        val urgentVideo = material(5, types = setOf(MaterialType.breaking), priority = Priority.urgent)
+        val photoByFile = material(4, files = listOf(file(1, Kind.original, mime = "image/jpeg")))
+        val photoByType = material(3, types = setOf(MaterialType.photos))
+        val plain = material(2, types = setOf(MaterialType.interview))
+        val urgentOld = material(1, types = setOf(MaterialType.eyewitness), priority = Priority.urgent)
+        val items = listOf(plain, photoByType, urgentOld, photoByFile, urgentVideo)
+        val kind = { m: net.palpost.library.api.models.Material -> if (m.id == photoByFile.id) MediaKind.PHOTO else MediaKind.VIDEO }
+        val shelves = MaterialGallery.shelves(items, kind = kind)
+        assertEquals(listOf(GalleryShelfKind.LATEST, GalleryShelfKind.BREAKING, GalleryShelfKind.PHOTO_STORIES), shelves.map { it.kind })
+        assertEquals(listOf(urgentVideo.id, photoByFile.id, photoByType.id, plain.id, urgentOld.id), shelves[0].materials.map { it.id })
+        assertEquals("priority urgent, newest first", listOf(urgentVideo.id, urgentOld.id), shelves[1].materials.map { it.id })
+        assertEquals("photo media, or the «photos» type", listOf(photoByFile.id, photoByType.id), shelves[2].materials.map { it.id })
+        // The groups below are as they were.
+        assertEquals(5, MaterialGallery.sections(items, GalleryGrouping.TYPE, kind = kind).size)
+    }
+
+    @Test
+    fun `the latest row holds twelve and an empty row is hidden`() {
+        val many = (1..20).map { material(it) }
+        val shelves = MaterialGallery.shelves(many) { MediaKind.VIDEO }
+        assertEquals("no urgent and no photo material: those rows are not shown", listOf(GalleryShelfKind.LATEST), shelves.map { it.kind })
+        assertEquals(12, MaterialGallery.LATEST_COUNT)
+        assertEquals(many.reversed().take(12).map { it.id }, shelves[0].materials.map { it.id })
+        assertTrue(MaterialGallery.shelves(emptyList()) { MediaKind.VIDEO }.isEmpty())
+    }
+
+    @Test
+    fun `another chip shows no rows, and the sheet's filters still apply`() {
+        val urgent = material(1, priority = Priority.urgent)
+        for (quick in listOf(GalleryQuickFilter.VIDEO, GalleryQuickFilter.PHOTO, GalleryQuickFilter.URGENT)) {
+            assertTrue("$quick: the gallery stays as it was", MaterialGallery.shelves(listOf(urgent), GalleryFilter(quick = quick)) { MediaKind.VIDEO }.isEmpty())
+        }
+        val interviews = MaterialGallery.shelves(listOf(urgent), GalleryFilter(coverageType = MaterialType.interview)) { MediaKind.VIDEO }
+        assertTrue("a coverage type in the sheet filters the rows too", interviews.isEmpty())
+    }
+
     @Test
     fun `quick chips are the four of frame 07 and each looks at one thing`() {
         assertEquals(listOf("ALL", "VIDEO", "PHOTO", "URGENT"), GalleryQuickFilter.entries.map { it.name })

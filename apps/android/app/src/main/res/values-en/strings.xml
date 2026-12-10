@@ -491,6 +491,9 @@
     </plurals>
     <string name="gallery_group_by_title">By coverage title</string>
     <string name="gallery_group_by_type">By coverage type</string>
+    <string name="gallery_shelf_latest">Latest</string>
+    <string name="gallery_shelf_breaking">Breaking</string>
+    <string name="gallery_shelf_photo_stories">Photo stories</string>
     <string name="gallery_empty_title">Nothing sent yet</string>
     <string name="gallery_empty_body">What you send from the field shows here with its three states.</string>
     <string name="gallery_load_failed">Couldn’t update your items. Check the network and try again.</string>

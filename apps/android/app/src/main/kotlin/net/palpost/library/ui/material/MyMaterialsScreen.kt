@@ -8,7 +8,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +23,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -94,6 +102,8 @@ import net.palpost.library.core.materials.GalleryDay
 import net.palpost.library.core.materials.GalleryFilter
 import net.palpost.library.core.materials.GalleryGrouping
 import net.palpost.library.core.materials.GalleryQuickFilter
+import net.palpost.library.core.materials.GalleryShelf
+import net.palpost.library.core.materials.GalleryShelfKind
 import net.palpost.library.core.materials.GalleryStateFilter
 import net.palpost.library.core.materials.LocalOriginals
 import net.palpost.library.core.materials.LocalRecord
@@ -190,7 +200,10 @@ fun MyMaterialsScreen(container: AppContainer, onBack: () -> Unit, onNewMaterial
     val context = LocalContext.current
     val records = localRecords(rows, scope)
     val hasCopy = hasLocalCopy(context, rows)
-    val sections = MaterialGallery.sections(s.items, grouping, filter) { m -> MaterialMedia.kind(m, records.firstOrNull { it.materialId == m.id.toString() }?.mimeType) }
+    val kindOf = { m: Material -> MaterialMedia.kind(m, records.firstOrNull { it.materialId == m.id.toString() }?.mimeType) }
+    val sections = MaterialGallery.sections(s.items, grouping, filter, kind = kindOf)
+    // With «All»: the latest, then breaking, then photo stories, above the groups (the owner's call after build 19; as iOS).
+    val shelves = MaterialGallery.shelves(s.items, filter, kind = kindOf)
     val wideText = LocalConfiguration.current.fontScale >= 1.5f
 
     Scaffold(
@@ -226,6 +239,14 @@ fun MyMaterialsScreen(container: AppContainer, onBack: () -> Unit, onNewMaterial
                 } else if (sections.isEmpty() && s.items.isNotEmpty() && settled) item(span = { GridItemSpan(maxLineSpan) }, key = "nomatch") {
                     EmptyState(Icons.Outlined.Category, stringResource(R.string.gallery_no_match), "") {
                         OutlineButton(stringResource(R.string.gallery_clear_filters), { vm.setFilter(GalleryFilter()) }, small = true)
+                    }
+                }
+                for (shelf in shelves) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = shelf.id) {
+                        ShelfRow(shelf, columns = if (wideText) 2 else 3) { m ->
+                            val local = LocalOriginals.find(m, records, hasCopy)
+                            MediaCard(container, m, PlaybackSourcePolicy.thumbnail(m, local), showTitle = true, onClick = { onOpen(m.id.toString()) })
+                        }
                     }
                 }
                 for (section in sections) {
@@ -339,6 +360,40 @@ private fun OptionGroup(title: String, chips: @Composable () -> Unit) {
         SectionTitle(title)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(VlSpace.s2), verticalArrangement = Arrangement.spacedBy(VlSpace.s2)) { chips() }
     }
+}
+
+/**
+ * A row above the groups (latest, breaking, photo stories): cards exactly the grid's column width, scrolling sideways and settling on
+ * a card's edge, so none is cut at rest and nothing overlaps; each card says its title, since a row mixes coverages.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShelfRow(shelf: GalleryShelf, columns: Int, card: @Composable (Material) -> Unit) {
+    Column(Modifier.padding(top = VlSpace.s3), verticalArrangement = Arrangement.spacedBy(VlSpace.s3)) {
+        Column(verticalArrangement = Arrangement.spacedBy(VlSpace.s1)) {
+            Text(stringResource(shelfLabel(shelf.kind)), style = Vl.text.headline, color = Vl.colors.textPrimary, modifier = Modifier.semantics { heading() })
+            Text(pluralStringResource(R.plurals.receipt_items, shelf.materials.size, shelf.materials.size), style = Vl.text.caption, color = Vl.colors.textSecondary)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = (maxWidth - VlSpace.s3 * (columns - 1)) / columns
+            val state = rememberLazyListState()
+            LazyRow(
+                state = state,
+                horizontalArrangement = Arrangement.spacedBy(VlSpace.s3),
+                verticalAlignment = Alignment.Top,
+                flingBehavior = rememberSnapFlingBehavior(state, snapPosition = SnapPosition.Start),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(shelf.materials, key = { it.id }) { m -> Box(Modifier.width(width)) { card(m) } }
+            }
+        }
+    }
+}
+
+private fun shelfLabel(kind: GalleryShelfKind) = when (kind) {
+    GalleryShelfKind.LATEST -> R.string.gallery_shelf_latest
+    GalleryShelfKind.BREAKING -> R.string.gallery_shelf_breaking
+    GalleryShelfKind.PHOTO_STORIES -> R.string.gallery_shelf_photo_stories
 }
 
 /** The group's heading and its sub-line «type · day · N items» (by title) or «day · N items» (by type). */
