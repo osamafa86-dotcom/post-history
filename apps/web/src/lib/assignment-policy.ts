@@ -160,6 +160,20 @@ export function byteSize(bytes: number | null | undefined): string | null {
   while (value >= 1000 && unit < units.length - 1) { value /= 1000; unit++; }
   return `${unit && value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
+/** جلسة رفع كما تمرّ من الـBFF (`GET /uploads`): معرّفات وحالة وحجم، بلا اسم ملف. */
+export type UploadSessionView = { kind: string; state: string; material_id: string; file_id?: string | null; size_bytes?: number; created_at: string };
+/**
+ * النسخة المُنتَجة التي وصلت الخادم لهذه المهمة (ADR 0105، ملحق 2026-12-10): أحدث جلسة رفع `produced` للمستدعي نفسه على مادة المهمة تحقّق الخادم
+ * من بصمتها (`verified` ولها `file_id`)، منذ أُسندت المهمة، فلا تُحسب نسخة مهمة سابقة على المادة نفسها. تُقرأ من الخادم لا من حالة الصفحة، فتبقى بعد
+ * إعادة التحميل ويُسلَّم بها؛ والخادم يحكم عند التسليم (`isDeliverableProduced`).
+ */
+export function storedProduced<T extends UploadSessionView>(sessions: readonly T[], task: Pick<MaterialAssignment, "material_id" | "created_at">): T | null {
+  const since = Date.parse(task.created_at);
+  return sessions.filter(s => s.kind === "produced" && s.state === "verified" && s.material_id === task.material_id && typeof s.file_id === "string" && uuid.test(s.file_id) && Date.parse(s.created_at) >= since)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null;
+}
+/** النسخ المُنتَجة المتحقَّقة في `Material.files`: الخادم يحصرها بأدوار الإنتاج (ADR 0104)، فمن تصله يراها في «الملفات». الأحدث أولًا. */
+export const producedFiles = (material: Pick<Material, "files">) => material.files.filter(file => file.kind === "produced" && file.state === "verified").sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 /** رشزات المادة: أصولها كما في `Material.files`. لا رابط لكل أصل في العقد، فالتنزيل بحزمة التصدير. */
 export function rushes(material: Pick<Material, "files">) {
   const files = material.files.filter(file => file.kind === "original"), sized = files.filter(file => typeof file.size_bytes === "number" && Number.isSafeInteger(file.size_bytes));

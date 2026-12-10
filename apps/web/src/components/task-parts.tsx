@@ -24,6 +24,27 @@ export function TaskState({ state, locale }: { state: AssignmentState; locale: L
   return <span className={`badge state ${tone}`} data-testid="task-state" data-state={state}><Icon name={icon} size={14} />{messages[locale].tasks.state[state]}</span>;
 }
 
+/**
+ * تنزيل النسخة المُنتَجة لمن يراها (صفحة المهمة، و«الملفات» في صفحة المادة): الرابط يُطلب عند النقر ولا يُخزَّن، والخادم يسجّل إصداره.
+ * `compact` زرّ صغير في سطر الملف.
+ */
+export function ProducedDownload({ locale, materialId, fileId, compact, testId = "produced-download" }: { locale: Locale; materialId: string; fileId: string; compact?: boolean; testId?: string }) {
+  const t = messages[locale].task.produced, [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  async function download() {
+    setBusy(true); setFailed(false);
+    try {
+      // مسار الـBFF وحده (كمسار `content`)؛ الخادم يُصدر الرابط من `GET /materials/{id}/files/{file_id}/download-url`.
+      const response = await fetch(`/api/bff/materials/${materialId}/files/${fileId}/produced-url`, { credentials: "same-origin", cache: "no-store" });
+      if (response.status === 401) window.dispatchEvent(new Event("session-revoked"));
+      const data = response.ok ? await response.json() as { url?: unknown } : null;
+      if (typeof data?.url === "string") { window.location.assign(data.url); return; }
+      setFailed(true);
+    } catch { setFailed(true); } finally { setBusy(false); }
+  }
+  const button = <button type="button" className={compact ? "secondary small" : "secondary"} data-testid={testId} disabled={busy} onClick={() => void download()}><Icon name="download" size={16} />{t.download}</button>;
+  return <>{compact ? button : <div className="actions">{button}</div>}{failed && <p className="notice error" role="alert">{t.downloadFailed}</p>}</>;
+}
+
 /** «حوّل للمونتير» (W1 وW2 وM2) لمن يملك الإسناد على مادة مقبولة للإنتاج؛ يفتح حوار W3. */
 export function AssignButton({ locale, material, compact, disabled, onAssigned }: { locale: Locale; material: Pick<Material, "id" | "title" | "priority" | "files" | "editorial_state">; compact?: boolean; disabled?: boolean; onAssigned: (task: MaterialAssignment, name: string) => void }) {
   const t = messages[locale].assign, me = useUser(), [open, setOpen] = useState(false), opener = useRef<HTMLButtonElement>(null);

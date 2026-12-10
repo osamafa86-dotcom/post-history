@@ -738,8 +738,8 @@ const server = createServer(async (req, res) => {
     return send({ items: items.slice(start, start + limit).map(row => ({ ...row.entry, reason: "never-display-canary", legal_name: "never-display-canary" })), next_cursor: start + limit < items.length ? String(start + limit) : null });
   }
   if (url.pathname === "/v1/uploads") {
-    const states = url.searchParams.getAll("state"), wanted = states.length ? states : ["created", "in_progress", "completed"];
-    return send({ items: [...uploads.values()].map(u => u.session).filter(s => wanted.includes(s.state)).map(s => ({ ...s, upload_token: "never-display-canary" })).reverse(), next_cursor: null });
+    const states = url.searchParams.getAll("state"), wanted = states.length ? states : ["created", "in_progress", "completed"], material = url.searchParams.get("material_id");
+    return send({ items: [...uploads.values()].map(u => u.session).filter(s => wanted.includes(s.state) && (!material || s.material_id === material)).map(s => ({ ...s, upload_token: "never-display-canary" })).reverse(), next_cursor: null });
   }
   const uploadRead = /^\/v1\/uploads\/([^/]+)$/.exec(url.pathname);
   if (uploadRead) { const upload = uploads.get(uploadRead[1]); return upload ? send(upload.session) : send({}, 404); }

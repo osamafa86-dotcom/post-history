@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignmentDetails, assignmentInput, byteSize, canAssign, dueAt, dueLabel, mediaDuration, nextStates, notificationTarget, rushes, safeAssignment, safeCandidate, safeExport, safeMyPage, taskOrder, transitionInput, validNote, type MaterialAssignment } from "../src/lib/assignment-policy";
+import { assignmentDetails, assignmentInput, byteSize, canAssign, dueAt, dueLabel, mediaDuration, nextStates, notificationTarget, producedFiles, rushes, safeAssignment, safeCandidate, safeExport, safeMyPage, storedProduced, taskOrder, transitionInput, validNote, type MaterialAssignment } from "../src/lib/assignment-policy";
 import { rotation, wallMinutes, wallOrder } from "../src/lib/board";
 import { safeNotification } from "../src/lib/privacy";
 import type { Me, Material, Notification } from "../src/lib/types";
@@ -101,5 +101,21 @@ describe("rushes, sizes and the wall (W6, W4)", () => {
     const many = Array.from({ length: 25 }, (_, i) => tile(i + 1, "normal", "2026-11-03T12:00:00Z"));
     expect(rotation(many, 0, 12)).toMatchObject({ pages: 3 }); expect(rotation(many, 2, 12).shown).toHaveLength(1);
     expect(wallMinutes(new Date(2026, 10, 3, 14, 38, 9).getTime())).toBe("14:38");
+  });
+});
+
+describe("the produced copy that reached the server stays with its task", () => {
+  const t = task(), file = (n: number) => `52000000-0000-4000-8000-00000000000${n}`;
+  const session = (n: number, patch: Record<string, unknown> = {}) => ({ id: `53000000-0000-4000-8000-00000000000${n}`, kind: "produced", state: "verified", material_id: t.material_id, file_id: file(n), size_bytes: 55_000, created_at: `2026-11-03T15:0${n}:00Z`, ...patch });
+  it("is the newest verified produced upload of the caller on the task's material since the task was assigned", () => {
+    expect(storedProduced([session(1), session(3), session(2)], t)?.file_id).toBe(file(3));
+    // ما لم يتحقّق، أو ليس نسخة مُنتَجة، أو على مادة أخرى، أو قبل الإسناد (مهمة سابقة)، أو بلا ملف: لا يُحسب
+    expect(storedProduced([session(1, { state: "completed" }), session(2, { kind: "original" }), session(3, { material_id: assignmentIds.task }), session(4, { created_at: "2026-11-03T14:00:00Z" }), session(5, { file_id: null }), session(6, { file_id: "<b>" })], t)).toBeNull();
+    expect(storedProduced([], t)).toBeNull();
+  });
+  it("lists the material's verified produced copies, newest first, for the Files card", () => {
+    const at = (n: number) => `2026-11-03T15:0${n}:00Z`;
+    const files = [{ id: file(1), kind: "produced", state: "verified", created_at: at(1) }, { id: file(2), kind: "produced", state: "verified", created_at: at(2) }, { id: file(3), kind: "produced", state: "received", created_at: at(3) }, { id: file(4), kind: "original", state: "verified", created_at: at(4) }] as Material["files"];
+    expect(producedFiles({ files }).map(f => f.id)).toEqual([file(2), file(1)]);
   });
 });

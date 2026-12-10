@@ -2666,7 +2666,9 @@
       "original": "Original",
       "originalSub": "Kept as received, fingerprint verified",
       "proxy": "Light copy · MP4",
-      "proxySub": "For browser preview"
+      "proxySub": "For browser preview",
+      "produced": "Produced copy",
+      "producedSub": "Arrived {time}; the original is unchanged"
     },
     "group": {
       "title": "Circulated-template copies",
@@ -2824,7 +2826,9 @@
       "downloadFailed": "The download link could not be issued. Try again.",
       "effectWithFile": "The task will be delivered with the uploaded file: the supervisor and the editor-in-chief see and download it, and the original stays as it is. A delivered task is not returned.",
       "effectWithout": "The task will be delivered without a file: whoever assigned it is told, and a delivered task is not returned.",
-      "fileLabel": "Produced file"
+      "fileLabel": "Produced file",
+      "stored": "The copy that arrived",
+      "storedMeta": "Arrived {time}"
     },
     "backToTasks": "Back to my tasks",
     "next": {
