@@ -380,7 +380,7 @@ open class AuthAPI {
     /**
      منح صلاحية مستقلة لمستخدم بعينه (مدير النظام)
      - PUT /users/{id}/permissions/{permission}
-     - المنح لا يأتي من الدور؛ مدير النظام يمنحه صراحة حتى لنفسه. ذاتي التكرار: المنح القائم يعيد `204` نفسها. يُسجَّل في سجل التدقيق من منح ولمن ومتى ولماذا.
+     - المنح لا يأتي من الدور؛ مدير النظام يمنحه صراحة لحساب غيره، **ولا يمنحه لنفسه** (`403 forbidden_scope`، كما في حالة الحساب وأدواره ورابط إعادة تعيينه): يمنحه له مدير نظام آخر. ذاتي التكرار: المنح القائم يعيد `204` نفسها بلا أثر. يُسجَّل في سجل التدقيق من منح ولمن ومتى، والسبب في سجل الصلاحيات. والمنح الجديد يُطلق حدث `permission.granted` (الحساب والصلاحية، والمانح في `actor_id`) يُنبَّه به مديرو النظام الفاعلون غير المانح ورئيس التحرير، بعنوان يسمّي الحساب الممنوح والصلاحية والمانح بأسماء العمل (أو «حساب» وأول ثمانية من المعرّف لمن لا اسم له)، بلا بريد ولا اسم حقيقي ولا سبب.
      - Bearer Token:
        - type: http
        - name: bearerAuth
@@ -788,27 +788,29 @@ open class AuthAPI {
      - parameter idempotencyKey: (header) مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على &#x60;/auth/_*&#x60;: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. 
      - parameter id: (path) معرّف المستخدم 
      - parameter permission: (path) الصلاحية 
+     - parameter revokePermissionRequest: (body)  
      - parameter apiConfiguration: The configuration for the http request.
      - returns: Void
      */
-    open class func revokePermission(idempotencyKey: String, id: UUID, permission: Permission, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) async throws(ErrorResponse) {
-        return try await revokePermissionWithRequestBuilder(idempotencyKey: idempotencyKey, id: id, permission: permission, apiConfiguration: apiConfiguration).execute().body
+    open class func revokePermission(idempotencyKey: String, id: UUID, permission: Permission, revokePermissionRequest: RevokePermissionRequest, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) async throws(ErrorResponse) {
+        return try await revokePermissionWithRequestBuilder(idempotencyKey: idempotencyKey, id: id, permission: permission, revokePermissionRequest: revokePermissionRequest, apiConfiguration: apiConfiguration).execute().body
     }
 
     /**
      سحب صلاحية مستقلة (مدير النظام)
      - DELETE /users/{id}/permissions/{permission}
-     - السحب يسري عند الطلب التالي. ذاتي التكرار. يُسجَّل في سجل التدقيق.
+     - السحب يسري عند الطلب التالي. ذاتي التكرار: ما لم يكن ممنوحًا يعيد `204` بلا أثر. يطلب سببًا كالمنح، يُحفظ مع المنحة في سجل الصلاحيات لا في تفاصيل التدقيق؛ غيابه `422 validation_failed`. يُسجَّل في سجل التدقيق. لمدير النظام أن يسحب صلاحية يحملها هو.
      - Bearer Token:
        - type: http
        - name: bearerAuth
      - parameter idempotencyKey: (header) مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على &#x60;/auth/_*&#x60;: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. 
      - parameter id: (path) معرّف المستخدم 
      - parameter permission: (path) الصلاحية 
+     - parameter revokePermissionRequest: (body)  
      - parameter apiConfiguration: The configuration for the http request.
      - returns: RequestBuilder<Void> 
      */
-    open class func revokePermissionWithRequestBuilder(idempotencyKey: String, id: UUID, permission: Permission, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) -> RequestBuilder<Void> {
+    open class func revokePermissionWithRequestBuilder(idempotencyKey: String, id: UUID, permission: Permission, revokePermissionRequest: RevokePermissionRequest, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) -> RequestBuilder<Void> {
         var localVariablePath = "/users/{id}/permissions/{permission}"
         let idPreEscape = "\(APIHelper.mapValueToPathItem(id))"
         let idPostEscape = idPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
@@ -817,11 +819,12 @@ open class AuthAPI {
         let permissionPostEscape = permissionPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
         localVariablePath = localVariablePath.replacingOccurrences(of: "{permission}", with: permissionPostEscape, options: .literal, range: nil)
         let localVariableURLString = apiConfiguration.basePath + localVariablePath
-        let localVariableParameters: [String: any Sendable]? = nil
+        let localVariableParameters = JSONEncodingHelper.encodingParameters(forEncodableObject: revokePermissionRequest, codableHelper: apiConfiguration.codableHelper)
 
         let localVariableUrlComponents = URLComponents(string: localVariableURLString)
 
         let localVariableNillableHeaders: [String: (any Sendable)?] = [
+            "Content-Type": "application/json",
             "Idempotency-Key": idempotencyKey.asParameter(codableHelper: apiConfiguration.codableHelper),
         ]
 

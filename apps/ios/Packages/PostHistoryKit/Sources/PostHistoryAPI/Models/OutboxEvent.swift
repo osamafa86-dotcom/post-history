@@ -64,6 +64,7 @@ public struct OutboxEvent: Sendable, Codable, Hashable {
         case authPeriodPasskeyAdded = "auth.passkey_added"
         case authPeriodPasskeyRevoked = "auth.passkey_revoked"
         case authPeriodRecoveryCodesGenerated = "auth.recovery_codes_generated"
+        case permissionPeriodGranted = "permission.granted"
         case unknownDefaultOpenApi = "unknown_default_open_api"
     }
     public enum AggregateType: String, Sendable, Codable, CaseIterable, CaseIterableDefaultsLast {
