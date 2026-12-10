@@ -30,8 +30,18 @@ describe('If-Match normalization', () => {
     expect(status(() => assertIfMatch(undefined, 4))).toBeUndefined();
   });
 
+  it('strips one encoder suffix that the edge appends to the strong tag, weakened or not', () => {
+    for (const [sent, strong] of [['"3-gzip"', '"3"'], ['W/"3-zstd"', '"3"'], ['"3-br"', '"3"'], [' W/"3-gzip" ', '"3"']]) {
+      expect(normalizeIfMatch(sent)).toBe(strong);
+    }
+    expect(status(() => assertIfMatch('"3-gzip"', 3))).toBeUndefined();
+    expect(status(() => assertIfMatch('W/"3-zstd"', 3))).toBeUndefined();
+    expect(status(() => assertIfMatch('"3-gzip"', 4))).toBe(412);
+    expect(ifMatchSatisfied('W/"1734000000000000-gzip"', '"1734000000000000"')).toBe(true);
+  });
+
   it('rejects malformed values, including a lowercase or unquoted weak prefix', () => {
-    for (const bad of ['W/3', 'w/"3"', '3', '"3', 'W/W/"3"', '*', '"a"', '']) {
+    for (const bad of ['W/3', 'w/"3"', '3', '"3', 'W/W/"3"', '*', '"a"', '', '"3-"', '"3-gzip-x"', '"3-gz.ip"', '"-gzip"', '"3"-gzip', 'W/"3-"']) {
       expect(normalizeIfMatch(bad)).toBeNull();
       expect(status(() => assertIfMatch(bad, 3))).toBe(412);
     }
