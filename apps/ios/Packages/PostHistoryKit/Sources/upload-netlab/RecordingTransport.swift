@@ -94,6 +94,11 @@ final class RecordingTransport: TusTransport, TusTransportDelegate, @unchecked S
         await target?.patchDidFinish(key, outcome)
     }
 
+    func patchDidSend(_ key: TusTaskKey, bytesSent: Int64) async {
+        let target = lock.withLock { engineDelegate }
+        await target?.patchDidSend(key, bytesSent: bytesSent)
+    }
+
     /// الملخص الذي يقرأه netlab.py (`--client-cmd`).
     struct Summary: Encodable {
         var url_path: String?

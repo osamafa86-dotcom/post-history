@@ -148,7 +148,12 @@ public struct UploadRecord: Codable, Equatable, Sendable, Identifiable {
 /// حدث يصل الواجهة (وLive Activity لاحقًا). لا أسماء ملفات ولا مسارات.
 public enum UploadEvent: Equatable, Sendable {
     case phaseChanged(id: UUID, phase: UploadPhase)
+    /// ما أكّده الخادم (`Upload-Offset` أو `HEAD`). يحلّ محل أي تقدّم حيّ قبله، ويُبثّ أيضًا حين يُسقط جزء جارٍ (فشل أو إيقاف) كي
+    /// تعود الشاشة إلى المؤكد.
     case progress(id: UUID, confirmedOffset: Int64, sizeBytes: Int64)
+    /// تقدّم حيّ للعرض وحده (ADR 0009، تعديل 2026-12-10): ما غادر الهاتف من الجزء الجاري، فوق المؤكد ولا ينزل أثناء الجزء، أربع مرات
+    /// في الثانية حدًّا أعلى. لا يُحفظ في السجل ولا يُستأنف منه.
+    case sending(id: UUID, sentOffset: Int64, sizeBytes: Int64)
     case retryScheduled(id: UUID, attempt: Int, after: TimeInterval)
     /// تغيّر ما يقوله `UploadEngine.storageHealth()`: سجل لم يُقرأ عند الإطلاق، أو حفظ فشل، أو حفظ عاد ينجح.
     case storageHealthChanged

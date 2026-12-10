@@ -77,6 +77,9 @@ public actor UploadEngine: TusTransportDelegate {
     private let aborts: any AbortStore
     private var drainingAborts = false
     private var abortDrainRequested = false
+    /// التقدم الحيّ للجزء الجاري لكل سجل (ADR 0009، تعديل 2026-12-10): في الذاكرة وحدها للعرض، لا في السجل ولا على القرص، ويُسقط مع
+    /// نتيجة الجزء والإيقاف والإلغاء والمسح.
+    private var live: [UUID: LiveSendThrottle] = [:]
 
     public init(store: any UploadStateStore, secrets: any UploadSecretStore, api: any UploadAPI, transport: any TusTransport,
                 ingestTokens: (any IngestTokenProvider)? = nil, aborts: (any AbortStore)? = nil,
@@ -180,6 +183,7 @@ public actor UploadEngine: TusTransportDelegate {
         rec.isPaused = true
         rec.inFlightOffset = nil // نتيجة المهمة الملغاة إن وصلت لاحقًا تُهمَل كحدث قديم
         save(rec, settingPause: true)
+        dropLive(rec)
         retryTasks[id]?.cancel()
         retryTasks[id] = nil
         // الموقوف لا يحجز مكانًا عن غيره؛ يعود إلى دوره حين يُستأنف.
@@ -360,6 +364,7 @@ public actor UploadEngine: TusTransportDelegate {
         transferSlots.removeAll()
         waitingForSlot.removeAll()
         outOfSpace.removeAll()
+        live.removeAll()
         unsavedRetry?.cancel()
         unsavedRetry = nil
         unsaved.removeAll()
@@ -388,12 +393,35 @@ public actor UploadEngine: TusTransportDelegate {
         records[id] = nil
         releaseSlot(id)
         outOfSpace.remove(id)
+        live[id] = nil
     }
 
     // MARK: TusTransportDelegate
 
     public nonisolated func patchDidFinish(_ key: TusTaskKey, _ outcome: TusPatchOutcome) async {
         await handlePatch(key, outcome)
+    }
+
+    public nonisolated func patchDidSend(_ key: TusTaskKey, bytesSent: Int64) async {
+        await handleSend(key, bytesSent: bytesSent)
+    }
+
+    /// تقدّم الجزء الجاري للعرض وحده: لا يُكتب في السجل ولا على القرص، ولا يغيّر `confirmedOffset` ولا ما يُستأنف منه. حدث لجزء لم يعد
+    /// جاريًا (انتهى أو أُوقف أو أُلغي) يُهمَل، وما يُبثّ محصور بين المؤكد ونهاية الجزء ولا ينزل.
+    private func handleSend(_ key: TusTaskKey, bytesSent: Int64) {
+        guard let rec = records[key.uploadId], rec.phase == .transferring, rec.isPaused != true, rec.inFlightOffset == key.offset else { return }
+        let partEnd = rec.prepared.first { $0.offset == key.offset }?.end ?? rec.sizeBytes
+        let sent = min(key.offset + max(0, bytesSent), partEnd, rec.sizeBytes)
+        var throttle = live[rec.id] ?? LiveSendThrottle(confirmedOffset: rec.confirmedOffset)
+        let shown = throttle.record(sentOffset: sent, sizeBytes: rec.sizeBytes, at: env.now())
+        live[rec.id] = throttle
+        if let shown { emit(.sending(id: rec.id, sentOffset: shown, sizeBytes: rec.sizeBytes)) }
+    }
+
+    /// يُسقط التقدم الحيّ للسجل. إن كانت الشاشة قد رأت ما فوق المؤكد (جزء فشل أو أُوقف أو أُلغي) يُبثّ المؤكد فتعود إليه بصدق.
+    private func dropLive(_ rec: UploadRecord) {
+        guard let dropped = live.removeValue(forKey: rec.id), dropped.shownOffset > rec.confirmedOffset else { return }
+        emit(.progress(id: rec.id, confirmedOffset: rec.confirmedOffset, sizeBytes: rec.sizeBytes))
     }
 
     private func handlePatch(_ key: TusTaskKey, _ outcome: TusPatchOutcome) async {
@@ -406,9 +434,13 @@ public actor UploadEngine: TusTransportDelegate {
             ingestRefreshes[rec.id] = nil
             applyServerOffset(&rec, newOffset)
             save(rec)
+            // المؤكد يحلّ محل الحيّ: الجزء التالي يبدأ عدّه من هنا.
+            live[rec.id] = nil
             emit(.progress(id: rec.id, confirmedOffset: rec.confirmedOffset, sizeBytes: rec.sizeBytes))
             await step(rec.id)
         case .failed(let error):
+            // ما أُرسل من الجزء الفاشل لم يؤكده الخادم: الشاشة تعود إلى المؤكد الآن، لا بعد HEAD (قد لا يصل والهاتف بلا شبكة).
+            dropLive(rec)
             rec.lastErrorCode = String(describing: error)
             if error == .authenticationRequired, consumeIngestRefresh(rec) {
                 save(rec)
@@ -530,6 +562,8 @@ public actor UploadEngine: TusTransportDelegate {
                     let ingestToken = try await ingestToken(rec, forceRefresh: false)
                     guard isCurrent(id, generation) else { await forgetIngest(rec); return }
                     let request = TusPatchRequest(key: TusTaskKey(uploadId: rec.id, offset: chunk.offset), uploadURL: uploadURL, token: try token(rec.id), chunk: chunk, chunkFile: slicer.url(of: chunk), ingestToken: ingestToken)
+                    // الجزء الجديد يبدأ عدّه الحيّ من المؤكد.
+                    dropLive(rec)
                     rec.inFlightOffset = chunk.offset
                     save(rec)
                     try await transport.schedulePatch(request)
@@ -811,6 +845,7 @@ public actor UploadEngine: TusTransportDelegate {
             rec.prepared.forEach(slicer.discard)
             rec.prepared = []
             outOfSpace.remove(rec.id)
+            live[rec.id] = nil
         }
         save(rec)
         emit(.phaseChanged(id: rec.id, phase: phase))

@@ -19,6 +19,8 @@ public struct UploadItem: Equatable, Sendable, Identifiable {
     public var materialId: UUID
     public var sizeBytes: Int64
     public var confirmedOffset: Int64
+    /// ما غادر الهاتف من الجزء الجاري (`UploadEvent.sending`): للعرض وحده، ولا يُستأنف منه (ADR 0009، تعديل 2026-12-10).
+    public var sentOffset: Int64?
     public var state: State
     public var paused: Bool
     /// النسخة الخفيفة لهذه المادة وصلت وتحقّقت: المحرر يستطيع مشاهدتها.
@@ -29,11 +31,12 @@ public struct UploadItem: Equatable, Sendable, Identifiable {
     public var waitingForSpace: Bool
 
     public init(id: UUID, materialId: UUID, sizeBytes: Int64, confirmedOffset: Int64, state: State, paused: Bool = false, previewArrived: Bool = false,
-                queued: Bool = false, waitingForSpace: Bool = false) {
+                queued: Bool = false, waitingForSpace: Bool = false, sentOffset: Int64? = nil) {
         self.id = id
         self.materialId = materialId
         self.sizeBytes = sizeBytes
         self.confirmedOffset = confirmedOffset
+        self.sentOffset = sentOffset
         self.state = state
         self.paused = paused
         self.previewArrived = previewArrived
@@ -42,6 +45,14 @@ public struct UploadItem: Equatable, Sendable, Identifiable {
     }
 
     public var isActive: Bool { state == .preparing || state == .transferring || state == .finishing }
+
+    /// ما تعرضه النسبة: أثناء النقل ما غادر الهاتف من الجزء الجاري، وإلا ما أكّده الخادم. لا تحت المؤكد ولا فوق الحجم، ولا حيّ
+    /// لملف موقوف.
+    public var shownOffset: Int64 {
+        let confirmed = min(max(confirmedOffset, 0), max(sizeBytes, 0))
+        guard state == .transferring, !paused, let sent = sentOffset else { return confirmed }
+        return min(max(sent, confirmed), max(sizeBytes, 0))
+    }
 }
 
 /// مراحل الملف الثلاث (الخطة: «وصلت المعاينة» · «وصل الأصل وتحقّق» · «اكتملت النسخة الاحتياطية»).
@@ -72,13 +83,13 @@ public enum UploadOverview {
         return item.previewArrived ? .preview : .none
     }
 
-    /// نسبة ما وصل بوزن الحجم؛ الواصل كامل، والملغى خارج الحساب. بلا ملفات: 0.
+    /// نسبة ما وصل بوزن الحجم (والجاري بما غادر الهاتف منه، `shownOffset`)؛ الواصل كامل، والملغى خارج الحساب. بلا ملفات: 0.
     public static func fraction(_ items: [UploadItem]) -> Double {
         let counted = items.filter { $0.state != .cancelled }
         let total = counted.reduce(Int64(0)) { $0 + max($1.sizeBytes, 0) }
         guard total > 0 else { return counted.isEmpty ? 0 : (counted.allSatisfy { $0.state == .arrived } ? 1 : 0) }
         let done = counted.reduce(Int64(0)) { sum, item in
-            sum + (item.state == .arrived ? max(item.sizeBytes, 0) : min(max(item.confirmedOffset, 0), max(item.sizeBytes, 0)))
+            sum + (item.state == .arrived ? max(item.sizeBytes, 0) : item.shownOffset)
         }
         return min(1, Double(done) / Double(total))
     }

@@ -89,6 +89,23 @@ final class FakeTransport: TusTransport, @unchecked Sendable {
     func activePatchKeys() async -> Set<TusTaskKey> { lock.withLock { activeKeys } }
     func cancel(uploadId: UUID) async { lock.withLock { activeKeys = activeKeys.filter { $0.uploadId != uploadId } } }
 
+    /// يبلّغ بما غادر الهاتف من جسم الجزء المعلّق (كما يفعل `didSendBodyData`)، ولا يصل الخادم منه شيء.
+    func reportSent(_ bytesSent: Int64, key: TusTaskKey? = nil) async {
+        let (k, target): (TusTaskKey?, TusTransportDelegate?) = lock.withLock { (key ?? pendingKeys.first, self.delegate) }
+        guard let k else { return }
+        await target?.patchDidSend(k, bytesSent: bytesSent)
+    }
+
+    /// يُفشل الجزء المعلّق كما لو انقطع الاتصال قبل أن يصل الخادم منه شيء.
+    func failHanging(_ error: TusError) async {
+        let (key, target): (TusTaskKey?, TusTransportDelegate?) = lock.withLock {
+            guard !pendingKeys.isEmpty else { return (nil, nil) }
+            let k = pendingKeys.removeFirst(); activeKeys.remove(k)
+            return (k, self.delegate)
+        }
+        if let key { await target?.patchDidFinish(key, .failed(error)) }
+    }
+
     /// يُكمل مهمة معلّقة كما لو أن النظام أنهى المهمة الخلفية بعد عودة التطبيق.
     func finishHanging(accepting data: Data) async {
         let (key, target): (TusTaskKey?, TusTransportDelegate?) = lock.withLock {
