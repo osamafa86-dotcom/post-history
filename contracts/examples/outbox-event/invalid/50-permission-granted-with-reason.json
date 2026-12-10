@@ -1,0 +1,14 @@
+{
+  "id": "4311",
+  "type": "permission.granted",
+  "aggregate_type": "user",
+  "aggregate_id": "3c4d5e6f-7081-4923-a4b5-c6d7e8f90a1b",
+  "occurred_at": "2026-12-10T08:01:00Z",
+  "idempotency_key": "permission.granted:4311",
+  "actor_id": "1e2d3c4b-5a69-4788-9796-a5b4c3d2e1f0",
+  "payload": {
+    "user_id": "3c4d5e6f-7081-4923-a4b5-c6d7e8f90a1b",
+    "permission": "sensitive_location:read",
+    "reason": "never in a payload"
+  }
+}

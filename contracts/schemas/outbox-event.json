@@ -75,7 +75,8 @@
         "buyer_organization.status_changed",
         "auth.passkey_added",
         "auth.passkey_revoked",
-        "auth.recovery_codes_generated"
+        "auth.recovery_codes_generated",
+        "permission.granted"
       ]
     },
     "aggregate_type": {
@@ -1639,6 +1640,44 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 10
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "permission.granted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "aggregate_type": {
+            "const": "user"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "مُنحت صلاحية مستقلة لحساب (ملحق ADR SEC-03 بتاريخ 2026-12-10): معرّف الحساب الممنوح والصلاحية وحدهما، بلا سبب المنح ولا اسم ولا بريد. المجمّع الحساب الممنوح، ومن منح في actor_id. يُبلَّغ به مديرو النظام غير المانح ورئيس التحرير.",
+            "required": [
+              "user_id",
+              "permission"
+            ],
+            "properties": {
+              "user_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "permission": {
+                "type": "string",
+                "enum": [
+                  "sensitive_location:read",
+                  "protected_source:read",
+                  "reporter_identity:read"
+                ]
               }
             }
           }

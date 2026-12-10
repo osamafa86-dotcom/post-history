@@ -375,8 +375,14 @@ SELECT pg_temp.expect_error($q$
   VALUES ('00000000-0000-4000-8000-000000000012', 'materials:delete', '00000000-0000-4000-8000-000000000012', 'x') $q$, '23514');
 SELECT pg_temp.expect_error($q$ UPDATE user_permissions SET reason = 'edited' WHERE revoked_at IS NULL $q$, '23514');
 SELECT pg_temp.expect_error($q$ DELETE FROM user_permissions $q$, '42501');
-UPDATE user_permissions SET revoked_by = '00000000-0000-4000-8000-000000000012', revoked_at = now() WHERE revoked_at IS NULL;
+-- سبب السحب مع السحب وحده (053)
+SELECT pg_temp.expect_error($q$ UPDATE user_permissions SET revoke_reason = 'early' WHERE revoked_at IS NULL $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE user_permissions SET revoked_by = '00000000-0000-4000-8000-000000000012', revoked_at = now(), revoke_reason = '' WHERE revoked_at IS NULL $q$, '23514');
+UPDATE user_permissions SET revoked_by = '00000000-0000-4000-8000-000000000012', revoked_at = now(), revoke_reason = 'left the field desk'
+ WHERE revoked_at IS NULL;
 SELECT pg_temp.assert((SELECT count(*) = 1 FROM audit_log WHERE action = 'permission.revoked'), 'revoke writes an audit row');
+SELECT pg_temp.expect_error($q$ UPDATE user_permissions SET revoke_reason = 'edited' WHERE revoked_at IS NOT NULL $q$, '23514');
 -- بعد السحب يمكن المنح من جديد (سجل تاريخي + منحة نشطة واحدة)
 INSERT INTO user_permissions (user_id, permission, granted_by, reason)
 VALUES ('00000000-0000-4000-8000-000000000012', 'sensitive_location:read', '00000000-0000-4000-8000-000000000012', 're-granted');
@@ -1875,6 +1881,14 @@ SELECT pg_temp.expect_error($q$
   INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, payload)
   VALUES ('material.withdrawn', 'material', '00000000-0000-4000-8000-000000000101', 'material.withdrawn:smoke',
           '{"material_id": "00000000-0000-4000-8000-000000000101", "priority": "normal"}') $q$, '23514');
+-- منح صلاحية مستقلة (053): الحساب والصلاحية وحدهما؛ السبب لا يدخل الحمولة
+INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, actor_id, payload) VALUES
+  ('permission.granted', 'user', '00000000-0000-4000-8000-000000000012', 'permission.granted:smoke', '00000000-0000-4000-8000-000000000011',
+   '{"user_id": "00000000-0000-4000-8000-000000000012", "permission": "protected_source:read"}');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, payload)
+  VALUES ('permission.granted', 'user', '00000000-0000-4000-8000-000000000012', 'permission.granted:smoke:reason',
+          '{"user_id": "00000000-0000-4000-8000-000000000012", "permission": "protected_source:read", "reason": "x"}') $q$, '23514');
 SET CONSTRAINTS ALL DEFERRED;
 -- الدوال تعمل بمسار بحث فارغ (الاستعادة)
 SET LOCAL search_path = '';

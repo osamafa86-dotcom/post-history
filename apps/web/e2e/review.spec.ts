@@ -88,11 +88,17 @@ test("administrator grants independent permissions and suspends with enum-only p
     await page.getByRole("dialog").getByRole("button", { name: en.admin.confirm, exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   await expect(state(en.admin.location)).toHaveText(en.admin.held);
-  await page.getByRole("article", { name: en.admin.location }).getByRole("button", { name: en.admin.revoke, exact: true }).click(); await page.getByRole("dialog").getByRole("button", { name: en.admin.confirm, exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("article", { name: en.admin.identity, exact: true }).getByRole("button", { name: en.admin.revoke, exact: true }).click(); await page.getByRole("dialog").getByRole("button", { name: en.admin.confirm, exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0);
+  // السحب يطلب سببًا كالمنح: الزرّ معطّل حتى يُكتب
+  const revokeLocation = page.getByRole("article", { name: en.admin.location }).getByRole("button", { name: en.admin.revoke, exact: true });
+  await expect(revokeLocation).toBeDisabled();
+  for (const label of [en.admin.location, en.admin.identity]) {
+    await page.getByLabel(en.admin.reason, { exact: true }).fill("synthetic request closed");
+    await page.getByRole("article", { name: label, exact: true }).getByRole("button", { name: en.admin.revoke, exact: true }).click(); await page.getByRole("dialog").getByRole("button", { name: en.admin.confirm, exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
   await page.getByRole("button", { name: en.admin.suspend, exact: true }).click(); await expect(page.getByRole("dialog")).toContainText(en.admin.suspendEffect.replace("{name}", targetName)); await page.getByRole("dialog").getByRole("button", { name: en.admin.confirm, exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByTestId("staff-status")).toHaveText(en.admin.statuses.suspended); await expect(page.getByRole("button", { name: en.admin.activate, exact: true })).toBeVisible();
   const data = await (await request.get("http://127.0.0.1:3201/__test/state")).json(); expect(data.writes.map((r: { path: string }) => r.path.split("/").at(-1))).toEqual(["sensitive_location:read", "protected_source:read", "sensitive_location:read", "reporter_identity:read", "status"]); expect(data.writes[4].body).toEqual({ status: "suspended" });
+  expect(data.writes.slice(2, 4).map((r: { body: unknown }) => r.body)).toEqual([{ reason: "synthetic request closed" }, { reason: "synthetic request closed" }]);
   await page.screenshot({ path: ".artifacts/admin-en.png", fullPage: true });
 });
 test("fresh BFF roles block an administrator whose role was revoked while the page was open", async ({ page, request }) => {

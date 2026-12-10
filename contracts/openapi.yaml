@@ -992,8 +992,11 @@ paths:
       tags: [auth]
       summary: منح صلاحية مستقلة لمستخدم بعينه (مدير النظام)
       description: >-
-        المنح لا يأتي من الدور؛ مدير النظام يمنحه صراحة حتى لنفسه. ذاتي التكرار: المنح القائم يعيد `204`
-        نفسها. يُسجَّل في سجل التدقيق من منح ولمن ومتى ولماذا.
+        المنح لا يأتي من الدور؛ مدير النظام يمنحه صراحة لحساب غيره، **ولا يمنحه لنفسه** (`403 forbidden_scope`، كما في حالة
+        الحساب وأدواره ورابط إعادة تعيينه): يمنحه له مدير نظام آخر. ذاتي التكرار: المنح القائم يعيد `204` نفسها بلا أثر. يُسجَّل
+        في سجل التدقيق من منح ولمن ومتى، والسبب في سجل الصلاحيات. والمنح الجديد يُطلق حدث `permission.granted` (الحساب والصلاحية،
+        والمانح في `actor_id`) يُنبَّه به مديرو النظام الفاعلون غير المانح ورئيس التحرير، بعنوان يسمّي الحساب الممنوح والصلاحية
+        والمانح بأسماء العمل (أو «حساب» وأول ثمانية من المعرّف لمن لا اسم له)، بلا بريد ولا اسم حقيقي ولا سبب.
       operationId: grantPermission
       x-roles: [system_admin]
       parameters:
@@ -1016,16 +1019,29 @@ paths:
     delete:
       tags: [auth]
       summary: سحب صلاحية مستقلة (مدير النظام)
-      description: السحب يسري عند الطلب التالي. ذاتي التكرار. يُسجَّل في سجل التدقيق.
+      description: >-
+        السحب يسري عند الطلب التالي. ذاتي التكرار: ما لم يكن ممنوحًا يعيد `204` بلا أثر. يطلب سببًا كالمنح، يُحفظ مع المنحة في سجل
+        الصلاحيات لا في تفاصيل التدقيق؛ غيابه `422 validation_failed`. يُسجَّل في سجل التدقيق. لمدير النظام أن يسحب صلاحية
+        يحملها هو.
       operationId: revokePermission
       x-roles: [system_admin]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: سبب السحب؛ يُحفظ في سجل الصلاحيات لا في تفاصيل التدقيق }
       responses:
         "204": { description: سُحبت (أو لم تكن ممنوحة) }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /materials:
     get:

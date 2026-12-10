@@ -754,6 +754,7 @@ export const userPermissions = pgTable("user_permissions", {
 	reason: text().notNull(),
 	revokedBy: uuid("revoked_by"),
 	revokedAt: timestamp("revoked_at", { withTimezone: true, mode: 'string' }),
+	revokeReason: text("revoke_reason"),
 }, (table) => [
 	uniqueIndex("user_permissions_active_key").using("btree", table.userId.asc().nullsLast().op("text_ops"), table.permission.asc().nullsLast().op("text_ops")).where(sql`(revoked_at IS NULL)`),
 	index("user_permissions_user_idx").using("btree", table.userId.asc().nullsLast().op("uuid_ops")).where(sql`(revoked_at IS NULL)`),
@@ -776,6 +777,8 @@ export const userPermissions = pgTable("user_permissions", {
 	check("user_permissions_reason_len", sql`(char_length(reason) >= 1) AND (char_length(reason) <= 500)`),
 	check("user_permissions_revoke_consistent", sql`(revoked_by IS NULL) = (revoked_at IS NULL)`),
 	check("user_permissions_revoked_after_granted", sql`(revoked_at IS NULL) OR (revoked_at >= granted_at)`),
+	check("user_permissions_revoke_reason_len", sql`(revoke_reason IS NULL) OR ((char_length(revoke_reason) >= 1) AND (char_length(revoke_reason) <= 500))`),
+	check("user_permissions_revoke_reason_when_revoked", sql`(revoke_reason IS NULL) OR (revoked_at IS NOT NULL)`),
 ]);
 
 export const systemSettings = pgTable("system_settings", {
@@ -824,7 +827,7 @@ export const outboxEvents = pgTable("outbox_events", {
 	check("outbox_events_idempotency_key_len", sql`(char_length(idempotency_key) >= 8) AND (char_length(idempotency_key) <= 200)`),
 	check("outbox_events_payload_is_object", sql`jsonb_typeof(payload) = 'object'::text`),
 	check("outbox_events_payload_whitelisted", sql`CHECK (outbox_payload_is_whitelisted(type, payload`),
-	check("outbox_events_type_check", sql`type = ANY (ARRAY['material.created'::text, 'material.urgent_received'::text, 'material.updated'::text, 'material.version_created'::text, 'material.technical_transition'::text, 'material.editorial_transition'::text, 'material.rights_transition'::text, 'material.acknowledged'::text, 'material.change_requested'::text, 'material.accepted_for_production'::text, 'material.reserved'::text, 'material.released'::text, 'material.contributors_set'::text, 'material.published'::text, 'material.rejected'::text, 'material.accepted'::text, 'material.resubmitted'::text, 'upload.started'::text, 'upload.progress'::text, 'upload.proxy_received'::text, 'upload.original_received'::text, 'upload.verified'::text, 'upload.deduplicated'::text, 'upload.failed'::text, 'form.published'::text, 'ai.draft_ready'::text, 'notification.escalated'::text, 'auth.recovery_requested'::text, 'auth.recovery_approved'::text, 'user.status_changed'::text, 'auth.recovery_completed'::text, 'export.requested'::text, 'setting.changed'::text, 'catalog.listing_changed'::text, 'license.delivery_requested'::text, 'order.status_changed'::text, 'license.issued'::text, 'license.revoked'::text, 'payout.status_changed'::text, 'render.requested'::text, 'render.started'::text, 'render.completed'::text, 'render.failed'::text, 'assignment.created'::text, 'assignment.state_changed'::text, 'tag.suggestions_changed'::text, 'tag.rewritten'::text, 'platform_settings.changed'::text, 'user.roles_changed'::text, 'buyer_organization.status_changed'::text, 'auth.passkey_added'::text, 'auth.passkey_revoked'::text, 'auth.recovery_codes_generated'::text])`),
+	check("outbox_events_type_check", sql`type = ANY (ARRAY['material.created'::text, 'material.urgent_received'::text, 'material.updated'::text, 'material.version_created'::text, 'material.technical_transition'::text, 'material.editorial_transition'::text, 'material.rights_transition'::text, 'material.acknowledged'::text, 'material.change_requested'::text, 'material.accepted_for_production'::text, 'material.reserved'::text, 'material.released'::text, 'material.contributors_set'::text, 'material.published'::text, 'material.rejected'::text, 'material.accepted'::text, 'material.resubmitted'::text, 'upload.started'::text, 'upload.progress'::text, 'upload.proxy_received'::text, 'upload.original_received'::text, 'upload.verified'::text, 'upload.deduplicated'::text, 'upload.failed'::text, 'form.published'::text, 'ai.draft_ready'::text, 'notification.escalated'::text, 'auth.recovery_requested'::text, 'auth.recovery_approved'::text, 'user.status_changed'::text, 'auth.recovery_completed'::text, 'export.requested'::text, 'setting.changed'::text, 'catalog.listing_changed'::text, 'license.delivery_requested'::text, 'order.status_changed'::text, 'license.issued'::text, 'license.revoked'::text, 'payout.status_changed'::text, 'render.requested'::text, 'render.started'::text, 'render.completed'::text, 'render.failed'::text, 'assignment.created'::text, 'assignment.state_changed'::text, 'tag.suggestions_changed'::text, 'tag.rewritten'::text, 'platform_settings.changed'::text, 'user.roles_changed'::text, 'buyer_organization.status_changed'::text, 'auth.passkey_added'::text, 'auth.passkey_revoked'::text, 'auth.recovery_codes_generated'::text, 'permission.granted'::text])`),
 ]);
 
 export const recoveryCodes = pgTable("recovery_codes", {

@@ -44,8 +44,15 @@ describe("authenticated review writes", () => {
   });
   it.each(["sensitive_location:read", "protected_source:read", "reporter_identity:read"])("grants or revokes only the requested permission %s", async permission => {
     for (const method of ["PUT", "DELETE"]) {
-      const { result, calls } = await action(`users/${target}/permissions/${permission}`, { method, user: admin, body: method === "PUT" ? { reason: "approved" } : {} });
+      const { result, calls } = await action(`users/${target}/permissions/${permission}`, { method, user: admin, body: { reason: "approved" } });
       expect(result.status).toBe(204); expect(calls).toHaveLength(1); expect(decodeURI(calls[0].url).replace("%3A", ":")).toBe(`${config.api}/users/${target}/permissions/${permission}`); expect(calls[0].headers.get("Idempotency-Key")).toBe(key);
+      expect(await calls[0].json()).toEqual({ reason: "approved" });
+    }
+  });
+  it("asks a reason to revoke as to grant, and sends nothing without one", async () => {
+    for (const body of [{}, { reason: "" }, { reason: "a".repeat(501) }, { reason: "ok", note: "extra" }]) {
+      const { result, calls } = await action(`users/${target}/permissions/protected_source:read`, { method: "DELETE", user: admin, body });
+      expect(result.status).toBe(422); expect(calls).toHaveLength(0);
     }
   });
   it("does not turn reading permissions into administration and rechecks the current roles", async () => {
