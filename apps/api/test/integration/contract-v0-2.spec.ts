@@ -337,6 +337,62 @@ describe('contract v0.2 on the server', () => {
     });
   });
 
+  describe('derivatives of a voice note follow its transcript (R11)', () => {
+    it('its audio is listed and linked for those who may edit the material alone, as a sensitive read; the original\'s derivatives stay as they were', async () => {
+      const m = await material();
+      const source = await original(m);
+      const voice = (
+        await h.pool.query<{ id: string }>(
+          `INSERT INTO material_files (material_id, kind, state, size_bytes, sha256, storage_key, mime_type, verified_at)
+           VALUES ($1, 'voice_note', 'verified', 900, $2, $3, 'audio/mp4', now()) RETURNING id`,
+          [m, randomBytes(32), `tus/${randomUUID()}`],
+        )
+      ).rows[0]!.id;
+      const derive = async (from: string, kind: string, name: string, mime: string) => {
+        const key = `derived/${m}/${from}/${name}`;
+        storage.sizes.set(key, 40);
+        return (
+          await http()
+            .post(`/internal/media/files/${from}/derivatives`)
+            .set('Authorization', `Bearer ${workerToken}`)
+            .send({ kind, storage_key: key, sha256: hex(randomBytes(32)), size_bytes: 40, mime_type: mime, technical: { duration_ms: 1000, start_pts_us: 0 } })
+            .expect(200)
+        ).body.file_id as string;
+      };
+      const audio = await derive(voice, 'audio', 'audio-16k.m4a', 'audio/mp4');
+      const proxy = await derive(source, 'proxy', 'proxy-480p.mp4', 'video/mp4');
+      // المنتج يرى المادة بعد قبولها للإنتاج
+      for (const to of ['acknowledged', 'reviewing', 'accepted']) {
+        await as(supervisor).post(`/materials/${m}/transitions`, { track: 'editorial', to, reason: 'voice' }).expect(200);
+      }
+      const rights = await loginAs(h, [{ role: 'rights_officer' }]);
+      const editors = { reporter, supervisor, chief, admin };
+      const readers = { producer, rights };
+      const ids = (body: { files: Array<{ id: string }> }) => body.files.map((f) => f.id);
+      const missing = (await as(chief).get(`/materials/${m}/files/${randomUUID()}/download-url`).expect(404)).body;
+      const shape = ({ request_id: _r, ...rest }: Record<string, unknown>) => rest;
+      const sensitiveReads = async (a: Actor) =>
+        (await h.pool.query(`SELECT details FROM audit_log WHERE actor_id = $1 AND action = 'material.sensitive_read' AND target_id = $2`, [a.id, m])).rows;
+
+      for (const [name, a] of Object.entries(editors)) {
+        expect([name, ids((await as(a).get(`/materials/${m}`).expect(200)).body)]).toEqual([name, expect.arrayContaining([audio, proxy])]);
+        await as(a).get(`/materials/${m}/files/${audio}/download-url`).expect(200);
+        expect([name, await sensitiveReads(a)]).toEqual([name, [{ details: { material_id: m, file_id: audio, field_keys: ['voice_note'] } }]]);
+        await as(a).get(`/materials/${m}/files/${proxy}/download-url`).expect(200);
+      }
+      for (const [name, a] of Object.entries(readers)) {
+        const listed = ids((await as(a).get(`/materials/${m}`).expect(200)).body);
+        expect([name, listed.includes(audio), listed.includes(proxy)]).toEqual([name, false, true]);
+        const page = (await as(a).get('/materials?limit=100').expect(200)).body.items.find((x: { id: string }) => x.id === m);
+        if (page) expect(ids(page)).not.toContain(audio);
+        const res = await as(a).get(`/materials/${m}/files/${audio}/download-url`).expect(404);
+        expect(shape(res.body)).toEqual(shape(missing));
+        await as(a).get(`/materials/${m}/files/${proxy}/download-url`).expect(200);
+        expect([name, await sensitiveReads(a)]).toEqual([name, []]);
+      }
+    });
+  });
+
   describe('duplicates', () => {
     it('ranks sha256, cheap hash and perceptual candidates in the caller scope only, with ids and states only', async () => {
       const sha = randomBytes(32);

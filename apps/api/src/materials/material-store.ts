@@ -105,6 +105,14 @@ function fileVisible(kind: string, editor: boolean, production: boolean): boolea
   return true;
 }
 
+/**
+ * مشتق مصدره (`derived_from_id`) ملاحظة صوتية، ومنه `audio`: يحمل صوت المراسل نفسه الذي حُصر تفريغه، فيأخذ حكم التفريغ (R11):
+ * لا يظهر في القائمة ولا يصدر رابطه إلا لمن يملك تعديل المادة، وإصدار رابطه قراءة حساسة.
+ */
+export function voiceNoteDerivative(f: { derivedFromId: string | null }, voiceNoteIds: ReadonlySet<string>): boolean {
+  return f.derivedFromId !== null && voiceNoteIds.has(f.derivedFromId);
+}
+
 export function canEditMaterial(p: Principal, m: MaterialRow): boolean {
   return (
     (p.roles.some((r) => r.role === 'reporter') && m.reporterId === p.userId) ||
@@ -201,6 +209,7 @@ export async function toMaterialDtos(
     }
     const editor = canEditMaterial(p, m);
     const production = canSeeProduced(p, m);
+    const voiceNotes = new Set(files.filter((f) => f.materialId === m.id && f.kind === 'voice_note').map((f) => f.id));
     // أحدث مصغّرة متحققة لصف الوارد (ADR 0104): من ملفات الصفحة المحمّلة نفسها، بلا استعلام آخر
     const thumbnail = files
       .filter((f) => f.materialId === m.id && f.kind === 'thumbnail' && f.state === 'verified')
@@ -240,7 +249,7 @@ export async function toMaterialDtos(
       ...(legalNames.has(m.reporterId) ? { reporter_legal_name: legalName ?? null } : {}),
       files: files
         // حزمة التصدير ليست MaterialFile في العقد؛ حالتها من /materials/{id}/export
-        .filter((f) => f.materialId === m.id && fileVisible(f.kind, editor, production) && !clientProxyHidden(p, m, f))
+        .filter((f) => f.materialId === m.id && fileVisible(f.kind, editor, production) && !clientProxyHidden(p, m, f) && (editor || !voiceNoteDerivative(f, voiceNotes)))
         .map((f) => ({
           id: f.id,
           kind: f.kind as 'original',
