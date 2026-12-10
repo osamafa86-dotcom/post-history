@@ -42,7 +42,7 @@ describe('transition table', () => {
   it('matches the contract table (spot checks) and rejects everything else', () => {
     expect(transitionOwners('editorial', 'inbox', 'acknowledged')).toEqual(['supervisor']);
     expect(transitionOwners('editorial', 'accepted', 'in_production')).toEqual(['reservation']);
-    expect(transitionOwners('technical', 'failed', 'pending')).toEqual(['reporter_owner']);
+    expect(transitionOwners('technical', 'failed', 'pending')).toEqual(['reporter_owner', 'server']);
     expect(transitionOwners('rights', 'sellable', 'withdrawn')).toEqual(['rights_officer', 'editor_in_chief']);
     expect(transitionOwners('editorial', 'inbox', 'published')).toBeUndefined();
     expect(transitionOwners('rights', 'withdrawn', 'documented')).toBeUndefined();
