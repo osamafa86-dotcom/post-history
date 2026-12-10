@@ -4,8 +4,9 @@ import { licenses, materialAssignments, materialRenders, materials, notification
 import { isReporterAccount, type RoleName } from '../identity/principal';
 import type { OutboxRow } from '../outbox/outbox.dispatcher';
 import { enqueuePush } from '../push/push-delivery.worker';
+import { staffWorkName } from '../common/design-fields';
 import { ESCALATION_LADDER } from './escalation.worker';
-import { materialRef, notificationTitle, type Locale } from './messages';
+import { accountRef, materialRef, notificationTitle, permissionGrantedTitle, type Locale } from './messages';
 import { applyRules, enabledRules, ruleMatches } from './rule-fanout';
 
 type Audience = 'supervisors' | 'producers' | 'reporter' | 'escalated_to';
@@ -61,6 +62,7 @@ export async function fanOut(tx: Tx, event: OutboxRow, opts: FanOutOptions): Pro
   // تغيّر وسائل الدخول (ADR 0107): صاحب الحساب يُنبَّه على أجهزته، والعنوان قالب ثابت بلا معرّف
   if (event.type === 'auth.passkey_added' || event.type === 'auth.recovery_codes_generated') return ownerAlert(tx, event, event.type, opts);
   if (event.type === 'setting.changed') return settingChanged(tx, event, opts);
+  if (event.type === 'permission.granted') return permissionGranted(tx, event, payload, opts);
   if (event.type === 'license.revoked') return licenseRevoked(tx, event, payload, opts);
   if (event.type === 'order.status_changed') return orderStatusChanged(tx, event, payload, opts);
   if (event.type === 'render.completed' || event.type === 'render.failed') return renderFinished(tx, event, payload, opts);
@@ -337,6 +339,36 @@ async function settingChanged(tx: Tx, event: OutboxRow, opts: FanOutOptions): Pr
   const inserted = await tx
     .insert(notifications)
     .values(admins.map((userId) => ({ userId, eventId: event.id, type: event.type, materialId: null, title, priority: 'important', assignmentState: null })))
+    .onConflictDoNothing({ target: [notifications.userId, notifications.eventId] })
+    .returning({ id: notifications.id });
+  if (opts.push) await enqueuePush(tx, inserted.map((r) => r.id));
+  return inserted.length;
+}
+
+/**
+ * منح صلاحية مستقلة (ملحق ADR SEC-03 بتاريخ 2026-12-10): يُنبَّه به مديرو النظام الفاعلون غير المانح ورئيس التحرير. العنوان يسمّي الحساب
+ * الممنوح والصلاحية والمانح باسم العمل للطاقم وحده (المراسل والمشتري «حساب» وأول ثمانية من المعرّف)، بلا بريد ولا اسم حقيقي ولا سبب.
+ */
+async function permissionGranted(tx: Tx, event: OutboxRow, payload: Record<string, unknown>, opts: FanOutOptions): Promise<number> {
+  const target = typeof payload.user_id === 'string' ? payload.user_id : undefined;
+  const permission = typeof payload.permission === 'string' ? payload.permission : undefined;
+  if (!target || !permission) return 0;
+  const rows = await tx
+    .selectDistinct({ userId: userRoles.userId })
+    .from(userRoles)
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(and(sql`${userRoles.role} IN ('system_admin', 'editor_in_chief')`, eq(users.status, 'active')));
+  const recipients = rows.map((r) => r.userId).filter((id) => id !== event.actorId);
+  if (recipients.length === 0) return 0;
+  const name = async (id: string | null) => {
+    if (!id) return accountRef(null, opts.locale);
+    const [r] = (await tx.execute<{ name: string | null }>(sql`SELECT ${staffWorkName(sql`${id}::uuid`)} AS name`)).rows;
+    return r?.name ?? accountRef(id, opts.locale);
+  };
+  const title = permissionGrantedTitle(opts.locale, { target: await name(target), permission, actor: await name(event.actorId) });
+  const inserted = await tx
+    .insert(notifications)
+    .values(recipients.map((userId) => ({ userId, eventId: event.id, type: event.type, materialId: null, title, priority: 'important', assignmentState: null })))
     .onConflictDoNothing({ target: [notifications.userId, notifications.eventId] })
     .returning({ id: notifications.id });
   if (opts.push) await enqueuePush(tx, inserted.map((r) => r.id));

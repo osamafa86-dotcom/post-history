@@ -127,6 +127,7 @@ describe('retention sweep and stored idempotent responses (ADR 0116)', () => {
       .delete(`/v1/users/${viewer.id}/permissions/reporter_identity:read`)
       .set('Authorization', `Bearer ${admin.token}`)
       .set('Idempotency-Key', randomUUID())
+      .send({ reason: 'test over' })
       .expect(204);
     const after = await patch().expect(200);
     expect(after.body).not.toHaveProperty('reporter_legal_name');

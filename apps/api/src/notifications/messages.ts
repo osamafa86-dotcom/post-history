@@ -80,6 +80,28 @@ export const NOTIFICATION_TITLES: Record<string, Record<Locale, string>> = {
 /** رقم المادة المختصر الذي يظهر في العناوين. */
 export const materialRef = (materialId: string) => materialId.slice(0, 8);
 
+/** حساب بلا اسم عمل يُذكر به (المراسل والمشتري ومن لا اسم له): «حساب» وأول ثمانية من معرّفه، كما في الإدارة A1. */
+export function accountRef(userId: string | null, locale: Locale): string {
+  return userId ? (locale === 'ar' ? `حساب ${userId.slice(0, 8)}` : `account ${userId.slice(0, 8)}`) : locale === 'ar' ? 'النظام' : 'the system';
+}
+
+const PERMISSION_LABELS: Record<string, Record<Locale, string>> = {
+  'sensitive_location:read': { ar: 'قراءة المواقع الحساسة', en: 'Read sensitive locations' },
+  'protected_source:read': { ar: 'قراءة المصادر المحمية', en: 'Read protected sources' },
+  'reporter_identity:read': { ar: 'قراءة هوية المراسل', en: 'Read reporter identities' },
+};
+
+/**
+ * منح صلاحية مستقلة (ملحق ADR SEC-03 بتاريخ 2026-12-10): من مُنح ماذا ومن منح، بأسماء العمل أو «حساب <8>»، لا بريد ولا اسم حقيقي ولا سبب.
+ * الصلاحية من قائمة مغلقة؛ المجهولة لا تُكتب نصًّا.
+ */
+export function permissionGrantedTitle(locale: Locale, vars: { target: string; permission: string; actor: string }): string {
+  const label = PERMISSION_LABELS[vars.permission]?.[locale] ?? (locale === 'ar' ? 'صلاحية مستقلة' : 'an independent permission');
+  return locale === 'ar'
+    ? `مُنح ${vars.target} صلاحية «${label}» بيد ${vars.actor}؛ راجع سجل الصلاحيات`
+    : `${vars.target} was granted “${label}” by ${vars.actor}; check the permission history`;
+}
+
 export function notificationTitle(type: string, locale: Locale, vars: { ref: string; receipt?: string }): string {
   const generic = /^(material|upload|ai)\./.test(type) ? NOTIFICATION_TITLES['material.generic'] : undefined;
   const template = (NOTIFICATION_TITLES[type] ?? generic)?.[locale];
