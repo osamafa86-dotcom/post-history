@@ -54,10 +54,24 @@ class GalleryTest {
         val shelves = MaterialGallery.shelves(items, kind = kind)
         assertEquals(listOf(GalleryShelfKind.LATEST, GalleryShelfKind.BREAKING, GalleryShelfKind.PHOTO_STORIES), shelves.map { it.kind })
         assertEquals(listOf(urgentVideo.id, photoByFile.id, photoByType.id, plain.id, urgentOld.id), shelves[0].materials.map { it.id })
-        assertEquals("priority urgent, newest first", listOf(urgentVideo.id, urgentOld.id), shelves[1].materials.map { it.id })
+        assertEquals("urgent priority (or the breaking type), newest first", listOf(urgentVideo.id, urgentOld.id), shelves[1].materials.map { it.id })
         assertEquals("photo media, or the «photos» type", listOf(photoByFile.id, photoByType.id), shelves[2].materials.map { it.id })
         // The groups below are as they were.
         assertEquals(5, MaterialGallery.sections(items, GalleryGrouping.TYPE, kind = kind).size)
+    }
+
+    /** «Breaking» takes urgent priority and the «breaking» coverage type together, each material once; the «Urgent» chip stays priority alone. */
+    @Test
+    fun `the breaking row takes urgent priority or the breaking type, once`() {
+        val both = material(4, types = setOf(MaterialType.breaking), priority = Priority.urgent)
+        val byType = material(3, types = setOf(MaterialType.breaking, MaterialType.report))
+        val byPriority = material(2, types = setOf(MaterialType.eyewitness), priority = Priority.urgent)
+        val neither = material(1, types = setOf(MaterialType.interview))
+        val items = listOf(neither, byPriority, both, byType)
+        val breaking = MaterialGallery.shelves(items) { MediaKind.VIDEO }.first { it.kind == GalleryShelfKind.BREAKING }
+        assertEquals("each once, newest first", listOf(both.id, byType.id, byPriority.id), breaking.materials.map { it.id })
+        val chip = MaterialGallery.sections(items, GalleryGrouping.COVERAGE, GalleryFilter(quick = GalleryQuickFilter.URGENT)) { MediaKind.VIDEO }
+        assertEquals("the «Urgent» chip is still priority alone", setOf(both.id, byPriority.id), chip.flatMap { it.materials }.map { it.id }.toSet())
     }
 
     @Test

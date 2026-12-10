@@ -184,7 +184,7 @@ sealed interface GalleryDay {
 enum class GalleryShelfKind {
     /** The newest materials of every kind ([MaterialGallery.LATEST_COUNT]). */
     LATEST,
-    /** Materials of «urgent» priority, as the «Urgent» chip. */
+    /** Materials of «urgent» priority or of the «breaking» coverage type, each once; the «Urgent» chip stays priority alone. */
     BREAKING,
     /** Materials whose media are photos, or whose coverage type is «photos». */
     PHOTO_STORIES,
@@ -212,7 +212,7 @@ object MaterialGallery {
         return GalleryShelfKind.entries.mapNotNull { shelf ->
             val members = when (shelf) {
                 GalleryShelfKind.LATEST -> visible.take(LATEST_COUNT)
-                GalleryShelfKind.BREAKING -> visible.filter { GalleryQuickFilter.URGENT.matches(it, kind(it)) }
+                GalleryShelfKind.BREAKING -> visible.filter { GalleryQuickFilter.URGENT.matches(it, kind(it)) || MaterialType.breaking in it.materialTypes }
                 GalleryShelfKind.PHOTO_STORIES -> visible.filter { kind(it) == MediaKind.PHOTO || MaterialType.photos in it.materialTypes }
             }
             if (members.isEmpty()) null else GalleryShelf(shelf, members)
