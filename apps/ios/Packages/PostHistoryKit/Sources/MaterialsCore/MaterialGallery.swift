@@ -176,7 +176,7 @@ public enum GalleryDay: Equatable, Sendable {
 public enum GalleryShelfKind: String, CaseIterable, Sendable {
     /// أحدث المواد من كل الأنواع (`MaterialGallery.latestCount`).
     case latest
-    /// المواد بأولوية «عاجل» (`priority == .urgent`)، كرقاقة «عاجل».
+    /// المواد بأولوية «عاجل» (`priority == .urgent`) أو بنوع التغطية «خبر عاجل»، كلٌّ مرة واحدة. ورقاقة «عاجل» بالأولوية وحدها.
     case breaking
     /// المواد التي وسيطها صور، أو نوع تغطيتها «صور».
     case photoStories
@@ -203,7 +203,7 @@ public enum MaterialGallery {
             let members: [Material]
             switch shelf {
             case .latest: members = Array(visible.prefix(latestCount))
-            case .breaking: members = visible.filter { $0.priority == .urgent }
+            case .breaking: members = visible.filter { $0.priority == .urgent || $0.materialTypes.contains(.breaking) }
             case .photoStories: members = visible.filter { kind($0) == .photo || $0.materialTypes.contains(.photos) }
             }
             return members.isEmpty ? nil : GalleryShelf(kind: shelf, materials: members)

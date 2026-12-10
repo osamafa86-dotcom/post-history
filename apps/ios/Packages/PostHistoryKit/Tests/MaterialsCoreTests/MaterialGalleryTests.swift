@@ -80,10 +80,24 @@ final class MaterialGalleryTests: XCTestCase {
         let shelves = MaterialGallery.shelves(items, kind: kind, now: now, calendar: calendar)
         XCTAssertEqual(shelves.map(\.kind), [.latest, .breaking, .photoStories])
         XCTAssertEqual(shelves[0].materials.map(\.id), [urgentVideo.id, photoByFile.id, photoByType.id, plain.id, urgentOld.id])
-        XCTAssertEqual(shelves[1].materials.map(\.id), [urgentVideo.id, urgentOld.id], "priority urgent, newest first")
+        XCTAssertEqual(shelves[1].materials.map(\.id), [urgentVideo.id, urgentOld.id], "urgent priority (or the breaking type), newest first")
         XCTAssertEqual(shelves[2].materials.map(\.id), [photoByFile.id, photoByType.id], "photo media, or the «photos» type")
         // والمجموعات تحتها كما هي.
         XCTAssertEqual(MaterialGallery.sections(items, grouping: .type, kind: kind, now: now, calendar: calendar).count, 5)
+    }
+
+    /// «عاجل» يضمّ الأولوية العاجلة ونوع التغطية «خبر عاجل» معًا، والمادة فيه مرة واحدة؛ ورقاقة «عاجل» بالأولوية وحدها كما كانت.
+    func testTheBreakingShelfTakesUrgentPriorityOrTheBreakingTypeOnce() {
+        let both = galleryMaterial("قصف", types: [.breaking], priority: .urgent, created: ago(days: 0, hours: 1))
+        let byType = galleryMaterial("نزوح", types: [.breaking, .report], created: ago(days: 0, hours: 2))
+        let byPriority = galleryMaterial("حريق", types: [.eyewitness], priority: .urgent, created: ago(days: 0, hours: 3))
+        let neither = galleryMaterial("مقابلة", types: [.interview], created: ago(days: 0, hours: 4))
+        let items = [neither, byPriority, both, byType]
+        let shelves = MaterialGallery.shelves(items, kind: { _ in .video }, now: now, calendar: calendar)
+        let breaking = shelves.first { $0.kind == .breaking }?.materials.map(\.id)
+        XCTAssertEqual(breaking, [both.id, byType.id, byPriority.id], "each once, newest first")
+        let chip = MaterialGallery.sections(items, grouping: .coverage, filter: GalleryFilter(quick: .urgent), kind: { _ in .video }, now: now, calendar: calendar)
+        XCTAssertEqual(Set(chip.flatMap(\.materials).map(\.id)), [both.id, byPriority.id], "the «Urgent» chip is still priority alone")
     }
 
     func testTheLatestShelfHoldsTwelveAndEmptyShelvesAreHidden() {
