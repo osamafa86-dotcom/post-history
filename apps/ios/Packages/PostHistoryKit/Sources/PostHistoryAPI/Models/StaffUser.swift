@@ -20,14 +20,17 @@ public struct StaffUser: Sendable, Codable, Hashable {
     public var status: StaffUserStatus
     /** آخر دخول أو تجديد جلسة؛ `null` لحساب لم يدخل بعد */
     public var lastActiveAt: Date?
+    /** بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): الحساب في «إعادة تعيين إلزامية»، صدر له رابط تفعيل أو إعادة تعيين ولم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). لا يدخل حتى يُكمله بالرابط نفسه ما دام صالحًا، أو برابط جديد */
+    public var activationPending: Bool?
 
-    public init(id: UUID, workName: String?, roles: Set<RoleName>, governorate: String?, status: StaffUserStatus, lastActiveAt: Date?) {
+    public init(id: UUID, workName: String?, roles: Set<RoleName>, governorate: String?, status: StaffUserStatus, lastActiveAt: Date?, activationPending: Bool? = nil) {
         self.id = id
         self.workName = workName
         self.roles = roles
         self.governorate = governorate
         self.status = status
         self.lastActiveAt = lastActiveAt
+        self.activationPending = activationPending
     }
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
@@ -37,6 +40,7 @@ public struct StaffUser: Sendable, Codable, Hashable {
         case governorate
         case status
         case lastActiveAt = "last_active_at"
+        case activationPending = "activation_pending"
     }
 
     // Encodable protocol methods
@@ -49,6 +53,7 @@ public struct StaffUser: Sendable, Codable, Hashable {
         try container.encode(governorate, forKey: .governorate)
         try container.encode(status, forKey: .status)
         try container.encode(lastActiveAt, forKey: .lastActiveAt)
+        try container.encodeIfPresent(activationPending, forKey: .activationPending)
     }
 }
 

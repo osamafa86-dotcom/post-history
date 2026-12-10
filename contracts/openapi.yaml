@@ -114,7 +114,10 @@ paths:
       description: >-
         المصادقة الثنائية إلزامية لكل الطاقم بعد التفعيل؛ غياب `totp_code` لحساب مفعَّل يعيد
         `401 totp_required` (لا يُعاد إلا بعد التحقق من كلمة المرور وضمن حد المعدل). البريد غير الموجود
-        وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. الجلسة تحمل رمز وصول قصير العمر
+        وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. كلمة المرور الصحيحة لحساب فاعل لم يكتمل تفعيله أو
+        إعادة تعيينه («إعادة تعيين إلزامية»: رابطه لم يُكمَل حتى `/auth/totp/confirm`) تعيد `401 activation_incomplete`، فيعرف
+        صاحبه أن يفتح رابطه نفسه مرة أخرى أو يطلب رابطًا جديدًا؛ لا يُعاد إلا بعد التحقق من كلمة المرور، ولا يُعدّ فشلًا، ولا يفتح جلسة.
+        الجلسة تحمل رمز وصول قصير العمر
         ورمز تحديث. حدود المعدل (ADR 0117): بالعنوان (IPv6 مجمَّعًا على `/64`)، وبعدّادَي فشل لكل حساب مستقلين عن
         العنوان، واحد لكلمة المرور وآخر لرمز TOTP، بتأخير يتضاعف بعد عدد من المحاولات المجانية حتى سقف؛ والبريد غير
         الموجود يُعدّ ويُؤخَّر كالموجود فلا يُستدل بـ `429` على وجود حساب. رمز TOTP المقبول لا يُقبل ثانية في خطوته الزمنية
@@ -350,14 +353,17 @@ paths:
   /auth/recovery/complete:
     post:
       tags: [auth]
-      summary: إكمال الاستعادة — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
+      summary: إكمال الاستعادة أو التفعيل — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
       description: >-
-        يستهلك رمز إعادة التعيين (مرة واحدة) ويضع كلمة المرور الجديدة ويولّد سر TOTP جديدًا، ويبطل السر القديم فورًا
-        (فلا دخول عاديًا بعدها حتى `/auth/totp/confirm`). الجلسة الناتجة مقيّدة: المسموح فقط `/auth/totp/confirm`
-        و`/auth/logout` و`/auth/me` و`/auth/refresh`، وكل مسار آخر يرد `403 credential_reset_required`. تحديث الجلسة
-        المقيّدة مسموح حتى `reset_token_expires_at` للطلب ثم يُرفض `401`؛ ما بعد هذه المهلة دون تأكيد يستلزم استعادة
-        جديدة من أولها. الرمز المستهلك أو المنتهي `401`. حد المعدل بمفتاح بصمة الرمز (لا بالعنوان وحده). الإكمال يُسجَّل في
-        التدقيق (`recovery_request_id`، `approved_by`) ويُطلق حدث `auth.recovery_completed` الذي يُشعر القناة المسجّلة للحساب.
+        يضع كلمة المرور الجديدة ويولّد سر TOTP جديدًا معلّقًا، ويبطل السر القديم فورًا (فلا دخول عاديًا بعدها حتى
+        `/auth/totp/confirm`). **الرمز لا يُستهلك هنا:** يبقى صالحًا بمدته نفسها (لا تمديد) حتى يُؤكَّد TOTP بنجاح، فمن أغلق
+        الصفحة قبل التأكيد يفتح الرابط نفسه مرة أخرى. وكل إكمال قبل التأكيد يعيد الخطوة من أولها: كلمة مرور جديدة، وسر معلّق
+        جديد يحل محل السابق، وإبطال الجلسة المقيّدة السابقة. يسري ذلك على كل رمز يسلك هذا المسار: رمز الاستعادة المعتمد، ورابط
+        مدير النظام، ودعوة المؤسسة المشترية. الجلسة الناتجة مقيّدة: المسموح فقط `/auth/totp/confirm` و`/auth/logout`
+        و`/auth/me` و`/auth/refresh`، وكل مسار آخر يرد `403 credential_reset_required`. تحديث الجلسة المقيّدة مسموح حتى
+        `reset_token_expires_at` للطلب ثم يُرفض `401`؛ ما بعد هذه المهلة دون تأكيد يستلزم رابطًا جديدًا. الرمز المجهول أو
+        المنتهي أو المستهلك بالتأكيد `401` واحد. حد المعدل بالعنوان وبمفتاح بصمة الرمز. كل إكمال يُسجَّل في التدقيق
+        (`auth.recovery_password_set`: `recovery_request_id`)، والإكمال النهائي وحدثه عند التأكيد.
       operationId: completeRecovery
       x-roles: []
       security: []
@@ -381,10 +387,44 @@ paths:
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /auth/recovery/check:
+    post:
+      tags: [auth]
+      summary: هل يصلح رمز الاستعادة أو التفعيل الآن (فحص بلا أثر)
+      description: >-
+        تفحص صفحة الرابط رمزه عند تحميلها، فلا تعرض نموذج كلمة المرور لرابط لا يصلح. `204` إن كان الرمز يُكمَل الآن بـ
+        `/auth/recovery/complete` بشروطه نفسها، وإلا `401 unauthorized` واحد لا يميّز المجهول من المنتهي ومن المستهلك ومن حساب لم يعد
+        فاعلًا. لا يعيد شيئًا عن الحساب (لا بريد ولا دور ولا مؤسسة)، ولا يغيّر شيئًا، ولا يُدقَّق. الفحص المرفوض يُعدّ في حدَّي المعدل
+        نفسيهما لـ `/auth/recovery/complete` (بالعنوان وببصمة الرمز)، فلا يصير طريقًا لتجربة الرموز. لا `Idempotency-Key`
+        (مسارات `/auth/*`).
+      operationId: checkRecoveryToken
+      x-roles: []
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reset_token]
+              properties:
+                reset_token: { type: string, minLength: 32, maxLength: 256, writeOnly: true }
+      responses:
+        "204": { description: الرمز صالح الآن }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   /auth/totp/confirm:
     post:
       tags: [auth]
       summary: تأكيد تسجيل المصادقة الثنائية الجديدة ورفع قيد الجلسة
+      description: >-
+        يؤكد سر TOTP المعلّق برمز منه: يصير السر الفاعل، ويُرفع قيد «إعادة التعيين الإلزامية»، و**يُستهلك رمز الرابط** الذي بدأ
+        الخطوة (الاستعادة تكتمل: لا يُكمَل الرمز بعدها ولا يُفحص صالحًا)، وتُبطل الجلسة المقيّدة وكل وصول آخر للحساب وتصدر جلسة كاملة
+        جديدة. الإكمال يُسجَّل في التدقيق (`auth.recovery_completed`: `recovery_request_id`، `approved_by`) ويُطلق حدث
+        `auth.recovery_completed` الذي يُشعر القناة المسجّلة للحساب. الرمز الخاطئ `401` ويُعدّ في حد المعدل لكل حساب؛ وخارج
+        «إعادة التعيين الإلزامية» أو بلا سر معلّق `409 recovery_state_conflict`.
       operationId: confirmTotp
       x-roles: [authenticated]
       requestBody:
@@ -4596,7 +4636,9 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unauthorized:
-      description: لا جلسة صالحة، أو رمز TOTP مطلوب أو خاطئ
+      description: >-
+        لا جلسة صالحة، أو رمز TOTP مطلوب أو خاطئ. `activation_incomplete` في الدخول وحده: كلمة مرور صحيحة لحساب لم يكتمل تفعيله
+        أو إعادة تعيينه
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -4674,6 +4716,7 @@ components:
             - bad_request
             - unauthorized
             - totp_required
+            - activation_incomplete
             - forbidden_scope
             - not_found
             - rate_limited
@@ -7129,6 +7172,12 @@ components:
         status: { type: string, enum: [invited, active, suspended] }
         totp_enabled: { type: boolean }
         created_at: { type: string, format: date-time }
+        activation_pending:
+          type: boolean
+          description: >-
+            بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط
+            دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). `false` للدعوة المتعارضة التي لا حساب
+            لها بعد
 
     OrderStatus:
       type: string
@@ -7855,6 +7904,12 @@ components:
           type: [string, "null"]
           format: date-time
           description: آخر دخول أو تجديد جلسة؛ `null` لحساب لم يدخل بعد
+        activation_pending:
+          type: boolean
+          description: >-
+            بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): الحساب في
+            «إعادة تعيين إلزامية»، صدر له رابط تفعيل أو إعادة تعيين ولم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه).
+            لا يدخل حتى يُكمله بالرابط نفسه ما دام صالحًا، أو برابط جديد
 
     StaffUserPage:
       type: object

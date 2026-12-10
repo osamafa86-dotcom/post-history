@@ -21,14 +21,17 @@ public struct BuyerMember: Sendable, Codable, Hashable {
     public var status: Status
     public var totpEnabled: Bool
     public var createdAt: Date
+    /** بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). `false` للدعوة المتعارضة التي لا حساب لها بعد */
+    public var activationPending: Bool?
 
-    public init(userId: UUID, email: String, role: BuyerRole, status: Status, totpEnabled: Bool, createdAt: Date) {
+    public init(userId: UUID, email: String, role: BuyerRole, status: Status, totpEnabled: Bool, createdAt: Date, activationPending: Bool? = nil) {
         self.userId = userId
         self.email = email
         self.role = role
         self.status = status
         self.totpEnabled = totpEnabled
         self.createdAt = createdAt
+        self.activationPending = activationPending
     }
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
@@ -38,6 +41,7 @@ public struct BuyerMember: Sendable, Codable, Hashable {
         case status
         case totpEnabled = "totp_enabled"
         case createdAt = "created_at"
+        case activationPending = "activation_pending"
     }
 
     // Encodable protocol methods
@@ -50,6 +54,7 @@ public struct BuyerMember: Sendable, Codable, Hashable {
         try container.encode(status, forKey: .status)
         try container.encode(totpEnabled, forKey: .totpEnabled)
         try container.encode(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(activationPending, forKey: .activationPending)
     }
 }
 

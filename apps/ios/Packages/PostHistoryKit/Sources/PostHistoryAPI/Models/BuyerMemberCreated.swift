@@ -23,18 +23,21 @@ public struct BuyerMemberCreated: Sendable, Codable, Hashable {
     public var status: Status
     public var totpEnabled: Bool
     public var createdAt: Date
+    /** بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). `false` للدعوة المتعارضة التي لا حساب لها بعد */
+    public var activationPending: Bool?
     /** رمز تعيين كلمة المرور للمدعو، كرمز الاستعادة (`RecoveryApproval.reset_token`): يُعاد مرة واحدة في رد الإنشاء الأول، ولا يُعاد عند التكرار بمفتاح منع التكرار، ولا يُسجَّل ولا يُخزَّن إلا ببصمته. يسلّمه المنشئ للمدعو خارج النظام. العميل يعرضه مرة ولا يحفظه ولا يضعه في الحافظة. */
     public var inviteToken: String?
     /** ≤ 24 ساعة من الإنشاء */
     public var inviteTokenExpiresAt: Date?
 
-    public init(userId: UUID, email: String, role: BuyerRole, status: Status, totpEnabled: Bool, createdAt: Date, inviteToken: String? = nil, inviteTokenExpiresAt: Date? = nil) {
+    public init(userId: UUID, email: String, role: BuyerRole, status: Status, totpEnabled: Bool, createdAt: Date, activationPending: Bool? = nil, inviteToken: String? = nil, inviteTokenExpiresAt: Date? = nil) {
         self.userId = userId
         self.email = email
         self.role = role
         self.status = status
         self.totpEnabled = totpEnabled
         self.createdAt = createdAt
+        self.activationPending = activationPending
         self.inviteToken = inviteToken
         self.inviteTokenExpiresAt = inviteTokenExpiresAt
     }
@@ -46,6 +49,7 @@ public struct BuyerMemberCreated: Sendable, Codable, Hashable {
         case status
         case totpEnabled = "totp_enabled"
         case createdAt = "created_at"
+        case activationPending = "activation_pending"
         case inviteToken = "invite_token"
         case inviteTokenExpiresAt = "invite_token_expires_at"
     }
@@ -60,6 +64,7 @@ public struct BuyerMemberCreated: Sendable, Codable, Hashable {
         try container.encode(status, forKey: .status)
         try container.encode(totpEnabled, forKey: .totpEnabled)
         try container.encode(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(activationPending, forKey: .activationPending)
         try container.encodeIfPresent(inviteToken, forKey: .inviteToken)
         try container.encodeIfPresent(inviteTokenExpiresAt, forKey: .inviteTokenExpiresAt)
     }

@@ -13,6 +13,7 @@ public struct ModelError: Sendable, Codable, Hashable {
         case badRequest = "bad_request"
         case unauthorized = "unauthorized"
         case totpRequired = "totp_required"
+        case activationIncomplete = "activation_incomplete"
         case forbiddenScope = "forbidden_scope"
         case notFound = "not_found"
         case rateLimited = "rate_limited"
