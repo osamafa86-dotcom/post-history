@@ -5,6 +5,7 @@ import { and, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { randomToken, sha256 } from '../common/crypto';
 import { pgError } from '../common/db-errors';
 import { ApiError } from '../common/errors';
+import { ifMatchSatisfied } from '../common/preconditions';
 import { DB, type Database, type Executor, type Tx } from '../database/database.module';
 import { buyerInviteConflicts, buyerOrganizations, recoveryRequests, userRoles, users } from '../database/schema/schema';
 import type { components } from '../generated/api';
@@ -107,7 +108,7 @@ export class BuyersService {
     return this.db.transaction(async (tx) => {
       const [org] = await tx.select().from(buyerOrganizations).where(eq(buyerOrganizations.id, id)).for('update');
       if (!org) throw ApiError.notFound();
-      if (ifMatch !== undefined && ifMatch.trim() !== (await etagOf(tx, id))) {
+      if (ifMatch !== undefined && !ifMatchSatisfied(ifMatch, await etagOf(tx, id))) {
         throw new ApiError(412, 'precondition_failed', 'The resource has changed; read it again and retry.');
       }
       const seats = input.seats ?? org.seats;
@@ -159,7 +160,7 @@ export class BuyersService {
     return this.db.transaction(async (tx) => {
       const [org] = await tx.select().from(buyerOrganizations).where(eq(buyerOrganizations.id, id)).for('update');
       if (!org) throw ApiError.notFound();
-      if (ifMatch !== undefined && ifMatch.trim() !== (await etagOf(tx, id))) {
+      if (ifMatch !== undefined && !ifMatchSatisfied(ifMatch, await etagOf(tx, id))) {
         throw new ApiError(412, 'precondition_failed', 'The resource has changed; read it again and retry.');
       }
       if (org.status !== 'pending_verification') {

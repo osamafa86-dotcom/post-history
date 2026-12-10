@@ -4,13 +4,31 @@ import { map, type Observable } from 'rxjs';
 import { ApiError } from './errors';
 
 /**
+ * يطبّع `If-Match` إلى شكله القوي `"<n>"` أو يعيد null للمشوّه (ADR 0012، ملحق الوسم الضعيف). شبكة التوزيع أمام
+ * الويب تضغط الردود فتحوّل `ETag: "1"` إلى `W/"1"`، والعميل يعيدها كما قرأها؛ فتُقصّ البادئة `W/` والمسافات وتبقى
+ * المقارنة على القيمة. البادئة بالكبيرة وحدها كما يكتبها المعيار (`weak = %s"W/"` حساسة للحالة)، فـ`w/"3"` و`W/3`
+ * مشوّهتان تُرفضان كما كانت كل قيمة لا تطابق الشكل القوي.
+ */
+export function normalizeIfMatch(header: string): string | null {
+  const value = header.trim();
+  const strong = value.startsWith('W/') ? value.slice(2) : value;
+  return /^"[0-9]{1,19}"$/.test(strong) ? strong : null;
+}
+
+/**
+ * `If-Match` المرسل يطابق الوسم الراهن `expected` (بشكله القوي) بعد التطبيع؛ الغائب يمر، والمشوّه لا يطابق شيئًا.
+ */
+export function ifMatchSatisfied(header: string | undefined, expected: string): boolean {
+  return header === undefined || normalizeIfMatch(header) === expected;
+}
+
+/**
  * التزامن المتفائل (عقد v0.1، ADR 0012): `If-Match: "<n>"` اختياري؛ إن وُجد ولم يطابق القيمة الراهنة (row_version
- * للمادة، الإصدار الحالي للنموذج) يُرفض بـ 412 قبل أي كتابة. القيمة المشوّهة لا تطابق شيئًا فتُرفض كذلك.
+ * للمادة، الإصدار الحالي للنموذج) يُرفض بـ 412 قبل أي كتابة. القيمة المشوّهة لا تطابق شيئًا فتُرفض كذلك، والضعيفة
+ * `W/"<n>"` تُعامل كقيمتها القوية.
  */
 export function assertIfMatch(header: string | undefined, current: number): void {
-  if (header === undefined) return;
-  const match = /^"([0-9]{1,19})"$/.exec(header.trim());
-  if (!match || match[1] !== String(current)) {
+  if (!ifMatchSatisfied(header, `"${current}"`)) {
     throw new ApiError(412, 'precondition_failed', 'The resource has changed; read it again and retry.');
   }
 }

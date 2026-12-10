@@ -56,6 +56,9 @@ describe('optimistic concurrency on materials (ETag / If-Match / 412)', () => {
     expect(edited.headers.etag).toBe(`"${edited.body.row_version}"`);
     // بلا If-Match يعمل كما في v0
     await write(reporter, 'patch', `/v1/materials/${m.id}`, { title: 'No precondition' }).expect(200);
+    // الوسم الضعيف الذي يصنعه وسيط ضاغط يُعامل كقيمته القوية (ADR 0012، ملحق الوسم الضعيف)
+    const current = (await get(reporter, m.id).expect(200)).headers.etag as string;
+    await write(reporter, 'patch', `/v1/materials/${m.id}`, { title: 'Through a proxy' }, { 'If-Match': `W/${current}` }).expect(200);
   });
 
   it('a stale or malformed If-Match is 412 precondition_failed with no effect', async () => {
@@ -64,7 +67,7 @@ describe('optimistic concurrency on materials (ETag / If-Match / 412)', () => {
     await write(supervisor, 'patch', `/v1/materials/${m.id}`, { title: 'Supervisor wins' }).expect(200);
     const before = (await get(reporter, m.id).expect(200)).body;
     const eventsBefore = await events(m.id);
-    for (const ifMatch of [stale, '"999999"', 'W/"1"', '*', 'abc']) {
+    for (const ifMatch of [stale, `W/${stale}`, '"999999"', 'w/"1"', 'W/1', '*', 'abc']) {
       const res = await write(reporter, 'patch', `/v1/materials/${m.id}`, { title: 'Reporter loses' }, { 'If-Match': ifMatch }).expect(412);
       expect(res.body.code).toBe('precondition_failed');
     }

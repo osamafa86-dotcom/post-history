@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { ApiError } from '../common/errors';
+import { ifMatchSatisfied } from '../common/preconditions';
 import { DB, type Database, type Executor, type Tx } from '../database/database.module';
 import { auditLog, catalogListings, licenseTemplates, licenseTemplateVersions, listingOffers } from '../database/schema/schema';
 import type { components } from '../generated/api';
@@ -73,7 +74,7 @@ export class ListingsService {
       if (!material) throw ApiError.notFound();
       const [current] = await tx.select().from(catalogListings).where(eq(catalogListings.materialId, materialId)).for('update');
       if (!current) throw ApiError.notFound();
-      if (ifMatch !== undefined && ifMatch.trim() !== `"${await etagOf(tx, current)}"`) {
+      if (ifMatch !== undefined && !ifMatchSatisfied(ifMatch, `"${await etagOf(tx, current)}"`)) {
         throw new ApiError(412, 'precondition_failed', 'The resource has changed; read it again and retry.');
       }
       const commercial = await checkOffers(tx, input);
