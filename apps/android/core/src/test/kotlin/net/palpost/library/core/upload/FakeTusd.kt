@@ -32,6 +32,8 @@ class FakeTusd(private val baseUrl: () -> String, private val now: () -> Long) :
     val serverErrorAtPatch = HashSet<Int>()
     /** Create numbers (1-based) whose 201 never reaches the client although the upload was created. */
     val loseCreateResponseAt = HashSet<Int>()
+    /** What `POST /v1/uploads` answers: 409 is a session past `created`, whose repeat under its key gets no fresh token. */
+    var sessionCreateStatus = 201
     /** The pre-create hook rejects every creation (session not reserved / wrong state) and no upload exists. */
     var rejectCreate = false
     /** PATCH numbers whose body is read and never answered: the client blocks in its read until the socket goes. */
@@ -70,6 +72,7 @@ class FakeTusd(private val baseUrl: () -> String, private val now: () -> Long) :
             path == "/v1/uploads" && method == "POST" -> {
                 sessionCreates.incrementAndGet()
                 sessionCreateIdempotencyKeys.add(request.getHeader("Idempotency-Key") ?: "")
+                if (sessionCreateStatus == 409) return json(409, """{"code":"upload_state_conflict","message":"x","request_id":"r"}""")
                 json(201, sessionJson(withToken = true))
             }
             path == "/v1/uploads/$sessionId" && method == "GET" -> json(200, sessionJson(withToken = false))
