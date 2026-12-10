@@ -22,10 +22,35 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-      # Java 21 is preinstalled on ubuntu-latest; openapi-generator-cli downloads the pinned 7.26.0 jar.
+      # Java 21 is preinstalled on the runner. The generator jar is not fetched by openapi-generator-cli on every run (Maven
+      # Central answers a download per run with 429): it is cached by version, fetched on a miss with retries, from Maven Central
+      # then Google's mirror of it, checked against its pinned SHA-256, and handed to generate-api.sh (OPENAPI_GENERATOR_JAR).
+      - name: Cache the openapi-generator 7.26.0 jar
+        id: generator-jar
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/openapi-generator
+          key: openapi-generator-cli-7.26.0
+      - name: Fetch the jar on a cache miss
+        if: steps.generator-jar.outputs.cache-hit != 'true'
+        env:
+          JAR_PATH: org/openapitools/openapi-generator-cli/7.26.0/openapi-generator-cli-7.26.0.jar
+          JAR_SHA256: 1760050094997b9cc790cc1350be095f15da8c08a996b184d3eadc4ccda5e35e
+        run: |
+          mkdir -p ~/.cache/openapi-generator
+          jar=~/.cache/openapi-generator/openapi-generator-cli-7.26.0.jar
+          for base in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl -fsSL --retry 3 --retry-delay 15 --retry-all-errors -o "$jar.part" "$base/$JAR_PATH" \
+              && echo "$JAR_SHA256  $jar.part" | sha256sum -c --quiet; then
+              mv "$jar.part" "$jar"; exit 0
+            fi
+            rm -f "$jar.part"
+          done
+          echo "openapi-generator 7.26.0 jar could not be fetched with its checksum" >&2
+          exit 1
       - name: Regenerate the Swift client (openapi-generator 7.26.0) and require no diff
         run: |
-          apps/ios/scripts/generate-api.sh
+          OPENAPI_GENERATOR_JAR=~/.cache/openapi-generator/openapi-generator-cli-7.26.0.jar apps/ios/scripts/generate-api.sh
           git diff --exit-code --stat -- apps/ios/Packages/PostHistoryKit/Sources/PostHistoryAPI
       - name: Regenerate design tokens from docs/design/tokens.v2.json and require no diff
         run: |
