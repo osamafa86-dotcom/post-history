@@ -78,7 +78,7 @@ export async function run(argv = process.argv.slice(2), env = process.env, deps 
   check("switching back restores separate", back.status === 200 && (await sees(t.source_holder)) === undefined && visible(await sees(t.identity_holder)));
 
   for (const [who, perm] of [["identity_holder", "reporter_identity:read"], ["source_holder", "protected_source:read"]]) {
-    await http.call(t.system_admin, "DELETE", `/users/${u[who]}/permissions/${perm}`);
+    await http.call(t.system_admin, "DELETE", `/users/${u[who]}/permissions/${perm}`, { body: { reason: "acceptance reporter-identity-access done" } });
   }
   const result = fails.length ? "fail" : legal ? "pass" : "partial";
   finish(doc, result, { events_on_change: evs.length }, `الوضعان والتبديل الحي على نسخة خادم واحدة؛ لم يُقَس التبديل عبر عمليات خادم متعددة (كاش ≤ 5 ث)${legal ? "" : "؛ بلا اسم كناري فلم يُقارن الاسم نفسه"}`);

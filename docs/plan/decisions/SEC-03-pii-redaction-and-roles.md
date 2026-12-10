@@ -66,3 +66,6 @@
   سبب المنح وقيد أنه لا يُكتب إلا مع السحب؛ ما سُحب قبله يبقى بلا سبب. المحفّز القائم يمنع تعديل المنحة بعد سحبها. Down كامل.
 - **ما لم يتغيّر:** الاعتماد الثاني لهذه الصلاحيات (شخصان) لم يُقرَّر؛ يبقى قرارًا للمالك. والإعداد الذي يحدد صلاحية الاسم الحقيقي
   (ADR 0021) كما هو.
+- **الخادم:** المنع والحدث في `permissions/permissions.controller.ts` (المنح والحدث في معاملة واحدة، والحدث للمنح الجديد وحده)، والتوزيع في
+  `notifications/fanout.ts` (`permissionGranted`) بعنوان من `notifications/messages.ts` (`permissionGrantedTitle`: اسم العمل للطاقم وحده عبر
+  `staffWorkName`، وغيره «حساب <8>»). الدليل: تكامل `test/integration/permissions.spec.ts`، ووحدة `test/unit/permission-granted-title.spec.ts`.

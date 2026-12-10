@@ -7,14 +7,16 @@ import { DB, type Database } from '../database/database.module';
 import { userPermissions, users } from '../database/schema/schema';
 import type { components } from '../generated/api';
 import { type Permission, Roles } from '../identity/principal';
+import { writeOutboxEvent } from '../outbox/outbox';
 
 const PERMISSIONS: readonly Permission[] = ['sensitive_location:read', 'protected_source:read', 'reporter_identity:read'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * الصلاحيات المستقلة (ADR SEC-03، و`reporter_identity:read` في ADR 0021): تُمنح لمستخدم بعينه لا لدور، ولا تُمنح تلقائيًا
- * حتى لمدير النظام.
- * المنح والسحب ذاتيا التكرار؛ محفّز القاعدة يكتب كلًّا منهما في audit_log، والسبب في سجل الصلاحيات لا في التدقيق.
+ * حتى لمدير النظام، **ولا يمنحها المدير لنفسه** (ملحق ADR SEC-03 بتاريخ 2026-12-10): يمنحها له مدير نظام آخر.
+ * المنح والسحب ذاتيا التكرار؛ محفّز القاعدة يكتب كلًّا منهما في audit_log، والسبب (للمنح وللسحب) في سجل الصلاحيات لا في التدقيق.
+ * المنح الجديد يكتب حدث permission.granted في المعاملة نفسها، يُنبَّه به مديرو النظام غير المانح ورئيس التحرير.
  * السحب يسري عند الطلب التالي لأن الصلاحيات تُقرأ مع كل طلب.
  */
 @Controller('users/:id/permissions')
@@ -67,22 +69,41 @@ export class PermissionsController {
   async grant(@Param('id') userId: string, @Param('permission') permission: string, @Body() body: unknown, @Req() req: Request): Promise<void> {
     if (!PERMISSIONS.includes(permission as Permission)) throw ApiError.validation({ fields: ['path:permission'] });
     const { reason } = validateBody<{ reason: string }>('/users/{id}/permissions/{permission}', 'put', body);
+    const actorId = req.auth!.userId;
+    // كالحالة والأدوار ورابط إعادة التعيين: لا يغيّر المدير ما يملكه هو على نفسه
+    if (userId === actorId) throw new ApiError(403, 'forbidden_scope', 'An administrator cannot grant a permission to their own account; another administrator must.');
     await this.assertUser(userId);
-    await this.db.execute(sql`
-      INSERT INTO user_permissions (user_id, permission, granted_by, reason)
-      VALUES (${userId}::uuid, ${permission}, ${req.auth!.userId}::uuid, ${reason})
-      ON CONFLICT (user_id, permission) WHERE revoked_at IS NULL DO NOTHING`);
+    await this.db.transaction(async (tx) => {
+      const { rows } = await tx.execute<{ id: string }>(sql`
+        INSERT INTO user_permissions (user_id, permission, granted_by, reason)
+        VALUES (${userId}::uuid, ${permission}, ${actorId}::uuid, ${reason})
+        ON CONFLICT (user_id, permission) WHERE revoked_at IS NULL DO NOTHING
+        RETURNING id`);
+      // المنح القائم لا يتكرر ولا يُنبَّه به ثانية
+      const [granted] = rows;
+      if (!granted) return;
+      await writeOutboxEvent(tx, {
+        type: 'permission.granted',
+        aggregateType: 'user',
+        aggregateId: userId,
+        idempotencyKey: `permission.granted:${granted.id}`,
+        actorId,
+        payload: { user_id: userId, permission },
+      });
+    });
   }
 
   @Delete(':permission')
   @HttpCode(204)
   @Roles('system_admin')
-  async revoke(@Param('id') userId: string, @Param('permission') permission: string, @Req() req: Request): Promise<void> {
+  async revoke(@Param('id') userId: string, @Param('permission') permission: string, @Body() body: unknown, @Req() req: Request): Promise<void> {
     if (!PERMISSIONS.includes(permission as Permission)) throw ApiError.notFound();
+    // السحب يطلب سببًا كالمنح، يُحفظ مع المنحة لا في التدقيق
+    const { reason } = validateBody<{ reason: string }>('/users/{id}/permissions/{permission}', 'delete', body);
     await this.assertUser(userId);
     await this.db
       .update(userPermissions)
-      .set({ revokedAt: sql`now()`, revokedBy: req.auth!.userId })
+      .set({ revokedAt: sql`now()`, revokedBy: req.auth!.userId, revokeReason: reason })
       .where(and(eq(userPermissions.userId, userId), eq(userPermissions.permission, permission), isNull(userPermissions.revokedAt)));
   }
 
