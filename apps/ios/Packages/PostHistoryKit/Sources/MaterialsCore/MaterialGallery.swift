@@ -86,7 +86,7 @@ public enum GalleryDateRange: String, CaseIterable, Sendable { case any, today, 
 /// تحتاج إجراء (طلب تعديل أو فشل فني) · تُعالَج (فنية) · قيد المراجعة · معتمدة · مرفوضة (تحريرية) · للعرض (حقوق).
 public enum GalleryStateFilter: String, CaseIterable, Sendable { case needsAction, processing, inReview, approved, rejected, listed }
 
-public struct GalleryFilter: Equatable, Sendable {
+public struct GalleryFilter: Hashable, Sendable {
     public var quick: GalleryQuickFilter
     public var dateRange: GalleryDateRange
     public var coverageType: MaterialType?

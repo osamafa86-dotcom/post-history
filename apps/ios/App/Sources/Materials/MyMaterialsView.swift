@@ -150,217 +150,12 @@ final class MyMaterialsModel: ObservableObject {
     }
 }
 
-/// 07 · «موادي» معرضًا لا محادثة (design-brief.md §5.3؛ ADR 0089): شبكة بطاقات `MediaCard` 9:16، الأحدث أولًا، مجمّعة بعنوان
-/// التغطية (الافتراضي) أو بنوعها، ورقاقات «الكل · فيديو · صور · عاجل» فوقها، وفلاتر التاريخ والنوع والحالة في ورقة «العرض
-/// والتصفية». لكل بطاقة حالاتها الثلاث شاراتٍ منفصلة، والحسّاسة بلا معاينة سحابية (07c). السحب يحدّث، والصفحات تُحمَّل عند
-/// بلوغ آخرها. المصغّرات من نسخ الهاتف أو من مشتق `thumbnail` متحقَّق، في الذاكرة وحدها.
-struct MyMaterialsView: View {
-    @EnvironmentObject private var model: MyMaterialsModel
-    @EnvironmentObject private var queue: UploadQueueModel
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    /// الحساب يرسل من التطبيق (`SendAccess`): حساب بلا دور مراسل لا يرى زرّ الإرسال في «موادي» الفارغة بل سبب غيابه.
-    var canSend = true
-    var onNewMaterial: () -> Void = {}
-
-    @AppStorage("materials.grouping") private var groupingRaw = GalleryGrouping.coverage.rawValue
-    @State private var filter = GalleryFilter()
-    @State private var showOptions = false
-
-    private var grouping: GalleryGrouping { GalleryGrouping(rawValue: groupingRaw) ?? .coverage }
-
-    var body: some View {
-        let locals = localOriginals
-        let kind: (PostHistoryAPI.Material) -> MediaKind = { m in MaterialMedia.kind(of: m, localMimeType: locals[m.id]?.mimeType) }
-        let sections = MaterialGallery.sections(model.items, grouping: grouping, filter: filter, kind: kind)
-        // مع «الكل»: الأحدث، ثم العاجل، ثم القصص المصورة، فوق المجموعات (قرار المالك بعد بناء 19).
-        let shelves = MaterialGallery.shelves(model.items, filter: filter, kind: kind)
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: VL.Space.s6) {
-                VLFilterChips(groupLabel: "gallery.quick.label", options: GalleryQuickFilter.allCases.map { quick in
-                    (value: quick, label: Text(key: quick.textKey))
-                }, selection: $filter.quick, wraps: false)
-                notes
-                if sections.isEmpty { empty }
-                ForEach(shelves) { shelf in
-                    shelfView(shelf, locals: locals)
-                }
-                ForEach(sections) { section in
-                    sectionView(section, locals: locals)
-                }
-                if !model.reachedEnd, !model.items.isEmpty {
-                    // آخر المعرض: الصفحة التالية بالمؤشر القائم (`MaterialsFeed.loadMore`)؛ ومع فلتر يخفي ما حُمّل تُتابع الصفحات.
-                    // الطلب في مهمة يملكها النموذج، فلا يلغيه اختفاء هذا الصف ولا تحميل آخر؛ والمفتاح تقدّم الصفحات وحده.
-                    ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: VL.Size.touchMin)
-                        .task(id: model.pages) {
-                            guard !Task.isCancelled else { return }
-                            model.loadMoreIfNeeded()
-                        }
-                    if model.failed {
-                        Button("materials.loadMore") { model.loadMoreIfNeeded(retry: true) }.buttonStyle(.vlGhost)
-                    }
-                }
-            }
-            .padding(VL.Space.s5)
-        }
-        .vlScreen()
-        .navigationTitle("materials.title")
-        // عنوان سطري في الشريط كشاشة الرفع: العنوان الكبير ترك فوق الرقاقات مساحةً فارغة بلا نص (بناء 19).
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                VLIconButton(systemImage: "slider.horizontal.3", label: "gallery.options", badge: filter.sheetCount,
-                             badgeValue: Text("gallery.options.active \(filter.sheetCount)")) { showOptions = true }
-            }
-        }
-        // السحب وحده يعيد المعرض إلى أوله؛ الظهور والاستطلاع يدمجان الصفحة الأولى ويبقى الموضع والصفحات المحمّلة.
-        .refreshable { await model.refresh() }
-        .task {
-            await model.refreshIfStale()
-            // استطلاع كل 30 ثانية ما دامت الشاشة ظاهرة.
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                guard !Task.isCancelled else { break }
-                await model.poll()
-            }
-        }
-        .sheet(isPresented: $showOptions) {
-            GalleryOptionsSheet(grouping: Binding(get: { grouping }, set: { groupingRaw = $0.rawValue }), filter: $filter)
-        }
-    }
-
-    /// أصول المواد التي ما زالت نسخها على الهاتف (قراءة سجلات الطابور وحدها)، بقاعدة `LocalOriginals.find`. السجلات تُفهرس بالمادة
-    /// مرة واحدة، فلا يتكرر المرور عليها لكل مادة مع كل حدث تقدّم في الطابور.
-    private var localOriginals: [UUID: LocalOriginal] {
-        let byMaterial = Dictionary(grouping: queue.records.filter { $0.kind == .original }, by: \.materialId)
-        let copies = queue.localCopies
-        var out: [UUID: LocalOriginal] = [:]
-        for m in model.items {
-            guard let records = byMaterial[m.id] else { continue }
-            if let found = LocalOriginals.find(for: m, in: records, hasLocalCopy: { copies.contains($0.id) }) { out[m.id] = found }
-        }
-        return out
-    }
-
-    @ViewBuilder private var notes: some View {
-        if model.failed, let updated = model.lastUpdated {
-            VLNote(tone: .warn, systemImage: "clock.arrow.circlepath",
-                   text: Text("materials.stale \(VLFormat.time(updated))"), actionKey: "materials.refresh") {
-                Task { await model.refresh() }
-            }
-        }
-        if model.failed, model.lastUpdated == nil {
-            VLNote(tone: .warn, systemImage: "wifi.slash", text: Text("materials.loadFailed"))
-        }
-    }
-
-    /// 07b: مراسل بلا مواد يرى ما سيظهر هنا وزرّ الإرسال (وحساب بلا دور مراسل يرى أنه لا يرفع من التطبيق)؛ ومع فلتر لا يطابق
-    /// شيئًا يُقال ذلك ويُعرض مسحه، لكن بعد أن ينتهي التحميل وتُجلب كل الصفحات (أو يتعذّر الجلب)، لا والصفحات التالية في الطريق.
-    @ViewBuilder private var empty: some View {
-        if model.loading || model.loadingMore {
-            EmptyView()
-        } else if model.items.isEmpty {
-            if !model.failed {
-                if canSend {
-                    VLEmptyState(title: "mine.empty.title", message: "mine.empty") {
-                        Button("home.send", action: onNewMaterial).buttonStyle(.vlPrimary)
-                    }
-                } else {
-                    // لا «أرسل مادتك الأولى» لحساب لا يرفع من التطبيق.
-                    VLEmptyState(title: "send.notReporter.title", message: "send.notReporter")
-                }
-            }
-        } else if model.reachedEnd || model.failed {
-            VLEmptyState(title: "gallery.filtered.empty", message: "gallery.filtered.hint") {
-                Button("gallery.clear") { filter = GalleryFilter() }.buttonStyle(.vlOutline)
-            }
-        }
-    }
-
-    /// كما في 07: ثلاثة أعمدة على الهاتف، والبطاقة 9:16 بعرض العمود، من بداية السطر (اليمين بالعربية). بخط «إمكانية الوصول» عمودان لا
-    /// عمود واحد، فلا تصير بطاقة بلا معاينة صفحةً كاملة. وعلى الشاشة العريضة (iPad) أعمدة بعرض البطاقة نفسه تقريبًا لا بطاقات أكبر.
-    private var columns: [GridItem] {
-        let column = GridItem(.flexible(), spacing: VL.Space.s4, alignment: .top)
-        if dynamicTypeSize.isAccessibilitySize { return Array(repeating: column, count: 2) }
-        if horizontalSizeClass == .regular {
-            return [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: VL.Space.s4, alignment: .top)]
-        }
-        return Array(repeating: column, count: 3)
-    }
-
-    /// بطاقات الصفّ في عرض الصفحة كأعمدة الشبكة تحته: ثلاث على الهاتف، واثنتان بخط «إمكانية الوصول»، وأربع على الشاشة العريضة.
-    private var shelfCount: Int {
-        if dynamicTypeSize.isAccessibilitySize { return 2 }
-        return horizontalSizeClass == .regular ? 4 : 3
-    }
-
-    /// صفّ أفقي (الأحدث، العاجل، القصص المصورة): بطاقات بعرض أعمدة الشبكة تمامًا، تتمرّر أفقيًا وتستقرّ على حافة بطاقة، فلا بطاقة
-    /// مقصوصة عند السكون ولا تداخل. والعنوان تحت كل بطاقة لأن الصفّ يجمع تغطيات مختلفة.
-    private func shelfView(_ shelf: GalleryShelf, locals: [UUID: LocalOriginal]) -> some View {
-        VStack(alignment: .leading, spacing: VL.Space.s3) {
-            VStack(alignment: .leading, spacing: VL.Space.s1) {
-                Text(key: shelf.kind.textKey).vlText(.headline).foregroundStyle(Color.vl.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text("gallery.section.count \(shelf.materials.count)").vlText(.caption).foregroundStyle(Color.vl.textSecondary)
-            }
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: VL.Space.s4) {
-                    ForEach(shelf.materials, id: \.id) { m in
-                        NavigationLink(value: HomeRoute.material(m.id)) {
-                            GalleryCell(material: m, local: locals[m.id], showsTitle: true)
-                        }
-                        .buttonStyle(.plain)
-                        .containerRelativeFrame(.horizontal, count: shelfCount, spacing: VL.Space.s4)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned)
-            .scrollIndicators(.hidden)
-        }
-    }
-
-    private func sectionView(_ section: GallerySection, locals: [UUID: LocalOriginal]) -> some View {
-        VStack(alignment: .leading, spacing: VL.Space.s3) {
-            VStack(alignment: .leading, spacing: VL.Space.s1) {
-                heading(section).vlText(.headline).foregroundStyle(Color.vl.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                subtitle(section).vlText(.caption).foregroundStyle(Color.vl.textSecondary)
-            }
-            LazyVGrid(columns: columns, alignment: .leading, spacing: VL.Space.s5) {
-                ForEach(section.materials, id: \.id) { m in
-                    NavigationLink(value: HomeRoute.material(m.id)) {
-                        GalleryCell(material: m, local: locals[m.id], showsTitle: grouping == .type)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    private func heading(_ section: GallerySection) -> Text {
-        switch section.heading {
-        case .coverage(let title): return Text(verbatim: title)
-        case .type(let type?): return Text(key: type.textKey)
-        case .type(nil): return Text("gallery.section.untyped")
-        }
-    }
-
-    /// «حدث ميداني · اليوم · 3 مواد» بالعنوان، و«اليوم · 3 مواد» بالنوع.
-    private func subtitle(_ section: GallerySection) -> Text {
-        let dot = Text(verbatim: " \u{00B7} ")
-        let day: Text
-        switch GalleryDay.of(section.newest, now: Date(), calendar: .current) {
-        case .today: day = Text("gallery.day.today")
-        case .yesterday: day = Text("gallery.day.yesterday")
-        case .date(let date): day = Text(verbatim: VLFormat.day(date))
-        }
-        let count = Text("gallery.section.count \(section.materials.count)")
-        if grouping == .coverage, let type = section.primaryType {
-            return Text(key: type.textKey) + dot + day + dot + count
-        }
-        return day + dot + count
+/// يوم أحدث مادة في المجموعة بتقويم الهاتف: «اليوم» و«أمس» أو التاريخ.
+func galleryDayText(_ date: Date) -> Text {
+    switch GalleryDay.of(date, now: Date(), calendar: .current) {
+    case .today: return Text("gallery.day.today")
+    case .yesterday: return Text("gallery.day.yesterday")
+    case .date(let day): return Text(verbatim: VLFormat.day(day))
     }
 }
 
@@ -370,6 +165,9 @@ struct GalleryCell: View {
     let material: PostHistoryAPI.Material
     let local: LocalOriginal?
     var showsTitle = false
+    /// نسبة البطاقة (`MediaCard.aspect`)، والحالات مختصرة في صفوف الرئيسية.
+    var aspect: CGFloat = 9 / 16
+    var compactStates = false
 
     @EnvironmentObject private var model: MyMaterialsModel
     @State private var image: Image?
@@ -393,7 +191,8 @@ struct GalleryCell: View {
     var body: some View {
         let status = MaterialStatus(material)
         MediaCard(kind: kind == .video ? .video : .photo, thumbnail: image, duration: durationText,
-                  status: status, sensitive: material.isSensitive, title: showsTitle ? material.title : nil)
+                  status: status, sensitive: material.isSensitive, title: showsTitle ? material.title : nil,
+                  aspect: aspect, compactStates: compactStates)
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText(status))
@@ -402,7 +201,7 @@ struct GalleryCell: View {
     }
 
     /// الحسّاسة تُحمَّل صغيرة جدًا ثم تُموَّه (`MediaCard`)، فلا تفصيل يُستعاد منها؛ وغيرها بحجم البطاقة.
-    private var thumbnailPixels: CGFloat { PlaybackSourcePolicy.conceals(material, revealed: false) ? 48 : 480 }
+    private var thumbnailPixels: CGFloat { PlaybackSourcePolicy.conceals(material, revealed: false) ? 48 : 640 }
 
     private func load() async {
         switch preview {

@@ -2,12 +2,14 @@ import MaterialsCore
 import SwiftUI
 import UploadCore
 
-/// وجهات الرئيسية؛ تفاصيل المادة تُدفع من «موادي» أو من إشعار عنها.
-enum HomeRoute: Hashable { case uploads, materials, material(UUID), notifications, settings }
+/// وجهات الرئيسية: تفاصيل المادة من إشعار عنها (`material`) أو من بطاقة في المكتبة تشغّلها فورًا (`play`، ADR 0125)، وشبكة صفّ
+/// كاملًا من «الكل» (`section`).
+enum HomeRoute: Hashable { case uploads, material(UUID), play(UUID), section(LibrarySection), notifications, settings }
 
-/// 03 · الرئيسية (docs/design/specs/reporter-v2.md): التحية، وزرّ «إرسال من الميدان» كبيرًا، والمسودات، وآخر الإرسالات بحالة رفعها،
-/// و«موادي». الإرسال (04) يغطي الشاشة، والرفع (05) و«موادي» والإشعارات والإعدادات تُدفع فوقها، والإيصال (06) ورقة.
-/// مدخل «المشاركة من المعرض» يأتي مع امتداد المشاركة لاحقًا (ADR 0088)، فلا يُعرض سطره هنا قبل أن يعمل.
+/// 03 · الرئيسية مكتبة مرئية لكل الأدوار (ADR 0125، قرار المالك 2026-12-10): التحية والجرس والإعدادات، ثم للمراسل وحده زرّ «إرسال
+/// من الميدان» أصغر من قبل ومسوداته وما لم يكتمل من رفعه، ثم المكتبة (`LibraryContent`): الرقاقات وصفوف «الأحدث» و«عاجل» و«قصص
+/// مصورة» والمجموعات. الإرسال (04) يغطي الشاشة، والرفع (05) والمادة والإشعارات والإعدادات تُدفع فوقها، والإيصال (06) ورقة. مدخل
+/// «المشاركة من المعرض» يأتي مع امتداد المشاركة لاحقًا (ADR 0088).
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var queue: UploadQueueModel
@@ -20,29 +22,41 @@ struct HomeView: View {
     /// وورقةٌ تُطلب فوق غطاء يُغلق لا تظهر، وقد عُلِّم الإيصال معروضًا فلا يعود.
     @State private var sendCoverShown = false
     @State private var draftToDelete: MaterialDraft?
+    /// المكتبة: التجميع محفوظ، والرقاقة وفلاتر الورقة للجلسة (`LibraryContent`).
+    @AppStorage("materials.grouping") private var groupingRaw = GalleryGrouping.coverage.rawValue
+    @State private var filter = GalleryFilter()
+    @State private var showOptions = false
+
+    private var grouping: GalleryGrouping { GalleryGrouping(rawValue: groupingRaw) ?? .coverage }
 
     var body: some View {
+        let library = LibraryHome.header(app.sendAccess)
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: VL.Space.s6) {
+                LazyVStack(alignment: .leading, spacing: VL.Space.s6) {
                     header
-                    sendEntry
+                    if library.showsSend { sendEntry }
                     draftsSection
-                    recentSection
-                    Button("materials.title") { path.append(.materials) }.buttonStyle(.vlOutline)
+                    unfinishedUploads
+                    LibraryContent(header: library, grouping: grouping, filter: $filter, showOptions: $showOptions) { openSend() }
                 }
                 .padding(VL.Space.s5)
             }
             .vlScreen()
+            .refreshable { await materials.refresh() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: HomeRoute.self) { route in
                 switch route {
                 case .uploads: UploadsScreen()
-                case .materials: MyMaterialsView(canSend: app.canSend) { openSend() }
                 case .material(let id): MaterialDetailView(materialId: id)
+                case .play(let id): MaterialDetailView(materialId: id, autoplay: true)
+                case .section(let section): LibrarySectionView(section: section)
                 case .notifications: NotificationsView()
                 case .settings: SettingsScreen()
                 }
+            }
+            .sheet(isPresented: $showOptions) {
+                GalleryOptionsSheet(grouping: Binding(get: { grouping }, set: { groupingRaw = $0.rawValue }), filter: $filter)
             }
         }
         .tint(Color.vl.actionPrimary)
@@ -54,7 +68,8 @@ struct HomeView: View {
         }
         .sheet(item: Binding<ReceiptTarget?>(get: { sending || editingDraft != nil || sendCoverShown ? nil : queue.presentedReceipt },
                                              set: { if let target = $0 { queue.presentedReceipt = target } else { queue.receiptDismissed() } })) { target in
-            ReceiptScreen(target: target, onSendAnother: sendAfterSheet, onMyMaterials: { path = [.materials] })
+            // «موادي» هي الرئيسية نفسها الآن (ADR 0125).
+            ReceiptScreen(target: target, onSendAnother: sendAfterSheet, onMyMaterials: { path = [] })
         }
         .confirmationDialog("draft.delete.confirm.title", isPresented: Binding(get: { draftToDelete != nil }, set: { if !$0 { draftToDelete = nil } }),
                             titleVisibility: .visible, presenting: draftToDelete) { draft in
@@ -70,7 +85,7 @@ struct HomeView: View {
         }
         .onChange(of: notifications.openedMaterialId) { _, id in
             guard let id else { return }
-            path = [.materials, .material(id)]
+            path = [.material(id)]
         }
         // كل ظهور للرئيسية (ومنه عودتها بعد غطاء الإرسال) يمرّ بالباب نفسه (`RefreshGate`): لا طلب والنتيجة طازجة، ولا تكرار وطلب
         // في الطريق، ومهلة بعد الفشل. بدونه أطلقت المهمة نفسها مع ما تنشره نحو 76 زوجًا في ثانية (بناء TestFlight 13).
@@ -78,6 +93,12 @@ struct HomeView: View {
             await app.loadProfile()
             // حساسية «آخر الإرسالات» من المواد على الخادم حين تُعرف (وإلا من الإرسالة على الهاتف، وإلا تُحجب).
             await materials.refreshIfStale()
+            // استطلاع المكتبة كل 30 ثانية ما دامت الرئيسية ظاهرة.
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard !Task.isCancelled else { break }
+                await materials.poll()
+            }
         }
     }
 
@@ -97,15 +118,11 @@ struct HomeView: View {
         }
     }
 
-    /// «إرسال من الميدان» للمراسلين (الخطة؛ ADR 0011 و0088). حساب بلا دور مراسل (مشرف، منتج…) لا تُعرض له شاشة الإرسال، بل سطر
-    /// بكلمات لا تقنية؛ فلا يختار ملفًا ثم يرى «تعذّر إثبات الجهاز» عند 0%.
-    @ViewBuilder private var sendEntry: some View {
-        if app.canSend {
-            Button { openSend() } label: { Label("home.send", systemImage: "bolt.fill") }
-                .buttonStyle(VLButtonStyle(kind: .primary, size: .hero))
-        } else {
-            VLNote(tone: .muted, systemImage: "info.circle", text: Text("send.notReporter"))
-        }
+    /// «إرسال من الميدان» للمراسلين وحدهم (الخطة؛ ADR 0011 و0088)، أصغر من قبل كي تظهر المكتبة تحته دون تمرير طويل (ADR 0125).
+    /// حساب بلا دور مراسل لا يرى الزرّ ولا ملاحظة عنه هنا؛ سطرها في الإعدادات.
+    private var sendEntry: some View {
+        Button { openSend() } label: { Label("home.send", systemImage: "bolt.fill") }
+            .buttonStyle(VLButtonStyle(kind: .primary, size: .large))
     }
 
     // MARK: الرأس
@@ -182,8 +199,14 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private var recentSection: some View {
-        let recent = queue.recentOriginals
+    /// آخر الإرسالات ما لم تصل بعد (جارية أو متوقفة أو تعذّرت)، ثلاثة على الأكثر؛ ما وصل تعرضه المكتبة تحتها.
+    @ViewBuilder private var unfinishedUploads: some View {
+        let recent = Array(queue.recentOriginals.filter { rec in
+            switch rec.phase {
+            case .verified, .deduplicated: return false
+            default: return true
+            }
+        }.prefix(3))
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: VL.Space.s3) {
                 VLSectionHeader("home.recent")

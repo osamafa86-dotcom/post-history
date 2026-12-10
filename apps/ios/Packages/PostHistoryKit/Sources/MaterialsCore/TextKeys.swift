@@ -82,6 +82,6 @@ public enum TextKeys {
             + GalleryStateFilter.allCases.map(\.textKey) + GalleryShelfKind.allCases.map(\.textKey) + MaterialStatus.Track.allCases.map(\.detailKey)
             + MaterialType.allCases.map(\.textKey) + UploadFailure.allCases.map(\.textKey) + SendAccess.textKeys
         let announcements: [String] = UploadAnnouncement.allCases.map(\.textKey)
-        return screens + announcements + RemainingTime.textKeys
+        return screens + announcements + RemainingTime.textKeys + LibraryHome.textKeys
     }
 }

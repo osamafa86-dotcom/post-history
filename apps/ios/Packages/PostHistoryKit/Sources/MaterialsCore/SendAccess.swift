@@ -7,7 +7,7 @@ import PostHistoryAPI
 public enum SendAccess: Equatable, Sendable {
     /// الحساب مراسل: شاشة الإرسال ومسوداته.
     case reporter
-    /// لا دور مراسل: لا شاشة إرسال، بل سطر بكلمات لا تقنية (`notReporterKey`) عند مدخل الإرسال وفي «موادي».
+    /// لا دور مراسل: لا شاشة إرسال ولا زرّها، والرئيسية «المكتبة»؛ وسطر بكلمات لا تقنية (`notReporterKey`) في الإعدادات (ADR 0125).
     case notReporter
 
     public init(roles: [RoleName]) {
