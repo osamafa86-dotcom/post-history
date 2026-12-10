@@ -1133,8 +1133,9 @@
     "reporterOnly": "Desktop upload is for reporters, supervisors, producers and the editor in chief.",
     "files": "Files",
     "choose": "Choose files",
-    "filesHelp": "MOV, MXF, MP4, ProRes and camera stills. Each file's SHA-256 is computed in the browser before upload.",
+    "filesHelp": "MOV, MXF, MP4, ProRes and camera stills, up to 2 GiB per file. Each file's SHA-256 is computed in the browser before upload.",
     "unsupported": "Unsupported type: {name}",
+    "tooLarge": "{name} is {size}; the limit is 2 GiB per file. Split the clip into parts under 2 GiB or export it at a lower quality, then choose it again.",
     "noFiles": "Choose at least one file.",
     "pending": "Unfinished uploads",
     "pendingHelp": "Choose the same file from your computer again to resume where it stopped.",
@@ -1193,7 +1194,8 @@
       "invalid_file": "This isn't a file we accept. Choose a video or photo file from the camera.",
       "expired": "This session expired before the upload finished. Start a new upload.",
       "storage_error": "We couldn't store the file. It's not your fault. Try again shortly.",
-      "aborted": "You cancelled the upload, and we deleted what arrived."
+      "aborted": "You cancelled the upload, and we deleted what arrived.",
+      "too_large": "This file is larger than 2 GiB, the limit per file. Split the clip or export it at a lower quality, then upload it."
     },
     "resumed": "Resumed",
     "pause": "Pause",

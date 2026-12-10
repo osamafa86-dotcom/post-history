@@ -4,7 +4,7 @@ import type { Me } from "@/lib/types";
 import { hasRole } from "@/lib/review";
 import { safeMaterial } from "@/lib/privacy";
 import { materialTypes, states, uuid, dateTime } from "@/lib/query";
-import { allowedTusEndpoint, sha256Hex, uploadRoles } from "@/lib/upload-policy";
+import { allowedTusEndpoint, maxUploadBytes, sha256Hex, uploadRoles } from "@/lib/upload-policy";
 import { validMaterialTags } from "@/lib/tag-policy";
 import { requireOk, type Api } from "./auth";
 import type { WebConfig } from "./config";
@@ -60,7 +60,7 @@ export function materialInput(body: Record<string, unknown>): MaterialCreate {
 export function uploadInput(body: Record<string, unknown>): UploadSessionCreate {
   // الويب يرفع الأصل، والنسخة المُنتَجة للمسنَد إليه المادة (ADR 0104، 0105) والخادم يحكم في المهمة: لا نسخة خفيفة تُنتج في المتصفح.
   keys(body, ["material_id", "kind", "size_bytes", "filename", "mime_type", "client_sha256", "client_fingerprint"], ["material_id", "kind", "size_bytes", "filename", "client_sha256"]);
-  if (typeof body.material_id !== "string" || !uuid.test(body.material_id) || (body.kind !== "original" && body.kind !== "produced") || !Number.isSafeInteger(body.size_bytes) || Number(body.size_bytes) < 1) throw new WebError(422, "request_failed");
+  if (typeof body.material_id !== "string" || !uuid.test(body.material_id) || (body.kind !== "original" && body.kind !== "produced") || !Number.isSafeInteger(body.size_bytes) || Number(body.size_bytes) < 1 || Number(body.size_bytes) > maxUploadBytes) throw new WebError(422, "request_failed");
   if (!text(body.filename, 1, 255) || /[\u0000-\u001f/\\]/.test(body.filename) || typeof body.client_sha256 !== "string" || !sha256Hex.test(body.client_sha256)) throw new WebError(422, "request_failed");
   if (body.mime_type !== undefined && body.mime_type !== null && (typeof body.mime_type !== "string" || !/^[\w.+-]+\/[\w.+-]+$/.test(body.mime_type) || body.mime_type.length > 127)) throw new WebError(422, "request_failed");
   const fingerprint = body.client_fingerprint;

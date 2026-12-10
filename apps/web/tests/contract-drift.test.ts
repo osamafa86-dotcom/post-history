@@ -8,7 +8,7 @@ import * as buyers from "../src/lib/buyer-policy";
 import * as issued from "../src/lib/issued-licenses";
 import * as orders from "../src/lib/order-policy";
 import * as storeFormat from "../src/lib/store-format";
-import { uploadRoles } from "../src/lib/upload-policy";
+import { maxUploadBytes, uploadRoles } from "../src/lib/upload-policy";
 import { catalogRoles, licenseTypes } from "../src/server/catalog";
 import { channels, roles, ruleEvents, ruleLimits, scopeKinds } from "../src/lib/notification-policy";
 import * as license from "../src/lib/license-policy";
@@ -70,6 +70,9 @@ describe("BFF policy remains aligned with the checked-in OpenAPI contract", () =
   });
   it("opens desktop upload to exactly the roles the contract allows", () => {
     for (const [path, method] of [["/materials", "post"], ["/uploads", "post"], ["/uploads/{id}/web-ingest-token", "post"]]) expect([...uploadRoles]).toEqual(at("paths", path, method, "x-roles"));
+  });
+  it("refuses a file at selection by the contract's own size cap", () => {
+    expect(maxUploadBytes).toBe(at("components", "schemas", "UploadSessionCreate", "properties", "size_bytes", "maximum"));
   });
   it("keeps catalog roles and license types aligned with v0.3", () => {
     // أدوار المشترين (#192) تُضاف إلى x-roles قبل حساب المؤسسة في الويب (#203 بند 31)؛ الواجهة تبقى على أدوار العقد وحدها.

@@ -56,6 +56,11 @@ describe("desktop upload BFF", () => {
     const { result, calls } = await call("uploads", { user: { ...me, roles: [{ name: "system_admin", scopes: [] }] }, body: uploadBody });
     expect(result.status).toBe(403); expect(calls).toHaveLength(0);
   });
+  it("passes a file of exactly the contract cap to the API", async () => {
+    const atCap = { ...uploadBody, size_bytes: 2147483648, client_fingerprint: { size_bytes: 2147483648, head_sha256: sha, tail_sha256: sha } };
+    const { result, calls } = await call("uploads", { body: atCap, upstream: () => Response.json(created, { status: 201 }) });
+    expect(result.status).toBe(201); expect(calls).toHaveLength(1);
+  });
   it("forwards the same idempotency key and returns only the allowed tus fields", async () => {
     const key = randomUUID();
     const { result, calls } = await call("uploads", { body: uploadBody, headers: { "Idempotency-Key": key }, upstream: async r => { expect(await r.json()).toEqual(uploadBody); return Response.json(created, { status: 201 }); } });
@@ -74,6 +79,8 @@ describe("desktop upload BFF", () => {
   it.each([
     [{ kind: "proxy" }], [{ client_sha256: null }], [{ client_sha256: "A".repeat(64) }], [{ filename: "../x.mov" }], [{ size_bytes: 0 }], [{ storage_key: "x" }],
     [{ client_fingerprint: { size_bytes: 1, head_sha256: sha, tail_sha256: sha } }],
+    // فوق حدّ العقد (2 GiB) بايتًا واحدًا: لا يصل الخادم
+    [{ size_bytes: 2147483649, client_fingerprint: { size_bytes: 2147483649, head_sha256: sha, tail_sha256: sha } }],
   ])("rejects an invalid upload request %j before the API", async patch => {
     const { result, calls } = await call("uploads", { body: { ...uploadBody, ...patch } });
     expect(result.status).toBe(422); expect(calls).toHaveLength(0);

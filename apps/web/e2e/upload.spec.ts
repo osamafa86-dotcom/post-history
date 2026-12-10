@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { truncateSync, writeFileSync } from "node:fs";
 import ar from "../messages/ar.json" with { type: "json" };
 const api = "http://127.0.0.1:3201";
 type State = { state: string; receipt: string | null; ingest_tokens: number; cuts?: number; length?: number; offset?: number; patches?: number; resent?: number }[];
@@ -60,6 +60,23 @@ test("uploads a camera file in parts with a refreshed ingest token and a dropped
   expect(outgoing.every(url => url.startsWith("http://127.0.0.1:3100/") || url.startsWith(`${api}/files/`))).toBe(true);
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
   await page.screenshot({ path: ".artifacts/upload-desktop.png", fullPage: true });
+});
+
+test("a file above the 2 GiB cap is named at selection with what to do, before any material or fingerprint", async ({ page, request }, info) => {
+  await login(page);
+  await expect(page.locator("#upload-files-help")).toHaveText(ar.upload.filesHelp); expect(ar.upload.filesHelp).toContain("2 GiB");
+  // ملف متفرق على القرص: حجمه فوق الحد ببايت واحد، ولا يُقرأ منه شيء
+  const big = info.outputPath("A007C001_PRORES.MOV"); writeFileSync(big, ""); truncateSync(big, 2147483649);
+  const small = info.outputPath("A007C002.MOV"); writeFileSync(small, randomBytes(4096));
+  await page.getByLabel(ar.upload.choose).setInputFiles([big, small]);
+  const refused = page.getByTestId("upload-too-large");
+  await expect(refused).toHaveCount(1); await expect(refused).toContainText("A007C001_PRORES.MOV"); await expect(refused).toContainText("2 GiB"); await expect(refused).toContainText("2 GB");
+  // الملف الصالح وحده في الاختيار، والكبير لا يصل النموذج
+  await expect(page.locator(".upload-selection li")).toHaveCount(1); await expect(page.locator(".upload-selection")).toContainText("A007C002.MOV");
+  await describe(page);
+  await expect(page.getByTestId("upload-row")).toHaveCount(1); await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "done", { timeout: 20000 });
+  const writes = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string; body: Record<string, unknown> }[]).filter(w => w.path === "/v1/uploads");
+  expect(writes).toHaveLength(1); expect(writes[0].body.size_bytes).toBe(4096);
 });
 
 test("no material is created until the sensitivity question is answered: nothing is assumed, and «yes» asks each of the three", async ({ page, request }) => {
