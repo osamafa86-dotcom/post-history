@@ -27,6 +27,8 @@ final class FakeTransport: TusTransport, @unchecked Sendable {
     var rotateIngestTokenAfterPatches: (count: Int, to: String)?
     weak var delegate: TusTransportDelegate?
     var uploadURL = URL(string: "https://ingest.example.invalid/files/abc123")!
+    /// رمز رفع انقضى: `pre-create` يرفض الإنشاء به (403) ولا يُنشأ شيء، كما يفعل الخادم.
+    var lapsedToken: String?
 
     init(script: [Behavior] = []) { self.script = script }
 
@@ -37,6 +39,7 @@ final class FakeTransport: TusTransport, @unchecked Sendable {
             ingestTokensSeen.append(request.ingestToken)
             if let valid = validIngestToken, request.ingestToken != valid { throw TusError.authenticationRequired }
             creates.append(request)
+            if request.token == lapsedToken { throw TusError.unauthorized }
             if created { throw TusError.unauthorized }
             created = true
             uploadURL = request.endpoint.appendingPathComponent(request.metadata["upload_session_id"] ?? "abc123")
@@ -101,6 +104,8 @@ final class FakeTransport: TusTransport, @unchecked Sendable {
 final class FakeUploadAPI: UploadAPI, @unchecked Sendable {
     let lock = NSLock()
     var createBodies: [UploadSessionCreate] = []
+    /// مفتاح منع التكرار لكل `POST /uploads`.
+    var createKeys: [String] = []
     var completeCalls: [String?] = []
     var completeError: UploadAPIError?
     var createError: UploadAPIError?
@@ -113,10 +118,12 @@ final class FakeUploadAPI: UploadAPI, @unchecked Sendable {
     /// إن ضُبطت: إنشاء الجلسة يُعلَّق عندها حتى تُفتح (مسح أثناء الطلب).
     var createGate: Gate?
     let sessionId = UUID()
-    let token = "upload-token-secret"
+    /// الرمز الذي يصدره الخادم لـ `POST /uploads`، وعمره: إعادة الطلب بالمفتاح نفسه لجلسة `created` تعطي رمزًا جديدًا.
+    var token = "upload-token-secret"
+    var tokenTTL: TimeInterval = 3600
 
     func createSession(idempotencyKey: String, _ body: UploadSessionCreate) async throws -> UploadSessionCreated {
-        let gate = lock.withLock { createBodies.append(body); return createGate }
+        let gate = lock.withLock { createBodies.append(body); createKeys.append(idempotencyKey); return createGate }
         if let gate { await gate.wait() }
         try lock.withLock {
             if createFailuresBeforeSuccess > 0 { createFailuresBeforeSuccess -= 1; throw UploadAPIError.transport }
@@ -126,7 +133,7 @@ final class FakeUploadAPI: UploadAPI, @unchecked Sendable {
                                     tusEndpoint: "https://ingest.example.invalid/files/", tusMetadata: UploadSessionTusMetadata(uploadSessionId: sessionId),
                                     partSizeBytes: 16_777_216, bytesReceived: 0, ingestTokenRequired: lock.withLock { ingestTokenRequired },
                                     expiresAt: Date().addingTimeInterval(3600), createdAt: Date(),
-                                    uploadToken: token, uploadTokenExpiresAt: Date().addingTimeInterval(3600))
+                                    uploadToken: lock.withLock { token }, uploadTokenExpiresAt: Date().addingTimeInterval(lock.withLock { tokenTTL }))
     }
 
     func session(id: UUID) async throws -> UploadSession {
