@@ -7,6 +7,7 @@ import "./globals.css";
 import "./store.css";
 import "./pages.css";
 import "./desk-tools.css";
+import "./library.css";
 export const dynamic = "force-dynamic";
 /** لون شريط المتصفح للوضعين من رموز التصميم. وسم `viewport` على حاله: لا `viewport-fit` ما دامت المناطق الآمنة بلا معالجة. */
 export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: themeColor.light }, { media: "(prefers-color-scheme: dark)", color: themeColor.dark }] };

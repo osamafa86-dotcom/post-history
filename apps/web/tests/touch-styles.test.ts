@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const sheets = ["globals", "store", "pages", "desk-tools"].map(name => read(`../src/app/${name}.css`)).join("\n");
+const sheets = ["globals", "store", "pages", "desk-tools", "library"].map(name => read(`../src/app/${name}.css`)).join("\n");
 
 /** قواعد الأنماط في الأوراق مع ما يحيط بكل قاعدة من `@media` وأخواتها. */
 function rules(css: string) {

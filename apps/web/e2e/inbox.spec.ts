@@ -11,7 +11,8 @@ async function inbox(page: Page, locale: "ar" | "en" = "ar") {
   await signIn(page, "reviewer", locale); if (!page.url().endsWith("/inbox")) await page.goto(`/${locale}/inbox`);
   await expect(page.getByTestId("material-row")).toHaveCount(50);
 }
-test.beforeEach(async ({ request }) => { await request.post("http://127.0.0.1:3201/__test/reset"); });
+// صفوف الوارد في وضع القائمة (ADR 0124): الشبكة افتراضية، والقائمة خيار يبقى بسلوكه.
+test.beforeEach(async ({ request, page }) => { await request.post("http://127.0.0.1:3201/__test/reset"); await page.addInitScript(() => { try { localStorage.setItem("ph-library-view", "list"); } catch { /* تفضيل اختياري */ } }); });
 
 test("urgent material not yet received is one number: the alert, the counter and the rows its button lists, and receiving one lowers them together", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 }); await inbox(page);

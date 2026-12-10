@@ -23,6 +23,8 @@ import { ActionStatus } from "./action-status";
 import { InboxNow } from "./newsroom-board";
 import { AssignButton } from "./task-parts";
 import { untilVisible } from "@/lib/visibility";
+import { savedView, saveView, uploadProgress, type LibraryView } from "@/lib/library";
+import { LibraryGrid, LibrarySkeleton } from "./library";
 
 const dashboardRoles = ["supervisor", "producer", "editor_in_chief", "rights_officer", "system_admin"] as const;
 const filterKeys = ["priority", "technical_state", "editorial_state", "rights_state", "governorate", "shot_after", "shot_before"] as const;
@@ -40,12 +42,15 @@ const urgentWaiting = { limit: 50, priority: "urgent", editorial_state: "inbox" 
  * وصفوف بمصغّرة وشارات الحالات الثلاث منفصلة، والعاجل أولًا (شريط التنبيه فوق كل شيء، وتبويب «عاجلة»).
  * الحالات: E1 فارغ، E2 هياكل، E3 انقطاع (آخر بيانات كما هي وأفعالها معطّلة)، E4 بلا نتائج، وتعذّر التحميل في موضع القائمة.
  * البحث في الشريط العلوي، داخل الصفحة المحمّلة كما كان (العقد بلا معامل بحث).
+ * والمواد مكتبةً مرئية افتراضيًا (ADR 0124): شبكة بطاقات بملصق ومعاينة مباشرة، والقائمة خيار يُحفظ لهذا المتصفح.
  */
 export function Inbox({ locale }: { locale: Locale }) {
   const m = messages[locale], w = m.shell.inbox, [query, setQuery] = useState<MaterialQuery>({ limit: 50 }), [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [page, setPage] = useState<MaterialPage | null>(null), [error, setError] = useState(false), [invalid, setInvalid] = useState(false), [offline, setOffline] = useState(false), [unread, setUnread] = useState(0), [updated, setUpdated] = useState("");
   const [refresh, setRefresh] = useState(0), [sort, setSort] = useState<Sort>("shot_at"), [descending, setDescending] = useState(true), [formKey, setFormKey] = useState(0);
   const [type, setType] = useState(""), [filtersOpen, setFiltersOpen] = useState(false), [waiting, setWaiting] = useState<MaterialPage | null>(null);
+  // الصفحة تُرسم في المتصفح وحده بعد قراءة الجلسة، فقراءة التخزين عند أول عرض لا تخالف ما رسمه الخادم.
+  const [view, setView] = useState<LibraryView>(() => savedView());
   const { query: needle, setQuery: setNeedle } = useShellSearch(), setBadge = useInboxBadge();
   const me = useUser(), staff = hasRole(me, ...dashboardRoles), [snapshot, setSnapshot] = useState<NewsroomDashboard | null>(null), [now, setNow] = useState(0);
   // E5: الوارد لمن يقرأ المواد وحده، و403 من الخادم (نطاق تغيّر) يقول السبب بدل «تعذّر التحميل».
@@ -114,8 +119,10 @@ export function Inbox({ locale }: { locale: Locale }) {
   ];
   const lastArrival = snapshot?.recent_receipts[0]?.verified_at;
   let list: React.ReactNode;
-  if (!page) list = error || offline ? <ErrorState locale={locale} testId="inbox-error" title={w.loadFailed} retry={retry}><p>{offline ? m.offline : w.loadFailedBody}</p></ErrorState> : <><p className="visually-hidden" role="status">{m.loading}</p><ul className="inbox-rows" aria-hidden="true" data-testid="inbox-skeleton">{[0, 1, 2, 3, 4].map(i => <li key={i} className="inbox-row skeleton-row"><span className="skeleton thumb" /><span className="row-main"><span className="skeleton line wide" /><span className="skeleton line" /></span><span className="skeleton pill" /></li>)}</ul></>;
-  else if (visible.length) list = <ul className="inbox-rows">{visible.map(material => <MaterialRow key={material.id} material={material} locale={locale} now={now} disabled={disconnected} done={retry} />)}</ul>;
+  if (!page) list = error || offline ? <ErrorState locale={locale} testId="inbox-error" title={w.loadFailed} retry={retry}><p>{offline ? m.offline : w.loadFailedBody}</p></ErrorState> : <><p className="visually-hidden" role="status">{m.loading}</p>{view === "grid" ? <LibrarySkeleton testId="inbox-skeleton" /> : <ul className="inbox-rows" aria-hidden="true" data-testid="inbox-skeleton">{[0, 1, 2, 3, 4].map(i => <li key={i} className="inbox-row skeleton-row"><span className="skeleton thumb" /><span className="row-main"><span className="skeleton line wide" /><span className="skeleton line" /></span><span className="skeleton pill" /></li>)}</ul>}</>;
+  else if (visible.length) list = view === "grid" ? <LibraryGrid items={visible} locale={locale} now={now} label={m.inbox} progress={id => uploadProgress(snapshot?.uploads_in_progress, id)}
+    actions={material => <><RowReceive material={material} locale={locale} disabled={disconnected} done={retry} /><AssignButton locale={locale} material={material} compact disabled={disconnected} onAssigned={retry} /></>} />
+    : <ul className="inbox-rows">{visible.map(material => <MaterialRow key={material.id} material={material} locale={locale} now={now} disabled={disconnected} done={retry} />)}</ul>;
   else if (chips.length || cursors.length > 1) list = <EmptyState icon="search" testId="inbox-no-results" title={search ? w.noResultsFor.replace("{q}", search) : m.empty}
     actions={search && tabbed.length ? <button type="button" onClick={() => setNeedle("")}>{w.showWithoutSearch.replace("{n}", String(tabbed.length))}</button> : chips.length ? <button type="button" className="secondary" onClick={clearAll}>{w.clearAll}</button> : null}>
     <p>{search ? (tabbed.length ? w.noResultsHint.replace("{count}", plural(tabbed.length, m.counts.materials, locale)) : w.noResultsNone) : w.noFilterResults}</p></EmptyState>;
@@ -129,7 +136,8 @@ export function Inbox({ locale }: { locale: Locale }) {
     <div className="page-head inbox-head">
       <div className="inbox-title"><h1>{m.inbox}</h1>
         <p className={`live-line${disconnected ? " stale" : ""}`} aria-live="polite"><span className="live-dot" aria-hidden="true" />{disconnected ? <>{m.updated} <bdi dir="ltr">{updated ? shortTime(updated) : m.notAvailable}</bdi></> : <>{w.live}<span className="live-detail"> · {m.live}</span></>}{!disconnected && unread > 0 && <> · {m.notifications}: <b dir="ltr">{unread}</b></>}</p></div>
-      <div className="page-actions"><button type="button" className="secondary filter-toggle" aria-expanded={filtersOpen} aria-controls="inbox-filters" onClick={() => setFiltersOpen(open => !open)}><Icon name="filter" size={18} />{m.filters}</button>
+      <div className="page-actions"><div className="segmented view-toggle" role="group" aria-label={w.library.view} data-testid="view-toggle">{(["grid", "list"] as const).map(which => <button key={which} type="button" className={view === which ? "chip active" : "chip"} aria-pressed={view === which} onClick={() => { setView(which); saveView(which); }}><Icon name={which} size={16} /><span>{w.library[which]}</span></button>)}</div>
+        <button type="button" className="secondary filter-toggle" aria-expanded={filtersOpen} aria-controls="inbox-filters" onClick={() => setFiltersOpen(open => !open)}><Icon name="filter" size={18} /><span>{m.filters}</span></button>
         {staff && <Link prefetch={false} className="button secondary" href={`/${locale}/board?display=1`}>{w.openWall}</Link>}<button type="button" className="secondary refresh" aria-label={m.refresh} onClick={retry}><Icon name="refresh" size={18} /><span>{m.refresh}</span></button></div>
     </div>
     {disconnected && page && <section className="offline-banner" role="status" data-testid="offline-banner"><Icon name="offline" size={22} /><div><h2>{w.offlineTitle}</h2><p>{offline ? m.offline : w.offlineBody}</p></div><button className="secondary" onClick={retry}>{m.retry}</button></section>}

@@ -5,7 +5,8 @@ async function login(page: Page, role = "reviewer", locale: "ar" | "en" = "ar") 
   const m = locale === "ar" ? ar : en;
   await page.goto(`/${locale}/login`); await page.getByLabel(m.email).fill(`${role}@example.test`); await page.getByLabel(m.password, { exact: true }).fill("synthetic-password"); await page.getByLabel(m.totp, { exact: true }).fill("123456"); await page.getByRole("button", { name: m.signIn, exact: true }).click(); await expect(page.getByTestId("material-row")).toHaveCount(50);
 }
-test.beforeEach(async ({ request }) => { await request.post("http://127.0.0.1:3201/__test/reset"); });
+// صفوف الوارد في وضع القائمة (ADR 0124): الشبكة افتراضية، والقائمة خيار يبقى بسلوكه.
+test.beforeEach(async ({ request, page }) => { await request.post("http://127.0.0.1:3201/__test/reset"); await page.addInitScript(() => { try { localStorage.setItem("ph-library-view", "list"); } catch { /* تفضيل اختياري */ } }); });
 
 test("the inbox leads with unseen urgent material and the newsroom counters", async ({ page }) => {
   await login(page); const alert = page.getByTestId("urgent-alert");
