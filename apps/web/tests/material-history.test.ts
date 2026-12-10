@@ -49,7 +49,7 @@ describe("the material history says who and why to those who read the material",
 describe("the reasons the server itself writes are read in the page's language", () => {
   // النصوص الثابتة كما يكتبها الخادم اليوم في سجل الحالات
   const written = ["original upload received", "proxy upload received", "produced upload received", "original checksum verified", "original checksum_mismatch", "original invalid_file",
-    "original storage_error", "original aborted: access revoked", "original upload cancelled by its owner", "edited after approval", "reserved for production", "acknowledged from notification"];
+    "original storage_error", "original aborted: access revoked", "original upload cancelled by its owner", "original upload restarted", "edited after approval", "reserved for production", "acknowledged from notification"];
   it("words every fixed reason in both languages, each with its own sentence", () => {
     for (const [locale, m] of [["ar", ar], ["en", en]] as const) {
       const shown = written.map(reason => historyNote(reason, locale));

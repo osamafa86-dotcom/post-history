@@ -242,6 +242,7 @@
       "storageError": "The original could not be read from storage",
       "accessRevoked": "The upload was stopped because its owner's access was revoked",
       "cancelledByOwner": "The material's owner cancelled the original's upload",
+      "originalRestarted": "A new original upload started after the previous one failed",
       "editedAfterApproval": "Its details were edited after approval",
       "reservedForProduction": "Reserved for production",
       "acknowledgedFromNotification": "Acknowledged from the notification"

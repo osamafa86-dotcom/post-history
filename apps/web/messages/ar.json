@@ -242,6 +242,7 @@
       "storageError": "تعذّرت قراءة الملف الأصلي من التخزين",
       "accessRevoked": "أُوقف الرفع لأن وصول صاحبه أُبطل",
       "cancelledByOwner": "ألغى صاحب المادة رفع الملف الأصلي",
+      "originalRestarted": "بدأ رفع ملف أصلي جديد بعد تعذّر الأول",
       "editedAfterApproval": "عُدّلت بياناتها بعد الاعتماد",
       "reservedForProduction": "حُجزت للإنتاج",
       "acknowledgedFromNotification": "إقرار اطّلاع من التنبيه"

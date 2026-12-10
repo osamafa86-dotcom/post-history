@@ -52,7 +52,7 @@ export function actorLabel(record: Pick<TransitionRecord, "actor_id" | "actor_na
 const SYSTEM_NOTES = {
   "original upload received": "originalReceived", "proxy upload received": "proxyReceived", "produced upload received": "producedReceived",
   "original checksum verified": "checksumVerified", "original checksum_mismatch": "checksumMismatch", "original invalid_file": "invalidFile", "original storage_error": "storageError",
-  "original aborted: access revoked": "accessRevoked", "original upload cancelled by its owner": "cancelledByOwner",
+  "original aborted: access revoked": "accessRevoked", "original upload cancelled by its owner": "cancelledByOwner", "original upload restarted": "originalRestarted",
   "edited after approval": "editedAfterApproval", "reserved for production": "reservedForProduction", "acknowledged from notification": "acknowledgedFromNotification",
 } as const;
 export function historyNote(reason: string, locale: Locale): string {
