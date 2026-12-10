@@ -5,7 +5,7 @@
 // field-network-upload is "field": stage (a) (efficiency against Mathis, zero bytes lost on resume) is measured by tools/netlab,
 // stage (b) is 1 GB on a real device and network (field/field-upload-1gb.md); this script stays a stub.
 export const CATALOG = [
-  { name: "upload-resume", mode: "automated", criterion: "ملف 5 غيغابايت مع ثلاثة انقطاعات وتبديل شبكة؛ استكمال الأجزاء الناقصة وحدها وتطابق البصمة الكاملة على الخادم، دون تكرار" },
+  { name: "upload-resume", mode: "automated", criterion: "ملف بحدّ العقد للملف الواحد (2 GiB، ADR 0123) مع ثلاثة انقطاعات وتبديل شبكة؛ استكمال الأجزاء الناقصة وحدها وتطابق البصمة الكاملة على الخادم، دون تكرار" },
   { name: "field-network-upload", mode: "field", criterion: "ملف 1 غيغابايت على رابط رفع بسرعة 0.5 ميغابت/ث مع فقد حزم 30% وانقطاع كل دقيقتين؛ يتقدم الرفع ويكتمل، ويُسجَّل توزيع نافذة الاتصال المتواصل لكل مسار (tusd والمباشر)" },
   { name: "force-quit-restart", mode: "field", criterion: "على أجهزة فعلية: استئناف من آخر ما وصل بعد إغلاق التطبيق قسرًا، ونفاد البطارية، وإعادة التشغيل، وهاتف بمساحة حرة أقل من 1 غيغابايت" },
   { name: "concurrent-load", mode: "automated", criterion: "60 رفعًا متزامنًا بملفات 2 غيغابايت؛ لا تدهور في زمن الإشعار ولا في القرص المؤقت لخادم الرفع إن وُجد" },

@@ -15,12 +15,12 @@ import { fileURLToPath } from "node:url";
 const quiet = async (fn) => { const l = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = l; } };
 const env = (url) => ({ UPLOAD_ENDPOINT: url, UPLOAD_SIZE_MB: "12", UPLOAD_CHUNK_MB: "2" });
 
-test("upload-resume succeeds against a conforming server (partial below the 5 GiB gate size) with a valid measurement", async () => {
+test("upload-resume succeeds against a conforming server (partial below the 2 GiB gate size) with a valid measurement", async () => {
   const s = await startMockTus();
   const { code, doc } = await quiet(() => uploadResume(["--dry-run"], env(s.url)));
   s.close();
   assert.equal(code, 0);
-  assert.equal(doc.result, "partial", "12 MiB is below the 5 GiB criterion, so it cannot claim pass");
+  assert.equal(doc.result, "partial", "12 MiB is below the 2 GiB criterion, so it cannot claim pass");
   assert.equal(doc.metrics.interruptions, 3);
   assert.equal(doc.metrics.restarts_from_zero, 0);
   assert.equal(doc.metrics.sha256_match, true);

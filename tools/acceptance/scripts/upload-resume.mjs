@@ -1,6 +1,6 @@
 // upload-resume: interrupted upload resumes with only the missing parts and the full SHA-256 matches on the server.
-// Plan row "استئناف الرفع" (5 GiB, three interruptions, network switch). CI runs a small file against the local tusd;
-// the full-size run is `UPLOAD_SIZE_MB=5120` against the compose stack and is what the gate result must come from.
+// Plan row "استئناف الرفع" (a file at the contract cap, 2 GiB per ADR 0123, three interruptions, network switch). CI runs a small file against the local tusd;
+// the full-size run is `UPLOAD_SIZE_MB=2048` against the compose stack and is what the gate result must come from.
 //   UPLOAD_ENDPOINT=http://127.0.0.1:8080/files/  UPLOAD_SIZE_MB=64  UPLOAD_CHUNK_MB=4  UPLOAD_INTERRUPTIONS=3
 // Hash verification: when tusd runs with -disable-download (the compose stack) it cannot be read back over HTTP, so with
 //   UPLOAD_S3_ENDPOINT UPLOAD_S3_ACCESS_KEY UPLOAD_S3_SECRET_KEY UPLOAD_S3_BUCKET [UPLOAD_S3_PREFIX]
@@ -88,8 +88,8 @@ export async function run(argv = process.argv.slice(2), env = process.env) {
     const verified = Boolean(remote.sha256);
     if (!verified) console.log(`SHA-256 not verified (${hashSource}): ${remote.status}`);
 
-    // the row is a 5 GiB criterion: a smaller file proves the mechanism, not the gate
-    const fullSize = sizeMb >= 5120;
+    // the row is a file at the 2 GiB contract cap (ADR 0123): a smaller file proves the mechanism, not the gate
+    const fullSize = sizeMb >= 2048;
     finish(doc, problems.length ? "fail" : verified && fullSize ? "pass" : "partial", {
       interruptions: up.interruptions,
       network_switches_simulated: up.networkSwitches,
@@ -105,7 +105,7 @@ export async function run(argv = process.argv.slice(2), env = process.env) {
       protocol_violations: up.violations.length,
       hash_source: hashSource,
     }, [`تبديل الشبكة هنا إعادة بناء مجمّع الاتصالات على الجهاز نفسه؛ تغيّر العنوان الحقيقي يقيسه netlab والاختبار الميداني`,
-        sizeMb < 5120 ? `الحجم ${sizeMb} ميغابايت للتحقق الآلي؛ معيار البوابة ملف 5 غيغابايت (UPLOAD_SIZE_MB=5120)` : null,
+        sizeMb < 2048 ? `الحجم ${sizeMb} ميغابايت للتحقق الآلي؛ معيار البوابة ملف بحدّ العقد 2 GiB (UPLOAD_SIZE_MB=2048، ADR 0123)` : null,
         verified ? null : "لم تُتحقق البصمة: الخادم لا يقدّم GET ولا إعدادات S3",
         env.UPLOAD_ENV_NOTE ?? null].filter(Boolean).join("؛ "));
     if (args["dry-run"]) writeResult(doc, { dryRun: true });

@@ -11,8 +11,8 @@ CI يشغّل الاختبارات بأحجام صغيرة تثبت الآلية
 ## الأوامر
 
 ```bash
-# استئناف الرفع: 5 غيغابايت، ثلاثة انقطاعات، البصمة من MinIO (tusd بلا تنزيل)
-UPLOAD_ENDPOINT=http://127.0.0.1:8080/files/ UPLOAD_SIZE_MB=5120 \
+# استئناف الرفع: ملف بحدّ العقد 2 GiB (ADR 0123)، ثلاثة انقطاعات، البصمة من MinIO (tusd بلا تنزيل)
+UPLOAD_ENDPOINT=http://127.0.0.1:8080/files/ UPLOAD_SIZE_MB=2048 \
 UPLOAD_S3_ENDPOINT=http://127.0.0.1:9000 UPLOAD_S3_ACCESS_KEY=$S3_ACCESS_KEY UPLOAD_S3_SECRET_KEY=$S3_SECRET_KEY \
 UPLOAD_S3_BUCKET=$S3_BUCKET_UPLOADS UPLOAD_S3_PREFIX=$TUSD_OBJECT_PREFIX node run.mjs upload-resume
 
@@ -21,7 +21,7 @@ LOAD_MODE=tus LOAD_TUS_ENDPOINT=http://127.0.0.1:8080/files/ LOAD_CONCURRENCY=60
 LOAD_API_URL=… LOAD_TOKENS=… HOOK_BASE_URL=… HOOK_TOKEN=… S3_ENDPOINT=… S3_ACCESS_KEY=… S3_SECRET_KEY=… node run.mjs concurrent-load
 ```
 
-`UPLOAD_SIZE_MB=5120` وحده يرفع نتيجة `upload-resume` إلى `pass` إن تحقق كل شيء. أما `concurrent-load` فيبقى `partial` ما لم يُقَس قرص خادم الرفع المؤقت (لا أداة له بعد)، ومعيار «لا تدهور» افتراضي من الجودة (انظر رأس السكربت) إلى أن تحدد الخطة رقمًا.
+`UPLOAD_SIZE_MB=2048` وحده يرفع نتيجة `upload-resume` إلى `pass` إن تحقق كل شيء. أما `concurrent-load` فيبقى `partial` ما لم يُقَس قرص خادم الرفع المؤقت (لا أداة له بعد)، ومعيار «لا تدهور» افتراضي من الجودة (انظر رأس السكربت) إلى أن تحدد الخطة رقمًا.
 
 ## ما جُرِّب
 
