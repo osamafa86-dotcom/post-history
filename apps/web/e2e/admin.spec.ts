@@ -80,11 +80,17 @@ test("A2 merges a reporter tag into its suggested twin after a confirmation that
   await page.screenshot({ path: ".artifacts/a2-tags-ar.png", fullPage: true });
 });
 
-// شبكة توزيع ضاغطة بين المتصفح والـBFF تُضعف ETag (ADR 0103، ملحق الوسم الضعيف): يحاكيها الاعتراض هنا، والكتابة تمرّ بوسم قوي.
-test("A2 suggested list still saves when a compressing proxy weakens the ETag", async ({ page }) => {
+// ما بين المتصفح والـBFF يغيّر ETag (ADR 0103، ملحق الوسم الضعيف): شبكة التوزيع تُضعفه (`W/"3"`)، ومُرمِّز الحافة يُلحق به
+// اسم الترميز (`"3-gzip"`) وقد يُضعَف بعده (`W/"3-gzip"`). يحاكيها الاعتراض هنا، والكتابة تمرّ بوسم قوي في كل شكل.
+const edgeShapes: [string, (tag: string) => string][] = [
+  ["a weakened tag", tag => `W/${tag}`],
+  ["an encoder suffix", tag => tag.replace(/\x22$/, "-gzip\x22")],
+  ["a weakened encoder suffix", tag => `W/${tag.replace(/\x22$/, "-gzip\x22")}`],
+];
+for (const [shape, change] of edgeShapes) test(`A2 suggested list still saves when the edge sends ${shape}`, async ({ page }) => {
   await page.route("**/api/bff/tag-suggestions", async route => {
     const response = await route.fetch(), tag = response.headers()["etag"];
-    await route.fulfill({ response, headers: { ...response.headers(), ...(tag ? { etag: `W/${tag}` } : {}) } });
+    await route.fulfill({ response, headers: { ...response.headers(), ...(tag ? { etag: change(tag) } : {}) } });
   });
   await login(page, "admin", "en"); await page.getByRole("link", { name: en.tags.nav, exact: true }).click();
   const panel = page.getByTestId("suggestions"); await expect(panel.getByTestId("suggestion")).toHaveCount(6);
