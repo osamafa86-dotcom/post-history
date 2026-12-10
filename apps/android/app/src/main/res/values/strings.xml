@@ -198,6 +198,12 @@
     <string name="wipe_target_other">عنصر آخر</string>
     <string name="home_materials">موادي</string>
     <string name="materials_title">موادي</string>
+    <string name="library_title">المكتبة</string>
+    <string name="library_see_all">الكل</string>
+    <string name="library_see_all_in">عرض الكل: %1$s</string>
+    <string name="library_empty_title">لا مواد بعد</string>
+    <string name="library_empty_body">المواد التي يتاح لك الاطلاع عليها تظهر هنا حين تصل.</string>
+    <string name="settings_not_reporter">هذا الحساب لا يرفع مواد؛ الرفع من التطبيق لحسابات المراسلين.</string>
     <string name="materials_refresh">تحديث</string>
     <string name="materials_loading">جارٍ التحميل…</string>
     <string name="materials_more">المزيد</string>

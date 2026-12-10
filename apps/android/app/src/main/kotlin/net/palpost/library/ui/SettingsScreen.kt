@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 import net.palpost.library.AppContainer
 import net.palpost.library.PostHistoryApp
 import net.palpost.library.R
+import net.palpost.library.core.materials.LibraryHome
 import net.palpost.library.api.models.DisplayName
 import net.palpost.library.api.models.Me
 import net.palpost.library.push.Push
@@ -192,6 +193,10 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onSetup: () -> U
                     Text(me.email, style = Vl.text.body, color = Vl.colors.textSecondary)
                     val roles = me.roles.map { roleLabel(it.name) }
                     Text(if (roles.isEmpty()) stringResource(R.string.home_no_roles) else stringResource(R.string.home_roles, roles.joinToString("، ")), style = Vl.text.caption, color = Vl.colors.textSecondary)
+                    // Not a reporter: one small line here instead of a note on home, which is the library for every role (ADR 0125).
+                    if (!LibraryHome.header(me.roles.map { it.name.value }).showsSend) {
+                        Text(stringResource(R.string.settings_not_reporter), style = Vl.text.caption, color = Vl.colors.textSecondary)
+                    }
                 } ?: Text(stringResource(R.string.home_loading), style = Vl.text.body, color = Vl.colors.textSecondary)
             }
             FieldLabel(stringResource(R.string.settings_display_name))

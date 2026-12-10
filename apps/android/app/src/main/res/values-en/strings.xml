@@ -183,6 +183,12 @@
     <string name="wipe_target_other">Other item</string>
     <string name="home_materials">My materials</string>
     <string name="materials_title">My materials</string>
+    <string name="library_title">Library</string>
+    <string name="library_see_all">See all</string>
+    <string name="library_see_all_in">See all: %1$s</string>
+    <string name="library_empty_title">No materials yet</string>
+    <string name="library_empty_body">The materials you can see appear here as they arrive.</string>
+    <string name="settings_not_reporter">This account doesn\'t upload materials; uploading from the app is for reporter accounts.</string>
     <string name="materials_refresh">Refresh</string>
     <string name="materials_loading">Loading…</string>
     <string name="materials_more">More</string>

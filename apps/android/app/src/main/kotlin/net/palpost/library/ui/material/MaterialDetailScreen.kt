@@ -170,7 +170,10 @@ class MaterialDetailViewModel(private val container: AppContainer, private val i
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MaterialDetailScreen(container: AppContainer, materialId: String, onBack: () -> Unit, onReceipt: (String) -> Unit, onReplacement: (String) -> Unit) {
+fun MaterialDetailScreen(
+    container: AppContainer, materialId: String, onBack: () -> Unit, onReceipt: (String) -> Unit, onReplacement: (String) -> Unit,
+    play: Boolean = false,
+) {
     val id = UUID.fromString(materialId)
     val vm: MaterialDetailViewModel = viewModel(key = "detail-$materialId", factory = viewModelFactory { initializer { MaterialDetailViewModel(container, id) } })
     val snapshot by vm.materials.collectAsStateWithLifecycle()
@@ -184,7 +187,9 @@ fun MaterialDetailScreen(container: AppContainer, materialId: String, onBack: ()
     var revealed by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf<Track?>(null) }
-    val handoff = remember(materialId) { PlayerHandoff() }
+    // [play]: opened from a library card whose ready video starts at once, with sound (ADR 0125, `LibraryTap`). A sensitive one is
+    // never asked to; and even so, its player is not composed until an explicit «Play» reveals it.
+    val handoff = remember(materialId) { PlayerHandoff().also { it.playing = play } }
     BackHandler(enabled = fullscreen) { fullscreen = false }
     val context = LocalContext.current
     val records = localRecords(rows, scope)
