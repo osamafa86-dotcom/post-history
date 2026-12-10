@@ -437,6 +437,8 @@ public actor UploadEngine: TusTransportDelegate {
         busy.insert(id)
         defer { busy.remove(id) }
         let generation = wipeGeneration
+        // رمز الرفع جُدِّد مرة في هذه الخطوة: رفضٌ ثانٍ للإنشاء نهائي.
+        var renewedToken = false
         while var rec = records[id], !rec.phase.isTerminal, rec.isPaused != true {
             do {
                 switch rec.phase {
@@ -451,8 +453,7 @@ public actor UploadEngine: TusTransportDelegate {
                     if mustYieldToProxy(rec) { releaseSlot(id); park(rec); return }
                     try requireOwner(rec)
                     guard takeSlot(rec) else { return }
-                    let body = UploadSessionCreate(materialId: rec.materialId, kind: rec.kind, sizeBytes: Int(rec.sizeBytes), filename: rec.filename, mimeType: rec.mimeType, proxyMode: rec.proxyMode, clientSha256: rec.sha256Hex)
-                    let created = try await api.createSession(idempotencyKey: rec.createIdempotencyKey, body)
+                    let created = try await api.createSession(idempotencyKey: rec.createIdempotencyKey, Self.sessionBody(rec))
                     // مُسح الطابور أو أُلغي السجل أثناء الطلب: لا رمز رفع ولا سجل يُكتب له. والجلسة التي أنشأها هذا الطلب لسجل
                     // ألغاه المراسل لا تفلت من الإجهاض (الإلغاء لم يرها).
                     guard isCurrent(id, generation) else {
@@ -461,13 +462,9 @@ public actor UploadEngine: TusTransportDelegate {
                         }
                         return
                     }
-                    guard let endpoint = URL(string: created.tusEndpoint) else { throw UploadError.invalidEndpoint }
+                    let remote = try Self.remoteSession(created)
                     try secrets.setToken(created.uploadToken, for: rec.id)
-                    var metadata = created.tusMetadata.additionalProperties
-                    metadata["upload_session_id"] = created.tusMetadata.uploadSessionId.uuidString.lowercased()
-                    rec.remote = RemoteSession(uploadSessionId: created.id, tusEndpoint: endpoint, tusMetadata: metadata, partSizeBytes: Int64(created.partSizeBytes),
-                                               checksumAlgorithm: (created.checksumAlgorithm ?? .sha256).rawValue, expiresAt: created.expiresAt, uploadTokenExpiresAt: created.uploadTokenExpiresAt,
-                                               ingestTokenRequired: created.ingestTokenRequired)
+                    rec.remote = remote
                     rec.chunkSizeBytes = policy.chunkSize(background: env.isBackground(), measuredUplinkBytesPerSecond: env.uplinkBytesPerSecond())
                     setPhase(&rec, .creatingUpload)
                 case .creatingUpload:
@@ -487,8 +484,39 @@ public actor UploadEngine: TusTransportDelegate {
                         // ضاع رد الإنشاء (انقطاع أو قتل التطبيق بعد الإرسال): الخادم حجز الجلسة في pre-create ويرفض إنشاءً ثانيًا بالرمز نفسه.
                         // الرابط حتمي (نقطة tus + معرّف الجلسة، لأن ChangeFileInfo.ID = معرّف الجلسة)، فيُسأل عنه HEAD ويُستأنف منه.
                         let deterministic = Self.deterministicUploadURL(endpoint: remote.tusEndpoint, sessionId: remote.uploadSessionId)
-                        rec.confirmedOffset = try await transport.currentOffset(uploadURL: deterministic, token: uploadToken, ingestToken: ingestToken)
-                        rec.tusUploadURL = deterministic
+                        do {
+                            rec.confirmedOffset = try await transport.currentOffset(uploadURL: deterministic, token: uploadToken, ingestToken: ingestToken)
+                            rec.tusUploadURL = deterministic
+                        } catch TusError.gone {
+                            // رُفض الإنشاء ولا رفع خلفه: رمز الرفع انقضى قبل أن يوجد الرفع (pre-create وحده يطلبه؛ HEAD وPATCH لا). لا فشل،
+                            // بل `POST /uploads` من جديد بمفتاح السجل نفسه، فيعطي الخادم رمزًا جديدًا للجلسة نفسها ما دامت `created`، ثم
+                            // الإنشاء مرة أخرى؛ كما في أندرويد (ADR 0010، تعديل 2026-12-10). الحكم للخادم لا لساعة الهاتف: هاتف ساعته
+                            // متقدمة يرى كل رمز منقضيًا. والرمز المجدَّد إن رُفض هو أيضًا، أو ردّ 409 (الجلسة تجاوزت `created` بلا رفع)،
+                            // فالسجل منتهٍ، لا تجديد بلا نهاية.
+                            guard isCurrent(id, generation) else { return }
+                            guard !renewedToken else { setPhase(&rec, .failed(.expired)); continue }
+                            renewedToken = true
+                            try requireOwner(rec)
+                            let renewed: UploadSessionCreated
+                            do {
+                                renewed = try await api.createSession(idempotencyKey: rec.createIdempotencyKey, Self.sessionBody(rec))
+                            } catch UploadAPIError.conflict {
+                                guard isCurrent(id, generation) else { return }
+                                setPhase(&rec, .failed(.expired)); continue
+                            }
+                            guard isCurrent(id, generation) else {
+                                // مفتاح نسيه الخادم أعطى جلسة جديدة لسجل أُلغي أثناء الطلب: لا تفلت من الإجهاض.
+                                if renewed.id != remote.uploadSessionId, generation == wipeGeneration, records[id].map({ $0.phase == .cancelled }) ?? true {
+                                    await keepAbort(sessionId: renewed.id, owner: rec.ownerAccount, record: id)
+                                }
+                                return
+                            }
+                            let fresh = try Self.remoteSession(renewed)
+                            try secrets.setToken(renewed.uploadToken, for: rec.id)
+                            rec.remote = fresh
+                            save(rec)
+                            continue
+                        }
                     }
                     guard isCurrent(id, generation) else { return }
                     setPhase(&rec, .transferring)
@@ -855,6 +883,21 @@ public actor UploadEngine: TusTransportDelegate {
     }
 
     private func emit(_ event: UploadEvent) { subscribers.values.forEach { $0.yield(event) } }
+
+    /// جسم `POST /uploads` للسجل: هو نفسه في كل استدعاء، فإعادته بمفتاح السجل طلب واحد عند الخادم.
+    static func sessionBody(_ rec: UploadRecord) -> UploadSessionCreate {
+        UploadSessionCreate(materialId: rec.materialId, kind: rec.kind, sizeBytes: Int(rec.sizeBytes), filename: rec.filename, mimeType: rec.mimeType,
+                            proxyMode: rec.proxyMode, clientSha256: rec.sha256Hex)
+    }
+
+    static func remoteSession(_ created: UploadSessionCreated) throws -> RemoteSession {
+        guard let endpoint = URL(string: created.tusEndpoint) else { throw UploadError.invalidEndpoint }
+        var metadata = created.tusMetadata.additionalProperties
+        metadata["upload_session_id"] = created.tusMetadata.uploadSessionId.uuidString.lowercased()
+        return RemoteSession(uploadSessionId: created.id, tusEndpoint: endpoint, tusMetadata: metadata, partSizeBytes: Int64(created.partSizeBytes),
+                             checksumAlgorithm: (created.checksumAlgorithm ?? .sha256).rawValue, expiresAt: created.expiresAt,
+                             uploadTokenExpiresAt: created.uploadTokenExpiresAt, ingestTokenRequired: created.ingestTokenRequired)
+    }
 
     /// رابط رفع tus الذي يثبّته الخادم في `pre-create`: `<tus_endpoint><upload_session_id>`.
     public static func deterministicUploadURL(endpoint: URL, sessionId: UUID) -> URL {
