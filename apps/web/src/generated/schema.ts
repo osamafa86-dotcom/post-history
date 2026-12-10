@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * دخول بكلمة المرور ثم رمز TOTP
-         * @description المصادقة الثنائية إلزامية لكل الطاقم بعد التفعيل؛ غياب `totp_code` لحساب مفعَّل يعيد `401 totp_required` (لا يُعاد إلا بعد التحقق من كلمة المرور وضمن حد المعدل). البريد غير الموجود وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. كلمة المرور الصحيحة لحساب فاعل لم يكتمل تفعيله أو إعادة تعيينه («إعادة تعيين إلزامية»: رابطه لم يُكمَل حتى `/auth/totp/confirm`) تعيد `401 activation_incomplete`، فيعرف صاحبه أن يفتح رابطه نفسه مرة أخرى أو يطلب رابطًا جديدًا؛ لا يُعاد إلا بعد التحقق من كلمة المرور، ولا يُعدّ فشلًا، ولا يفتح جلسة. الجلسة تحمل رمز وصول قصير العمر ورمز تحديث. حدود المعدل (ADR 0117): بالعنوان (IPv6 مجمَّعًا على `/64`)، وبعدّادَي فشل لكل حساب مستقلين عن العنوان، واحد لكلمة المرور وآخر لرمز TOTP، بتأخير يتضاعف بعد عدد من المحاولات المجانية حتى سقف؛ والبريد غير الموجود يُعدّ ويُؤخَّر كالموجود فلا يُستدل بـ `429` على وجود حساب. رمز TOTP المقبول لا يُقبل ثانية في خطوته الزمنية لهذا الحساب (يُرفض كالخاطئ).
+         * @description المصادقة الثنائية إلزامية لكل الطاقم بعد التفعيل؛ غياب `totp_code` لحساب مفعَّل يعيد `401 totp_required` (لا يُعاد إلا بعد التحقق من كلمة المرور وضمن حد المعدل). البريد غير الموجود وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. كلمة المرور التي عيّنها صاحب حساب فاعل بخطوة رابطه (`/auth/recovery/complete`) ولم يؤكد بعد بـ `/auth/totp/confirm` تعيد `401 activation_incomplete`، فيعرف أن يفتح رابطه نفسه مرة أخرى أو يطلب رابطًا جديدًا؛ لا يُعاد إلا بعد التحقق من كلمة المرور، ولا يُعدّ فشلًا، ولا يفتح جلسة. وكلمة المرور القديمة لحساب في «إعادة تعيين إلزامية» قبل خطوة رابطه `401 unauthorized` كالخاطئة، فمن يعرفها لا يعرف بها أن الحساب في إعادة تعيين. الجلسة تحمل رمز وصول قصير العمر ورمز تحديث. حدود المعدل (ADR 0117): بالعنوان (IPv6 مجمَّعًا على `/64`)، وبعدّادَي فشل لكل حساب مستقلين عن العنوان، واحد لكلمة المرور وآخر لرمز TOTP، بتأخير يتضاعف بعد عدد من المحاولات المجانية حتى سقف؛ والبريد غير الموجود يُعدّ ويُؤخَّر كالموجود فلا يُستدل بـ `429` على وجود حساب. رمز TOTP المقبول لا يُقبل ثانية في خطوته الزمنية لهذا الحساب (يُرفض كالخاطئ).
          */
         post: operations["login"];
         delete?: never;
@@ -565,13 +565,13 @@ export interface paths {
         get?: never;
         /**
          * منح صلاحية مستقلة لمستخدم بعينه (مدير النظام)
-         * @description المنح لا يأتي من الدور؛ مدير النظام يمنحه صراحة حتى لنفسه. ذاتي التكرار: المنح القائم يعيد `204` نفسها. يُسجَّل في سجل التدقيق من منح ولمن ومتى ولماذا.
+         * @description المنح لا يأتي من الدور؛ مدير النظام يمنحه صراحة لحساب غيره، **ولا يمنحه لنفسه** (`403 forbidden_scope`، كما في حالة الحساب وأدواره ورابط إعادة تعيينه): يمنحه له مدير نظام آخر. ذاتي التكرار: المنح القائم يعيد `204` نفسها بلا أثر. يُسجَّل في سجل التدقيق من منح ولمن ومتى، والسبب في سجل الصلاحيات. والمنح الجديد يُطلق حدث `permission.granted` (الحساب والصلاحية، والمانح في `actor_id`) يُنبَّه به مديرو النظام الفاعلون غير المانح ورئيس التحرير، بعنوان يسمّي الحساب الممنوح والصلاحية والمانح بأسماء العمل (أو «حساب» وأول ثمانية من المعرّف لمن لا اسم له)، بلا بريد ولا اسم حقيقي ولا سبب.
          */
         put: operations["grantPermission"];
         post?: never;
         /**
          * سحب صلاحية مستقلة (مدير النظام)
-         * @description السحب يسري عند الطلب التالي. ذاتي التكرار. يُسجَّل في سجل التدقيق.
+         * @description السحب يسري عند الطلب التالي. ذاتي التكرار: ما لم يكن ممنوحًا يعيد `204` بلا أثر. يطلب سببًا كالمنح، يُحفظ مع المنحة في سجل الصلاحيات لا في تفاصيل التدقيق؛ غيابه `422 validation_failed`. يُسجَّل في سجل التدقيق. لمدير النظام أن يسحب صلاحية يحملها هو.
          */
         delete: operations["revokePermission"];
         options?: never;
@@ -4654,7 +4654,7 @@ export interface components {
             totp_enabled: boolean;
             /** Format: date-time */
             created_at: string;
-            /** @description بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). `false` للدعوة المتعارضة التي لا حساب لها بعد */
+            /** @description بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). والدعوة المتعارضة `true` كأي مدعو، فلا يتميّز ردّها عن دعوة جديدة */
             activation_pending?: boolean;
         };
         /**
@@ -5581,7 +5581,7 @@ export interface components {
             /** @description تسلسلي متزايد (رقم الصف في جدول Outbox) بصيغة نصية؛ يُستخدم مؤشرًا في `after` */
             id: string;
             /** @enum {string} */
-            type: "material.created" | "material.urgent_received" | "material.updated" | "material.version_created" | "material.technical_transition" | "material.editorial_transition" | "material.rights_transition" | "material.acknowledged" | "material.change_requested" | "material.accepted_for_production" | "material.reserved" | "material.released" | "material.contributors_set" | "material.published" | "material.rejected" | "material.accepted" | "material.resubmitted" | "upload.started" | "upload.progress" | "upload.proxy_received" | "upload.original_received" | "upload.verified" | "upload.deduplicated" | "upload.failed" | "form.published" | "ai.draft_ready" | "notification.escalated" | "auth.recovery_requested" | "auth.recovery_approved" | "user.status_changed" | "auth.recovery_completed" | "export.requested" | "setting.changed" | "catalog.listing_changed" | "license.delivery_requested" | "order.status_changed" | "license.issued" | "license.revoked" | "payout.status_changed" | "render.requested" | "render.started" | "render.completed" | "render.failed" | "assignment.created" | "assignment.state_changed" | "tag.suggestions_changed" | "tag.rewritten" | "platform_settings.changed" | "user.roles_changed" | "buyer_organization.status_changed" | "auth.passkey_added" | "auth.passkey_revoked" | "auth.recovery_codes_generated";
+            type: "material.created" | "material.urgent_received" | "material.updated" | "material.version_created" | "material.technical_transition" | "material.editorial_transition" | "material.rights_transition" | "material.acknowledged" | "material.change_requested" | "material.accepted_for_production" | "material.reserved" | "material.released" | "material.contributors_set" | "material.published" | "material.rejected" | "material.accepted" | "material.resubmitted" | "upload.started" | "upload.progress" | "upload.proxy_received" | "upload.original_received" | "upload.verified" | "upload.deduplicated" | "upload.failed" | "form.published" | "ai.draft_ready" | "notification.escalated" | "auth.recovery_requested" | "auth.recovery_approved" | "user.status_changed" | "auth.recovery_completed" | "export.requested" | "setting.changed" | "catalog.listing_changed" | "license.delivery_requested" | "order.status_changed" | "license.issued" | "license.revoked" | "payout.status_changed" | "render.requested" | "render.started" | "render.completed" | "render.failed" | "assignment.created" | "assignment.state_changed" | "tag.suggestions_changed" | "tag.rewritten" | "platform_settings.changed" | "user.roles_changed" | "buyer_organization.status_changed" | "auth.passkey_added" | "auth.passkey_revoked" | "auth.recovery_codes_generated" | "permission.granted";
             /** @enum {string} */
             aggregate_type: "material" | "upload" | "notification" | "form" | "user" | "listing" | "license" | "order" | "payout" | "organization";
             /** Format: uuid */
@@ -5622,7 +5622,7 @@ export interface components {
                 /** @enum {string} */
                 organizationStatus: "pending_verification" | "active" | "suspended" | "rejected";
             };
-        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
     };
     responses: {
         /** @description طلب غير صالح (معاملات استعلام أو مؤشر غير مفهوم) */
@@ -6686,7 +6686,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description سبب السحب؛ يُحفظ في سجل الصلاحيات لا في تفاصيل التدقيق */
+                    reason: string;
+                };
+            };
+        };
         responses: {
             /** @description سُحبت (أو لم تكن ممنوحة) */
             204: {
@@ -6698,6 +6705,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     listMaterials: {

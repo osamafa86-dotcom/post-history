@@ -21,7 +21,7 @@ public struct BuyerMember: Sendable, Codable, Hashable {
     public var status: Status
     public var totpEnabled: Bool
     public var createdAt: Date
-    /** بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). `false` للدعوة المتعارضة التي لا حساب لها بعد */
+    /** بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). والدعوة المتعارضة `true` كأي مدعو، فلا يتميّز ردّها عن دعوة جديدة */
     public var activationPending: Bool?
 
     public init(userId: UUID, email: String, role: BuyerRole, status: Status, totpEnabled: Bool, createdAt: Date, activationPending: Bool? = nil) {

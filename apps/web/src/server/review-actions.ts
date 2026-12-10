@@ -165,7 +165,11 @@ export async function reviewAction(request: Request, path: string, api: Api, me:
       keys(body, ["reason"]); if (!text(body.reason, reasonLimits.permission)) throw new WebError(422, "request_failed");
       requireOk(await api.PUT("/users/{id}/permissions/{permission}", { params, body: { reason: body.reason } })); return done();
     }
-    if (request.method === "DELETE") { keys(body, []); requireOk(await api.DELETE("/users/{id}/permissions/{permission}", { params })); return done(); }
+    // السحب يطلب سببًا كالمنح، بالحد نفسه
+    if (request.method === "DELETE") {
+      keys(body, ["reason"]); if (!text(body.reason, reasonLimits.permission)) throw new WebError(422, "request_failed");
+      requireOk(await api.DELETE("/users/{id}/permissions/{permission}", { params, body: { reason: body.reason } })); return done();
+    }
   }
   const userPath = /^users\/([^/]+)\/status$/.exec(path);
   if (userPath && uuid.test(userPath[1]) && request.method === "PUT") {

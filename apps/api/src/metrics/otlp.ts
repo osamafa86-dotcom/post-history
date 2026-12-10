@@ -1,7 +1,8 @@
 /**
  * حمولة مقاييس الخادم وإرسالها بـ OTLP/HTTP (JSON) إلى المجمّع المستضاف ذاتيًا (ADR 0027، تعديل 2026-11-11).
  * بلا أي استيراد: يشغّله دخان المراقبة كما هو (`infra/observability/smoke-monitoring.sh`) ليثبت أن المجمّع يقبل ما يرسله الخادم.
- * التسميات قائمة مغلقة: الطريقة، وقالب المسار كما سُجّل (`/v1/materials/:id`)، ورمز الحالة، وحالة الاتصال. لا مسار خام ولا معرّف ولا نص خطأ.
+ * التسميات قائمة مغلقة: الطريقة، وقالب المسار كما سُجّل (`/v1/materials/:id`)، ورمز الحالة، وحالة الاتصال، ونوع حدث Outbox (من أنواعه
+ * المغلقة). لا مسار خام ولا معرّف ولا نص خطأ.
  */
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 const DURATION_BOUNDS_S = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
@@ -24,6 +25,8 @@ export interface MetricsSnapshot {
   pool: { idle: number; used: number; max: number; pending: number };
   /** غائب حين تتعذّر قراءة القاعدة: تُرسل بقية المقاييس. */
   outbox?: { pending: number; dead: number; oldest: number };
+  /** مهام بلا مستلم في نطاقها ذهبت إلى سلّم التصعيد، تراكميًا لكل نوع حدث (التسمية نوع الحدث وحده). */
+  unrouted?: Array<{ type: string; count: number }>;
 }
 
 export const unixNano = (): string => `${Date.now()}000000`;
@@ -100,6 +103,16 @@ export function metricsPayload(s: MetricsSnapshot): unknown {
       gauge('outbox.events.oldest_pending_age', [{ value: s.outbox.oldest }], 's'),
       gauge('outbox.events.dead', [{ value: s.outbox.dead }]),
     );
+  }
+  if (s.unrouted?.length) {
+    metrics.push({
+      name: 'notifications.events.unrouted',
+      sum: {
+        aggregationTemporality: 2,
+        isMonotonic: true,
+        dataPoints: s.unrouted.map((u) => ({ attributes: [attribute('event.type', u.type)], startTimeUnixNano: s.started, timeUnixNano: s.at, asInt: String(u.count) })),
+      },
+    });
   }
   // اسم الخدمة في اسم النطاق (scope)، فيصل Prometheus تسميةً مع كل مقياس؛ لا خصائص مورد
   return { resourceMetrics: [{ resource: { attributes: [] }, scopeMetrics: [{ scope: { name: SCOPE }, metrics }] }] };

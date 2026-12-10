@@ -42,6 +42,8 @@ export async function seed({ databaseUrl, apiUrl, fieldKey = null }) {
   }
   users.reporter_b = await user("reporter-b", "reporter", { officeId: officeB });
   users.supervisor_b = await user("supervisor-b", "supervisor", { scopeKind: "office", scopeId: officeB });
+  // receipt-notification: a reporter whose office has no supervisor, so the server finds no one in scope for their material
+  users.reporter_unsupervised = await user("reporter-unsupervised", "reporter", { officeId: await office("rafah") });
   // core-gate fixtures: a second producer (reservation contention), a second admin (quorum) and a throwaway reporter the suspension checks may revoke
   users.producer_b = await user("producer-b", "producer");
   users.system_admin_b = await user("system-admin-b", "system_admin");

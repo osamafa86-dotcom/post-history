@@ -158,6 +158,8 @@ describe("states as a word, an icon and a tone (upload U2, payouts, licence veri
     const base = { hashed: 0, sent: 0, total: 10, resumed: false };
     expect(uploadStage({ ...base, phase: "uploading" }, false).stage).toBe("offline");
     expect(uploadStage({ ...base, phase: "processing" }).stage).toBe("verifying");
+    // جلسة جاهزة تنتظر جلسات بقية ملفات المادة
+    expect(uploadStage({ ...base, phase: "creating" }).stage).toBe("created"); expect(uploadStage({ ...base, phase: "creating", waiting: true }).stage).toBe("waiting");
     expect(uploadStage({ ...base, phase: "done", session: { state: "deduplicated" } as never }).stage).toBe("duplicate");
     expect(uploadStage({ ...base, phase: "done", session: { state: "verified" } as never })).toEqual({ stage: "verified", tone: "ok", icon: "check" });
     expect(uploadStage({ ...base, phase: "failed", failure: "checksum_mismatch" }).tone).toBe("danger");

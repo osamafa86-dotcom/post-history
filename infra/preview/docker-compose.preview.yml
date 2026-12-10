@@ -93,8 +93,10 @@ services:
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?}
       MINIO_BROWSER: "off"
       GOMEMLIMIT: 96MiB
-      # Incomplete multipart uploads (an abandoned upload's parts) older than 24 h are deleted, checked every hour.
-      MINIO_API_STALE_UPLOADS_EXPIRY: 24h
+      # Incomplete multipart uploads are deleted 8 days after they began, checked every hour: one day beyond the 7-day cap of an
+      # upload session that keeps receiving bytes (contract `expires_at`), since MinIO counts from the upload's start and tusd
+      # keeps one multipart upload for the session's whole life. The API aborts a cancelled or expired session's upload itself.
+      MINIO_API_STALE_UPLOADS_EXPIRY: 192h
       MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: 1h
     volumes:
       - minio-data:/data

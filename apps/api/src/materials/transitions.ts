@@ -20,7 +20,8 @@ export const TRANSITIONS: readonly Rule[] = [
   { track: 'technical', from: 'pending', to: ['proxy_received', 'original_received', 'failed'], by: ['server'] },
   { track: 'technical', from: 'proxy_received', to: ['original_received', 'failed'], by: ['server'] },
   { track: 'technical', from: 'original_received', to: ['verified', 'failed'], by: ['server'] },
-  { track: 'technical', from: 'failed', to: ['pending'], by: ['reporter_owner'] },
+  // والخادم حين تُنشأ جلسة رفع أصل جديدة للمادة (uploads.create)
+  { track: 'technical', from: 'failed', to: ['pending'], by: ['reporter_owner', 'server'] },
   { track: 'editorial', from: 'inbox', to: ['acknowledged', 'rejected'], by: ['supervisor'] },
   { track: 'editorial', from: 'acknowledged', to: ['reviewing', 'rejected'], by: ['supervisor'] },
   { track: 'editorial', from: 'reviewing', to: ['needs_changes', 'accepted', 'rejected'], by: ['supervisor'] },

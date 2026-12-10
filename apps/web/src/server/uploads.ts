@@ -96,7 +96,10 @@ export async function uploadAction(request: Request, path: string, api: Api, me:
     return json(safeMaterial(data, me.permissions), 201);
   }
   if (path === "uploads") {
-    const data = requireOk(await api.POST("/uploads", { params: { header }, body: uploadInput(body) }));
+    const result = await api.POST("/uploads", { params: { header }, body: uploadInput(body) });
+    // 409 لإنشاء الجلسة سببان: أصل المادة تحقّق من ملف آخر (نهائي، فيحتاج الملف مادة جديدة)، أو طلب بالمفتاح نفسه ما زال يُنفَّذ (عابر).
+    if (result.response.status === 409) throw (result.error as { code?: unknown } | undefined)?.code === "upload_state_conflict" ? new WebError(409, "upload_state_conflict") : new WebError(503, "temporarily_unavailable");
+    const data = requireOk(result);
     // الرمز يذهب إلى المتصفح لأنه هو من يرفع إلى tus؛ لكن لا إلى أصل خارج قائمة الإعداد.
     if (!allowedTusEndpoint(data.tus_endpoint, config.tusOrigins) || !Number.isSafeInteger(data.part_size_bytes) || data.part_size_bytes < 1048576) throw new WebError(502, "temporarily_unavailable");
     const metadata = Object.fromEntries(Object.entries(data.tus_metadata).filter(([key, value]) => /^[A-Za-z0-9_-]{1,64}$/.test(key) && typeof value === "string"));

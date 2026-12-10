@@ -33,6 +33,7 @@ import {
   toMaterialDtos,
 } from './material-store';
 import { APPROVED_STATES, transitionOwners, STATE_COLUMN, type Track } from './transitions';
+import { hiddenFieldKeys } from './redaction';
 import { transitionForReader } from './transition-reader';
 
 type MaterialCreate = components['schemas']['MaterialCreate'];
@@ -216,11 +217,26 @@ export class MaterialsService implements OnApplicationBootstrap, OnApplicationSh
 
       const materialTypes = body.material_types ?? (m.materialTypes as string[]);
       const formVersion = body.form_version ?? m.formVersion;
+      // إصدار النموذج لا يُخفض، ولا يتغيّر إلا مع القيم كاملة بإصداره الجديد (ملحق ADR SEC-03 بتاريخ 2026-12-10)
+      if (formVersion < m.formVersion) {
+        throw new ApiError(409, 'form_version_conflict', 'The form version of a material cannot be lowered.', { current_version: m.formVersion });
+      }
+      if (formVersion !== m.formVersion && body.dynamic_fields === undefined) throw ApiError.validation({ fields: ['/dynamic_fields'] });
       const changes: Partial<typeof materials.$inferInsert> = {};
       if (body.dynamic_fields !== undefined || body.form_version !== undefined || body.material_types !== undefined) {
         const form = await this.forms.byVersion(formVersion, tx);
         if (!form) throw ApiError.validation({ fields: ['/form_version'] });
-        const values = body.dynamic_fields ?? (m.dynamicFields as Record<string, unknown>);
+        const stored = m.dynamicFields as Record<string, unknown>;
+        let values = body.dynamic_fields ?? stored;
+        if (body.dynamic_fields !== undefined) {
+          // الحقول المحجوبة عن المستدعي في الإصدار المخزن أو المطلوب تُحمل من المخزن كما هي، وما أرسله لها يُهمل: لا يمحوها ولا يكتبها
+          const storedForm = formVersion === m.formVersion ? form : await this.forms.byVersion(m.formVersion, tx);
+          const hidden = new Set([...hiddenFieldKeys(storedForm, stored, p.permissions), ...hiddenFieldKeys(form, stored, p.permissions)]);
+          values = Object.fromEntries([
+            ...Object.entries(body.dynamic_fields).filter(([key]) => !hidden.has(key)),
+            ...Object.entries(stored).filter(([key]) => hidden.has(key)),
+          ]);
+        }
         const check = validateDynamicFields(form, materialTypes, values);
         if (!check.valid) throw dynamicFieldsInvalid(check.errors);
         Object.assign(changes, { formVersion, dynamicFields: storedDynamicFields(values, check.visible) });

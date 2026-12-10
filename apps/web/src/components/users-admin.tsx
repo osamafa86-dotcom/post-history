@@ -151,7 +151,7 @@ function AccountView({ user, locale, onBack }: { user: StaffUser; locale: Locale
     const ok = await mutation.run(JSON.stringify([id, action]), header => {
       if (action.kind === "status") return browserApi().PUT("/users/{id}/status", { params: { path: { id }, header }, body: { status: action.status } });
       const params = { path: { id, permission: action.permission }, header };
-      return action.kind === "grant" ? browserApi().PUT("/users/{id}/permissions/{permission}", { params, body: { reason: action.reason } }) : browserApi().DELETE("/users/{id}/permissions/{permission}", { params });
+      return action.kind === "grant" ? browserApi().PUT("/users/{id}/permissions/{permission}", { params, body: { reason: action.reason } }) : browserApi().DELETE("/users/{id}/permissions/{permission}", { params, body: { reason: action.reason } });
     });
     if (ok) {
       setIntent(null); setRevision(n => n + 1);
@@ -181,7 +181,8 @@ function AccountView({ user, locale, onBack }: { user: StaffUser; locale: Locale
             {state !== null && <span className={`badge ${state ? "good" : ""}`} data-testid="permission-state">{state ? t.held : t.notHeld}</span>}
             {/* زرّ واحد بحسب الحال؛ والحال المجهولة (سجل لم يُقرأ كله أو تعذّر) تعرض الزرّين كما كان */}
             <div className="actions">{state !== true && <button type="button" className="small" disabled={!reason.trim() || mutation.busy} onClick={() => ask({ kind: "grant", permission, reason: reason.trim() })}>{t.grant}</button>}
-              {state !== false && <button type="button" className="secondary small" disabled={mutation.busy} onClick={() => ask({ kind: "revoke", permission, reason: "" })}>{t.revoke}</button>}</div></article></li>; })}</ul>
+              {/* السحب يطلب سببًا كالمنح، من الحقل نفسه */}
+              {state !== false && <button type="button" className="secondary small" disabled={!reason.trim() || mutation.busy} onClick={() => ask({ kind: "revoke", permission, reason: reason.trim() })}>{t.revoke}</button>}</div></article></li>; })}</ul>
       </section>
     </div>
     <RolesCard user={user} name={name} locale={locale} onChanged={setRoles} />

@@ -18,6 +18,8 @@ const PUSH_TIMEOUT_MS = 2_000;
 export class ServerMetrics implements OnModuleDestroy {
   private readonly started = unixNano();
   private readonly durations = new RequestDurations();
+  /** مهام بلا مستلم في نطاقها ذهبت إلى سلّم التصعيد، تراكميًا لكل نوع حدث منذ إقلاع العملية (المُرسل في العملية نفسها). */
+  private readonly unroutedByType = new Map<string, number>();
   private timer?: NodeJS.Timeout;
 
   constructor(
@@ -40,6 +42,11 @@ export class ServerMetrics implements OnModuleDestroy {
   /** طلب انتهى. `route` قالب المسار المسجَّل، أو غائب لما لم يطابق مسارًا. */
   request(method: string, route: string | undefined, status: number, seconds: number): void {
     this.durations.record(method, route, status, seconds);
+  }
+
+  /** حدث يحتاج مستلمًا لم يجد في نطاقه أحدًا (التوزيع في fanout.ts). التسمية نوع الحدث وحده، من قائمة الأنواع المغلقة. */
+  unrouted(type: string): void {
+    this.unroutedByType.set(type, (this.unroutedByType.get(type) ?? 0) + 1);
   }
 
   /** عدد المعلّق في Outbox، وعمر أقدم معلّق بالثواني، وعدد الأحداث الميتة. جملة واحدة على الفهرس الجزئي لغير المنشور. */
@@ -66,6 +73,7 @@ export class ServerMetrics implements OnModuleDestroy {
       requests: this.durations.series(),
       pool: { idle, used: this.pool.totalCount - idle, max: this.config.DATABASE_POOL_MAX, pending: this.pool.waitingCount },
       outbox: await this.outbox(),
+      unrouted: [...this.unroutedByType].map(([type, count]) => ({ type, count })),
     });
   }
 
