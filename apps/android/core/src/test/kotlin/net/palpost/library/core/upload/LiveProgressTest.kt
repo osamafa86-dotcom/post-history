@@ -12,7 +12,6 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.io.FileInputStream
-import java.io.FilterInputStream
 
 /**
  * The live percentage (ADR 0010, amendment of 2026-12-10): what left the phone is shown above the confirmed offset, at most four
@@ -37,12 +36,10 @@ class LiveProgressTest {
     )
     private val config = UploadEngine.Config(maxRequestPayloadBytes = 64 * 1024, minRequestPayloadBytes = 16 * 1024, chunkBytes = 8 * 1024, receiptPollBudgetMs = 60_000)
 
-    /** Every read of the picked file takes 100 ms on the engine's clock, as a steady link would. */
-    private val files = FileSource { uri ->
-        object : FilterInputStream(FileInputStream(File(uri))) {
-            override fun read(b: ByteArray, off: Int, len: Int): Int { now += 100; return super.read(b, off, len) }
-        }
-    }
+    private val files = FileSource { uri -> FileInputStream(File(uri)) }
+
+    /** Every look at the engine's clock is 100 ms later, as on a steady link: one per 8 KiB written, a few more per request. */
+    private val steadyClock = { now += 100; now }
 
     @Before fun start() {
         server.start()
@@ -71,7 +68,7 @@ class LiveProgressTest {
         val watching = object : UploadStore by store {
             override suspend fun update(task: UploadTask): Boolean { seen.stored.add(task.bytesConfirmed); return store.update(task) }
         }
-        val engine = UploadEngine(watching, files, UploadsApi(server.url("/v1").toString().trimEnd('/')), transport, { now }, { ms -> now += ms }, config)
+        val engine = UploadEngine(watching, files, UploadsApi(server.url("/v1").toString().trimEnd('/')), transport, steadyClock, { ms -> now += ms }, config)
         return engine.run("t1") { _, shown -> seen.shown.add(now to shown) }
     }
 
