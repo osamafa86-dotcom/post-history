@@ -22,9 +22,9 @@ test("«موادي» is a gallery: cards with three separate states, coverage gr
   await page.getByRole("navigation", { name: t.filtersLabel }).getByRole("button", { name: t.filters.urgent }).click();
   const urgent = await page.getByTestId("mine-row").count(); expect(urgent).toBeLessThan(100);
   for (const row of (await page.getByTestId("mine-row").all()).slice(0, 3)) await expect(row).toContainText(ar.states.priority.urgent);
-  // لا تُطلب مصغّرة من الخادم للمادة الحسّاسة: البطاقة تقول «لا معاينة سحابية».
-  const sensitive = page.locator("[data-testid='mine-row'][data-sensitive='true']");
-  if (await sensitive.count()) { await expect(sensitive.first()).toContainText(t.noCloudPreview); await expect(sensitive.first().locator("img")).toHaveCount(0); }
+  // لا تُطلب مصغّرة المادة الحسّاسة قبل كشفها الصريح: البطاقة تحت غطائها بلا صورة (ADR 0124).
+  const sensitive = page.locator("[data-testid='mine-row'][data-sensitive='concealed']");
+  if (await sensitive.count()) { await expect(sensitive.first().getByTestId("card-veil")).toBeVisible(); await expect(sensitive.first().locator("img")).toHaveCount(0); }
   expect(await noSideScroll(page)).toBe(true); await page.screenshot({ path: ".artifacts/mine-1280-ar.png" });
   await page.setViewportSize({ width: 375, height: 812 }); expect(await noSideScroll(page)).toBe(true);
   await page.reload(); await expect(page.getByRole("button", { name: t.groupBy.type })).toHaveAttribute("aria-pressed", "true");

@@ -11,7 +11,7 @@ async function login(page: Page, role: string, locale: "ar" | "en" = "ar") {
   await page.goto(`/${locale}/login`); await page.getByLabel(m.email).fill(`${role}@example.test`); await page.getByLabel(m.password, { exact: true }).fill("synthetic-password"); await page.getByLabel(m.totp, { exact: true }).fill("123456");
   await page.getByRole("button", { name: m.signIn, exact: true }).click(); await page.waitForURL(url => !url.pathname.endsWith("/login"));
 }
-const card = (page: Page, n: number) => page.getByTestId("material-row").filter({ hasText: title(n) });
+const card = (page: Page, n: number) => page.locator("[data-testid='material-row'], [data-testid='mine-row']").filter({ hasText: title(n) });
 test.beforeEach(async ({ request }) => { await request.post("http://127.0.0.1:3201/__test/reset"); });
 
 test("the inbox lands as a library grid: three columns on a landscape iPad, two portrait, one on a phone, and the list is a remembered choice", async ({ page }) => {
@@ -54,6 +54,8 @@ test("resting the pointer on a card plays the light copy silently in place, one 
   // وزرّ التشغيل يبقى: في المكان بأدوات تحكم، صامتًا حتى يرفع صاحبه الصوت.
   await card(page, 1).getByTestId("card-play").click(); const inline = card(page, 1).getByTestId("card-video");
   await expect(inline).toHaveAttribute("data-mode", "inline"); expect(await inline.evaluate(v => (v as HTMLVideoElement).controls && (v as HTMLVideoElement).muted)).toBe(true);
+  // صوت رفعه صاحبه يبقى مع تحديث الوارد كل ثانية.
+  await inline.evaluate(v => { (v as HTMLVideoElement).muted = false; }); await page.waitForTimeout(2200); expect(await inline.evaluate(v => (v as HTMLVideoElement).muted)).toBe(false);
   await card(page, 1).getByTestId("card-stop").click(); await expect(page.getByTestId("card-video")).toHaveCount(0);
 });
 
@@ -131,5 +133,32 @@ test("each role lands on its own library: the desk on the inbox grid in English 
   await page.getByTestId("material-row").first().getByTestId("quick-open").click({ position: { x: 12, y: 12 } }); const dialog = page.getByTestId("quick-preview");
   // في الإنجليزية التالية إلى اليمين.
   await page.keyboard.press("ArrowRight"); await expect(dialog.getByTestId("quick-position")).toHaveText(en.shell.inbox.library.position.replace("{n}", "2").replace("{total}", "50"));
-  await context.clearCookies(); await login(page, "reporter"); await expect(page).toHaveURL(/\/ar\/my-materials$/); await expect(page.getByTestId("mine-row").first()).toBeVisible();
+  await context.clearCookies(); await login(page, "reporter"); await expect(page).toHaveURL(/\/ar\/my-materials$/); await expect(page.getByTestId("mine-row").first()).toHaveClass(/library-card/);
+});
+
+test("the reporter's «my materials» is the same library over their own materials: live preview, and the quick preview in the order shown", async ({ page }) => {
+  await page.request.post("http://127.0.0.1:3201/__test/library");
+  await page.setViewportSize({ width: 1180, height: 820 }); await login(page, "reporter"); await expect(page).toHaveURL(/\/ar\/my-materials$/);
+  const cards = page.getByTestId("mine-row"); await expect(cards).toHaveCount(100);
+  // ما يحتاج إجراءً: أوله فوق المعرض والبقية بزرّ، والبطاقة نفسها تقول حالها.
+  await expect(page.getByTestId("mine-action")).toHaveCount(3); await page.getByTestId("mine-action-more").click(); await expect(page.getByTestId("mine-action")).toHaveCount(4);
+  await expect(card(page, 5).getByTestId("card-status")).toHaveAttribute("data-status", "awaiting");
+  expect(new Set(await cards.evaluateAll(list => list.slice(0, 6).map(c => Math.round(c.getBoundingClientRect().x)))).size).toBe(3);
+  await expect(cards.first().locator(".library-states [data-track]")).toHaveCount(3);
+  await cards.first().getByTestId("card-media").hover(); await expect(cards.first().getByTestId("card-video")).toHaveAttribute("data-mode", "hover");
+  await page.mouse.move(5, 5); await cards.nth(1).getByTestId("quick-open").click({ position: { x: 12, y: 12 } });
+  const dialog = page.getByTestId("quick-preview"); await expect(dialog.getByTestId("quick-position")).toHaveText(l.position.replace("{n}", "2").replace("{total}", "100"));
+  await page.keyboard.press("ArrowLeft"); await expect(dialog.getByTestId("quick-position")).toHaveText(l.position.replace("{n}", "3").replace("{total}", "100"));
+  await expect(dialog.getByRole("heading", { name: await cards.nth(2).locator(".library-title").innerText() })).toBeVisible();
+  await page.keyboard.press("Escape"); await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("the ready archive uses the same card: poster, quick preview, and its sensitive material under the veil", async ({ page }) => {
+  await page.request.post("http://127.0.0.1:3201/__test/published");
+  await page.setViewportSize({ width: 1180, height: 820 }); await login(page, "reviewer"); await page.goto("/ar/archive");
+  const cards = page.getByTestId("archive-card"); await expect(cards).toHaveCount(5); await expect(cards.first()).toHaveClass(/library-card/);
+  await expect(page.locator("[data-testid='archive-card'][data-sensitive='concealed']")).toHaveCount(1);
+  await expect(page.locator("[data-testid='archive-card'][data-sensitive='concealed'] img")).toHaveCount(0);
+  await cards.first().getByTestId("quick-open").click({ position: { x: 12, y: 12 } }); await expect(page.getByTestId("quick-preview").getByTestId("material-player")).toBeVisible();
 });

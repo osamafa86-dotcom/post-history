@@ -2,7 +2,7 @@
    ترخيص (P2، P3)، وقبول الدعوة (S5)، والمؤسسة قيد التحقّق (S6)، والأرشيف الجاهز (W9). كل لون من رموز v2، والخصائص منطقية فينعكس التخطيط
    في LTR دون قاعدة. */
 
-/* «موادي» (ADR 0089 على الويب): معرض بطاقات 9:16، مجمّع بالتغطية أو بالنوع. */
+/* «موادي» (ADR 0089 على الويب): معرض مجمّع بالتغطية أو بالنوع؛ البطاقة والشبكة بطاقة المكتبة (`library.css`، ADR 0124). */
 .mine-action h2 { display: flex; align-items: center; gap: var(--v2-space-3); }
 .mine-action h2 .icon { color: var(--v2-c-state-warn); }
 .mine-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--v2-space-4); margin-block-end: var(--v2-space-6); }
@@ -12,55 +12,17 @@
 .mine-group > header { margin-block-end: var(--v2-space-4); }
 .mine-group > header h2 { margin: 0; font-size: var(--v2-font-headline-size); line-height: 26px; }
 .mine-group > header p { font-size: var(--v2-font-label-size); }
-.mine-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--v2-space-6) var(--v2-space-5); }
-.mine-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--v2-space-3); align-content: start; min-inline-size: 0; }
-.mine-media { position: relative; display: grid; place-items: center; min-inline-size: 0; aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--v2-radius-md); background: var(--v2-c-bg-store); color: var(--v2-c-text-on-store); }
-.mine-card.urgent .mine-media { box-shadow: inset 0 0 0 var(--v2-border-field) var(--v2-c-priority-urgent); }
-.mine-media img { inline-size: 100%; block-size: 100%; object-fit: cover; }
-.mine-shield, .mine-icon { display: grid; justify-items: center; gap: var(--v2-space-2); padding: var(--v2-space-4); text-align: center; color: var(--v2-c-text-on-store); }
-.mine-shield small { font-size: var(--v2-font-caption-size); line-height: var(--v2-font-caption-line); color: var(--v2-c-text-secondary); }
-.mine-type, .mine-duration { position: absolute; display: inline-flex; align-items: center; padding: var(--v2-space-1) var(--v2-space-3); border-radius: var(--v2-radius-chip); background: var(--v2-c-bg-store); color: var(--v2-c-text-on-store); font-family: var(--v2-font-family-num); font-size: var(--v2-font-caption-size); font-weight: 700; }
-.mine-type { inset-block-start: var(--v2-space-3); inset-inline-start: var(--v2-space-3); padding: var(--v2-space-2); }
-.mine-duration { inset-block-end: var(--v2-space-3); inset-inline-end: var(--v2-space-3); }
-.mine-body { display: grid; gap: var(--v2-space-2); min-inline-size: 0; }
-.mine-title { margin: 0; font-weight: 700; font-size: var(--v2-font-label-size); line-height: 20px; }
-.mine-title .material-link, .archive-title .material-link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-inline-size: 0; max-inline-size: none; font-size: inherit; color: var(--v2-c-text-primary); overflow-wrap: anywhere; }
-.mine-flags { display: flex; flex-wrap: wrap; gap: var(--v2-space-2); margin: 0; }
-.mine-flags:empty { display: none; }
-.mine-states { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v2-space-1); }
-.mine-card .supervisor-note { margin: 0; font-size: var(--v2-font-caption-size); }
-.mine-card .skeleton.media { aspect-ratio: 9 / 16; }
-/* غلاف التغطية في الشبكة المتصلة: زر بحجم البطاقة وعدّ موادها؛ موادها حين تُفتح تتبعه في الشبكة بحدّ يدل على انتمائها. */
-button.mine-media, button.mine-media:hover { inline-size: 100%; block-size: auto; min-block-size: 0; padding: 0; border: 0; background: var(--v2-c-bg-store); color: var(--v2-c-text-on-store); cursor: pointer; }
-.mine-cover .mine-media { box-shadow: var(--v2-space-2) calc(-1 * var(--v2-space-2)) 0 0 var(--v2-c-border-edge); }
-.mine-cover.open .mine-media { outline: var(--v2-border-field) solid var(--v2-c-action-primary); outline-offset: 2px; }
-/* عنوان التغطية على الغلاف سطران على الأكثر، وينكسر ولو بلا مسافات. */
-.mine-cover .mine-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-inline-size: 0; overflow-wrap: anywhere; }
-.mine-count { position: absolute; inset-block-end: var(--v2-space-3); inset-inline-start: var(--v2-space-3); padding: var(--v2-space-1) var(--v2-space-3); border-radius: var(--v2-radius-chip); background: var(--v2-c-bg-raised); color: var(--v2-c-text-primary); font-size: var(--v2-font-caption-size); line-height: var(--v2-font-caption-line); font-weight: 700; }
-.mine-card.in-cover .mine-media { outline: var(--v2-border-hairline) solid var(--v2-c-action-primary); outline-offset: 2px; }
 @media (max-width: 767px) {
-  .mine-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--v2-space-5) var(--v2-space-4); }
   .mine-tools { flex-direction: column; align-items: stretch; }
   .mine-tools .quick-tabs, .mine-tools .segmented { max-inline-size: 100%; }
 }
 
-/* الأرشيف الجاهز (W9) وبحثه بلا نتائج (E4): بحث بعرض الصفحة، ورقاقات، وشبكة بطاقات 4:5 بزرّ تشغيل في وسط الغلاف. */
+/* الأرشيف الجاهز (W9) وبحثه بلا نتائج (E4): بحث بعرض الصفحة ورقاقات، وشبكة المكتبة (`library.css`، ADR 0124). */
 .archive-search { position: relative; display: flex; align-items: center; gap: var(--v2-space-3); margin: 0 0 var(--v2-space-5); }
 
 .archive-search input { flex: 1; min-block-size: var(--v2-size-touch-min); padding-inline-start: var(--v2-space-10); border-radius: var(--v2-radius-md); }
 .archive-chips { margin-block-end: var(--v2-space-5); }
-.archive-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: var(--v2-space-5); }
-.archive-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--v2-space-2); align-content: start; min-inline-size: 0; padding: var(--v2-space-3) var(--v2-space-3) var(--v2-space-4); background: var(--v2-c-bg-raised); border: var(--v2-border-hairline) solid var(--v2-c-border-line); border-radius: var(--v2-radius-md); }
-.archive-media { position: relative; display: grid; place-items: center; min-inline-size: 0; aspect-ratio: 4 / 5; overflow: hidden; border-radius: var(--v2-radius-chip); background: var(--v2-c-bg-store); color: var(--v2-c-text-on-store); }
-.archive-media img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; }
-.archive-play { position: relative; display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: var(--v2-radius-full); background: var(--v2-c-bg-store); color: var(--v2-c-text-on-store); border: var(--v2-border-hairline) solid var(--v2-c-text-secondary); }
-.archive-media .mine-shield { position: absolute; inset-block-end: var(--v2-space-4); }
-.archive-title { margin: var(--v2-space-2) 0 0; font-weight: 700; font-size: var(--v2-font-label-size); line-height: 20px; }
-.archive-meta { display: flex; flex-wrap: wrap; gap: var(--v2-space-2); margin: 0; font-size: var(--v2-font-caption-size); }
-.archive-meta > span + span::before { content: "·"; margin-inline-end: var(--v2-space-2); }
-.archive-card .skeleton.media { aspect-ratio: 4 / 5; }
 @media (max-width: 767px) {
-  .archive-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--v2-space-4); }
   .archive-search button { display: none; }
 }
 

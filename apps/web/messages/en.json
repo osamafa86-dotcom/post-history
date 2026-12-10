@@ -1274,6 +1274,7 @@
     "counts": "My material counts",
     "firstPage": "Only your latest 100 materials are shown.",
     "action": "Needs your action",
+    "actionMore": "Show everything that needs action ({n})",
     "noAction": "Nothing is waiting on you.",
     "uploadFailed": "Its file failed to upload. Upload it from the material's page.",
     "changesRequested": "Your supervisor asked for changes; reply from the material page.",
@@ -1311,7 +1312,6 @@
       "other": "{n} materials"
     },
     "sensitive": "Sensitive",
-    "noCloudPreview": "No cloud preview",
     "emptyTitle": "No materials yet",
     "emptyBody": "What you send from the Maydan Post app or from desktop upload appears here with its three states.",
     "noMatchTitle": "No materials match this filter",
