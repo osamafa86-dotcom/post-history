@@ -23,8 +23,10 @@ on:
 permissions:
   contents: read
 
+# A pull request's newer push cancels its older run. Each push to main is its own group, never cancelled by the next merge: the run of
+# a merge tests what that merge changed, and a later merge's run tests only what it changed.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,8 +44,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      # a pull_request run is a merge commit: HEAD^1..HEAD is the PR's own change (.github/scripts/changed-paths.sh); a push answers true for everything
+      # a pull_request run is a merge commit: HEAD^1..HEAD is the PR's own change; a push to main is compared with the commit before it,
+      # so main runs after a merge the jobs of the parts the merge touched (.github/scripts/changed-paths.sh)
       - id: f
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           .github/scripts/changed-paths.sh \
           web='^(apps/web/|contracts/|docs/design/tokens\.v2\.json$|tools/acceptance/form-conformance/|\.github/(workflows/ci\.yml|scripts/))' \
@@ -57,7 +62,7 @@ jobs:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: 15
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web == 'true'
     services:
       redis:
         image: redis:7-alpine
@@ -130,7 +135,7 @@ jobs:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: 20
     needs: changes
-    if: github.event_name == 'push' || needs.changes.outputs.db == 'true'
+    if: needs.changes.outputs.db == 'true'
     services:
       postgres:
         image: postgres:16-alpine
@@ -177,7 +182,7 @@ jobs:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: 25
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.api == 'true'
     services:
       postgres:
         image: postgres:16-alpine
@@ -250,7 +255,7 @@ jobs:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: 20
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.compose == 'true'
+    if: needs.changes.outputs.compose == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Images pinned by digest (ADR 0004)
@@ -317,7 +322,7 @@ jobs:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: 45
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.media == 'true'
+    if: needs.changes.outputs.media == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Tests run in the worker image itself, so CI uses the same pinned FFmpeg as production.

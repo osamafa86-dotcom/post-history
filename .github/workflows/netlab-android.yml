@@ -4,8 +4,9 @@ name: netlab-android
 # on the JVM (apps/android/netlab-runner) and is measured by tools/netlab/netlab.py --client-cmd through
 # apps/android/netlab/measure.sh, so every metric, the python reference client run first under the same
 # conditions (--reference-seconds), the MinIO checksum and the stage (a) verdict come from netlab (ADR 0007).
-# - pull_request (Android core, the runner, the measurement script, netlab.py or this file changed): one short
-#   scenario (office, 100 MB, 240 s, no reference) proves the runner still works and writes a valid result.
+# - pull_request, and push to main after a merge (Android core, the runner, the measurement script, netlab.py or this
+#   file changed): one short scenario (office, 100 MB, 240 s, no reference) proves the runner still works and writes a
+#   valid result.
 # - workflow_dispatch: the real measurement, one scenario or all three, each with its own size (field-weak at
 #   ~40 kbit/s needs about 70 min for 20 MB; field-switch needs >= 300 MB to cross a scheduled disconnect).
 # The result is never pass: partial when netlab's stage (a) rule holds, fail when it does not. The result JSON
@@ -13,6 +14,16 @@ name: netlab-android
 # docs/measurements/netlab/ (no secrets or revealing data: synthetic file, local compose).
 on:
   pull_request:
+    paths:
+      - "apps/android/core/**"
+      - "apps/android/netlab/**"
+      - "apps/android/netlab-runner/**"
+      - "tools/netlab/netlab.py"
+      - ".github/workflows/netlab-android.yml"
+  # After a merge, main runs the same jobs when the merge touched these paths; each push is its own concurrency group, never
+  # cancelled by the next merge.
+  push:
+    branches: [main]
     paths:
       - "apps/android/core/**"
       - "apps/android/netlab/**"
@@ -44,7 +55,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -55,12 +66,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ github.event_name == 'pull_request' && fromJSON('["office"]') || (inputs.scenario == 'all' && fromJSON('["office","field-switch","field-weak"]') || fromJSON(format('["{0}"]', inputs.scenario))) }}
+        scenario: ${{ github.event_name != 'workflow_dispatch' && fromJSON('["office"]') || (inputs.scenario == 'all' && fromJSON('["office","field-switch","field-weak"]') || fromJSON(format('["{0}"]', inputs.scenario))) }}
     env:
       NO_PROXY: 127.0.0.1,localhost
-      SIZE_MB: ${{ github.event_name == 'pull_request' && '100' || (matrix.scenario == 'office' && inputs.office_mb || (matrix.scenario == 'field-switch' && inputs.field_switch_mb || inputs.field_weak_mb)) }}
-      MAX_SECONDS: ${{ github.event_name == 'pull_request' && '240' || inputs.max_seconds }}
-      REFERENCE_SECONDS: ${{ github.event_name == 'pull_request' && '0' || inputs.reference_seconds }}
+      SIZE_MB: ${{ github.event_name != 'workflow_dispatch' && '100' || (matrix.scenario == 'office' && inputs.office_mb || (matrix.scenario == 'field-switch' && inputs.field_switch_mb || inputs.field_weak_mb)) }}
+      MAX_SECONDS: ${{ github.event_name != 'workflow_dispatch' && '240' || inputs.max_seconds }}
+      REFERENCE_SECONDS: ${{ github.event_name != 'workflow_dispatch' && '0' || inputs.reference_seconds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Containers cannot load kernel modules: sch_netem must be loaded on the runner itself.

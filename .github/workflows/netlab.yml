@@ -1,11 +1,23 @@
 name: netlab
 
 # GitHub-hosted Ubuntu runners have sch_netem, unlike some dev hosts: real packet delay + loss (ADR 0007).
-# - pull_request: short field-weak smoke that must run in netem mode.
+# - pull_request, and push to main after a merge that touched the same paths: short field-weak smoke that must run in
+#   netem mode.
 # - workflow_dispatch: field-network-upload stage (a) measurement (100 MB, netem); the result JSON is an
 #   artifact to commit to docs/measurements/netlab/. Recorded partial: stage (b) is 1 GB on a real device.
 on:
   pull_request:
+    paths:
+      - "tools/netlab/**"
+      - "infra/compose/**"
+      - "infra/proxy/**"
+      - "infra/tusd/**"
+      - "infra/ingest/**"
+      - ".github/workflows/netlab.yml"
+  # After a merge, main runs the same jobs when the merge touched these paths; each push is its own concurrency group, never
+  # cancelled by the next merge.
+  push:
+    branches: [main]
     paths:
       - "tools/netlab/**"
       - "infra/compose/**"
@@ -29,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -56,10 +68,10 @@ jobs:
           sed -i "s/^TUSD_HOOK_SECRET=.*/TUSD_HOOK_SECRET=$(openssl rand -hex 32)/" infra/compose/.env
           docker compose -f infra/compose/docker-compose.yml -f tools/netlab/compose.netlab.yml up -d --wait
       - name: Stage (a) reference rule (unit tests, ADR 0007 as amended)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: python3 tools/netlab/test_reference.py
       - name: Smoke (field-weak, netem required)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           python3 tools/netlab/netlab.py run --scenario field-weak --size-mb 4 --max-seconds 240 \
             --workdir "$RUNNER_TEMP" --out "$RUNNER_TEMP/netlab.json"
@@ -73,7 +85,7 @@ jobs:
           EOF
       # Which endpoint survives which block (ADR 0011): main vs a separate ingest name and address.
       - name: Blocking simulation (DNS, IP, SNI) for the ingest domain
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           python3 tools/netlab/blocking.py --out "$RUNNER_TEMP/blocking.json"
           python3 - "$RUNNER_TEMP/blocking.json" <<'EOF'

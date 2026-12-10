@@ -10,13 +10,22 @@ on:
       - "workers/ai/**"
       - "infra/compose/docker-compose.yml"
       - ".github/workflows/ai-runtime.yml"
+  # After a merge, main runs the same jobs when the merge touched these paths; each push is its own concurrency group, never
+  # cancelled by the next merge.
+  push:
+    branches: [main]
+    paths:
+      - "infra/ai/**"
+      - "workers/ai/**"
+      - "infra/compose/docker-compose.yml"
+      - ".github/workflows/ai-runtime.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

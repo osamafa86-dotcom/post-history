@@ -19,13 +19,28 @@ on:
       - "tools/acceptance/field/**"
       - "tools/acceptance/field-trial/**"
       - ".github/workflows/field-trial.yml"
+  # After a merge, main runs the same jobs when the merge touched these paths; each push is its own concurrency group, never
+  # cancelled by the next merge.
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - "apps/api/src/**"
+      - "apps/api/package.json"
+      - "apps/api/package-lock.json"
+      - "apps/api/tsconfig.json"
+      - "apps/api/tsconfig.build.json"
+      - "contracts/**"
+      - "tools/acceptance/field/**"
+      - "tools/acceptance/field-trial/**"
+      - ".github/workflows/field-trial.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

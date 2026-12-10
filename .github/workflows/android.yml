@@ -8,13 +8,23 @@ on:
       - "docs/design/tokens.v2.json"
       - "tools/acceptance/form-conformance/**"
       - ".github/workflows/android.yml"
+  # After a merge, main runs the same jobs when the merge touched these paths; each push is its own concurrency group, never
+  # cancelled by the next merge.
+  push:
+    branches: [main]
+    paths:
+      - "apps/android/**"
+      - "contracts/**"
+      - "docs/design/tokens.v2.json"
+      - "tools/acceptance/form-conformance/**"
+      - ".github/workflows/android.yml"
 
 permissions:
   contents: read
 
 # Same spend rules as ci.yml: a newer push to the same PR cancels the older run, and no job can hang.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -3,8 +3,9 @@ name: netlab-ios
 # Stage (a) of field-network-upload for the iOS upload core: apps/ios UploadCore runs on Linux inside a swift
 # container and is driven through tools/netlab/netlab.py --client-cmd, so every metric (parts, windows, bytes lost
 # on resume, efficiency vs the Mathis limit, MinIO checksum) comes from netlab itself.
-# - pull_request (iOS core, the netlab runner or this harness changed): one short scenario (office, 100 MB, 600 s)
-#   proves the client still runs and prints a valid summary. Budget: one runner, a few minutes.
+# - pull_request, and push to main after a merge (iOS core, the netlab runner or this harness changed): one short
+#   scenario (office, 100 MB, 600 s) proves the client still runs and prints a valid summary. Budget: one runner, a
+#   few minutes.
 # - workflow_dispatch: the real measurement, one scenario or all three. With scenario=all the sizes are per
 #   scenario (office 100 MB, field-switch 300 MB so that network switches actually happen, field-weak 20 MB because
 #   ~40 kbit/s under 30% loss means hours for 100 MB); size_mb applies to a single scenario, max_seconds to each.
@@ -14,6 +15,16 @@ name: netlab-ios
 # The result JSON is printed and uploaded as an artifact to commit to docs/measurements/netlab/.
 on:
   pull_request:
+    paths:
+      - "apps/ios/Packages/PostHistoryKit/Sources/UploadCore/**"
+      - "apps/ios/Packages/PostHistoryKit/Sources/upload-netlab/**"
+      - "tools/netlab/netlab.py"
+      - ".github/scripts/netlab-swift-client.sh"
+      - ".github/workflows/netlab-ios.yml"
+  # After a merge, main runs the same jobs when the merge touched these paths; each push is its own concurrency group, never
+  # cancelled by the next merge.
+  push:
+    branches: [main]
     paths:
       - "apps/ios/Packages/PostHistoryKit/Sources/UploadCore/**"
       - "apps/ios/Packages/PostHistoryKit/Sources/upload-netlab/**"
@@ -39,7 +50,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,12 +61,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ github.event_name == 'pull_request' && fromJSON('[{"scenario":"office","size_mb":"100"}]') || (inputs.scenario == 'all' && fromJSON('[{"scenario":"office","size_mb":"100"},{"scenario":"field-switch","size_mb":"300"},{"scenario":"field-weak","size_mb":"20"}]') || fromJSON(format('[{{"scenario":"{0}","size_mb":"{1}"}}]', inputs.scenario, inputs.size_mb))) }}
+        include: ${{ github.event_name != 'workflow_dispatch' && fromJSON('[{"scenario":"office","size_mb":"100"}]') || (inputs.scenario == 'all' && fromJSON('[{"scenario":"office","size_mb":"100"},{"scenario":"field-switch","size_mb":"300"},{"scenario":"field-weak","size_mb":"20"}]') || fromJSON(format('[{{"scenario":"{0}","size_mb":"{1}"}}]', inputs.scenario, inputs.size_mb))) }}
     env:
       NO_PROXY: 127.0.0.1,localhost
       SIZE_MB: ${{ matrix.size_mb }}
-      MAX_SECONDS: ${{ github.event_name == 'pull_request' && '600' || inputs.max_seconds }}
-      REFERENCE_SECONDS: ${{ github.event_name == 'pull_request' && '0' || inputs.reference_seconds }}
+      MAX_SECONDS: ${{ github.event_name != 'workflow_dispatch' && '600' || inputs.max_seconds }}
+      REFERENCE_SECONDS: ${{ github.event_name != 'workflow_dispatch' && '0' || inputs.reference_seconds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Containers cannot load kernel modules: sch_netem must be loaded on the runner itself.
