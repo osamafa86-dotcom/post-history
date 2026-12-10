@@ -295,12 +295,13 @@ const server = createServer(async (req, res) => {
     return send({ id: item.id, photos: [n(4, 1), n(4, 2)] });
   }
   // المكتبة المرئية (ADR 0124): مادة لم يصل ملفها ورفعها جارٍ (لها جلسة الرفع في اللقطة)، وأخرى فشل استلامها بلا ملف، وثالثة أصلها ليس وسائط،
-  // ورابعة حسّاسة لها مقطع، وخامسة بأصلين ومدة.
+  // ورابعة حسّاسة لها مقطع، وخامسة بأصلين ومدة، وعاجلة حسّاسة في الصفحة الأولى من الجدار.
   if (url.pathname === "/__test/library" && req.method === "POST") {
     Object.assign(materials[4], { technical_state: "pending", files: [], thumbnail_file_id: null });
     Object.assign(materials[6], { technical_state: "failed", files: [], thumbnail_file_id: null });
     Object.assign(materials[5], { technical_state: "verified", thumbnail_file_id: null, files: materials[5].files.filter(file => file.kind === "original").map(file => ({ ...file, media_check: "invalid" })) });
     Object.assign(materials[7], { sensitivity: { minors: true, injured: false, graphic: true } });
+    Object.assign(materials[14], { sensitivity: { minors: false, injured: true, graphic: false } });
     const item = materials[8]; item.files = item.files.map(file => file.kind === "proxy" ? { ...file, duration_ms: 65000 } : file);
     item.files.push({ id: "51000000-0000-4000-8000-000000000009", kind: "original", state: "verified", mime_type: "video/mp4", created_at: "2026-10-19T12:05:00Z" });
     return send({ ids: [4, 5, 6, 7, 8].map(i => materials[i].id) });

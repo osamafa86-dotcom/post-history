@@ -539,7 +539,8 @@ html.board-display .main-content { max-width: none; padding: 0; }
   .sidebar-nav { gap: var(--v2-space-3); }
   .nav-group + .nav-group { padding-block-start: var(--v2-space-3); border-block-start: var(--v2-border-hairline) solid var(--v2-c-border-line); }
   .sidebar .nav-item { flex-direction: column; justify-content: center; gap: var(--v2-space-1); min-block-size: 60px; padding: var(--v2-space-3) var(--v2-space-1); font-size: var(--v2-font-caption-size); line-height: var(--v2-font-caption-line); text-align: center; }
-  .sidebar .nav-short { display: block; max-inline-size: 100%; overflow-wrap: anywhere; }
+  /* الاسم القصير سطر واحد دائمًا (ADR 0124 البند 9): لا ينكسر «المستخدمون» إلى سطرين؛ والأسماء القصيرة تسع 63 بكسلًا بخط التسمية. */
+  .sidebar .nav-short { display: block; max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .sidebar .nav-badge { position: absolute; inset-block-start: var(--v2-space-2); inset-inline-end: var(--v2-space-3); margin: 0; min-inline-size: 18px; block-size: 18px; font-size: var(--v2-font-caption-size); padding: 0 var(--v2-space-2); }
   .topbar.workspace { padding-inline: var(--v2-space-7); }
   .main-content { padding-inline: var(--v2-space-7); }

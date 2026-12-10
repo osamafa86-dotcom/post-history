@@ -93,4 +93,30 @@ html[dir="rtl"] .quick-next .icon, html[dir="ltr"] .quick-prev .icon { transform
   .quick-states { padding-inline: var(--v2-space-5); }
 }
 @media (max-width: 1199px), (pointer: coarse) { .view-toggle .chip, .view-toggle .chip:hover { min-block-size: var(--v2-size-touch-min); } }
+/* الوارد على اللوح (768–1366، ADR 0124 البند 9): أفعال الرأس مجموعة واحدة في سطر بارتفاع واحد، و«تحديث» أيقونة باسمها؛ ورقائق التبويبات صف
+   والأنواع صف، كلٌّ يُمرَّر أفقيًا بلا التفاف. وكلمات المؤشّرات سطر واحد؛ وعلى اللوح العمودي (تحت 1024) المؤشّرات رقم فوق كلمة بارتفاع واحد،
+   والأفعال سطر تحت العنوان. */
+@media (min-width: 768px) and (max-width: 1366px) {
+  .inbox-head .page-actions { flex-wrap: nowrap; align-items: center; gap: var(--v2-space-2); }
+  .inbox-head .page-actions > *, .inbox-head .view-toggle .chip { min-block-size: var(--v2-size-touch-min); }
+  .inbox-head .refresh { inline-size: var(--v2-size-touch-min); padding-inline: 0; }
+  .inbox-head .refresh span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .inbox-tools { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--v2-space-2); }
+  .inbox-tools .quick-tabs { flex-wrap: nowrap; overflow-x: auto; max-inline-size: 100%; padding: var(--v2-space-1); margin: 0 calc(-1 * var(--v2-space-1)); scrollbar-width: thin; }
+  .inbox-tools .quick-tabs .chip { flex: none; }
+  .inbox-tools .chip:focus-visible { outline-offset: 0; }
+}
+@media (min-width: 768px) and (max-width: 1199px) { .inbox-kpis .kpi span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } }
+@media (min-width: 768px) and (max-width: 1023px) {
+  .inbox-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--v2-space-3); }
+  .inbox-head .page-actions { justify-self: end; }
+  .inbox-kpis .kpi { display: grid; align-content: center; gap: 0; padding: var(--v2-space-3) var(--v2-space-5); }
+}
+/* بلاطة الجدار: ملصق صغير من مصغّرة الخادم في سطرها الأول بجانب المحافظة والزمن، والعنوان والبيانات بعرض البلاطة كله، فلا يضيق العنوان؛ بلا
+   تشغيل، والحسّاسة بلا ملصق ولا طلب. يمتدّ في حشو البلاطة وفجوة سطرها فلا يطيلها: الجدار يسع 1080 كما كان. */
+.wall-tile:has(.wall-poster) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--v2-space-5); }
+.wall-tile:has(.wall-poster) > .tile-top { grid-column: 1; grid-row: 1; align-self: center; }
+.wall-tile:has(.wall-poster) > :not(.tile-top, .wall-poster) { grid-column: 1 / -1; }
+.wall-poster { grid-column: 2; grid-row: 1; align-self: start; inline-size: 88px; margin-block: calc(-1 * var(--v2-space-4)) calc(-1 * var(--v2-space-3)); aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--v2-radius-chip); background: var(--v2-c-bg-store); }
+.wall-poster img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 @media (prefers-reduced-motion: reduce) { .library-video.hover { display: none; } }

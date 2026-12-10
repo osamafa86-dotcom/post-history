@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { browserApi, dataOrThrow } from "@/lib/browser-api";
@@ -14,6 +15,7 @@ import { beep } from "@/lib/alert-sound";
 import { photographer } from "./states";
 import { useUser } from "./session-boundary";
 import { untilVisible } from "@/lib/visibility";
+import { cardModel, contentPath } from "@/lib/library";
 
 const uploadSlots = 3, fetchLimit = 100;
 
@@ -126,11 +128,16 @@ export function BoardDisplay({ locale, light }: { locale: Locale; light: boolean
   </div>;
 }
 
-/** بلاطة الجدار (`Web/Wall tile`، Urgent = No · Yes): المحافظة والزمن منذ الوصول، والعنوان، والمصوّر والنوع والمدة، والحالة. العاجل حدّ وكلمة. */
+/**
+ * بلاطة الجدار (`Web/Wall tile`، Urgent = No · Yes): المحافظة والزمن منذ الوصول، والعنوان، والمصوّر والنوع والمدة، والحالة. العاجل حدّ وكلمة.
+ * وملصق صغير من مصغّرة الخادم بلا تشغيل (ADR 0124)؛ لا ملصق للحسّاسة ولا يُطلب، ولا شيء مكانه إن تعذّر.
+ */
 function WallTile({ item, now, locale }: { item: Material; now: number; locale: Locale }) {
   const m = messages[locale], w = m.board.wall, urgent = item.priority === "urgent", type = item.material_types[0] ? (m.types as Record<string, string>)[item.material_types[0]] : null;
   const duration = mediaDuration(item.files.find(file => file.kind === "original")?.duration_ms), overdue = overdueTime(item.acknowledgement_due_at, now);
+  const model = cardModel(item), poster = !model.sensitive && model.poster ? contentPath(item.id, model.poster.id) : null, [broken, setBroken] = useState(false);
   return <li className={`wall-tile${urgent ? " urgent" : ""}`} data-testid="wall-card">
+    {poster && !broken && <span className="wall-poster" aria-hidden="true"><Image unoptimized src={poster} alt="" width={160} height={90} loading="lazy" data-testid="wall-poster" onError={() => setBroken(true)} /></span>}
     <p className="tile-top"><span className="wall-place">{item.governorate}</span><span className={urgent ? "tile-age danger-text" : "tile-age"}>{urgent && <span className="visually-hidden">{m.states.priority.urgent} · </span>}{w.since.replace("{time}", humanDuration(now - Date.parse(item.created_at), locale))}</span></p>
     <p className="tile-title">{item.title}</p>
     <p className="tile-meta"><span>{[photographer(item, locale), [type, duration].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</span>

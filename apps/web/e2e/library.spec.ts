@@ -162,3 +162,31 @@ test("the ready archive uses the same card: poster, quick preview, and its sensi
   await expect(page.locator("[data-testid='archive-card'][data-sensitive='concealed'] img")).toHaveCount(0);
   await cards.first().getByTestId("quick-open").click({ position: { x: 12, y: 12 } }); await expect(page.getByTestId("quick-preview").getByTestId("material-player")).toBeVisible();
 });
+
+test("on an iPad the head actions are one row, the four numbers line up, each chip row scrolls on one line, and the rail names stay on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 }); await login(page, "admin"); await expect(page.getByTestId("material-row")).toHaveCount(50);
+  const tops = (selector: string) => page.locator(selector).evaluateAll(list => new Set(list.map(e => Math.round(e.getBoundingClientRect().top))).size);
+  for (const [width, height] of [[1180, 820], [820, 1180], [1024, 768]]) {
+    await page.setViewportSize({ width, height }); await expect(page.getByTestId("kpis").locator(".kpi strong").first()).toBeVisible();
+    expect(await tops(".inbox-head .page-actions > *"), `${width}: head actions`).toBe(1);
+    expect(await tops(".inbox-kpis .kpi"), `${width}: numbers`).toBe(1);
+    expect(new Set(await page.locator(".inbox-kpis .kpi").evaluateAll(list => list.map(e => Math.round(e.getBoundingClientRect().height)))).size, `${width}: number heights`).toBe(1);
+    for (const row of await page.locator(".inbox-tools .quick-tabs").all()) expect(new Set(await row.locator(".chip").evaluateAll(list => list.map(e => Math.round(e.getBoundingClientRect().top)))).size, `${width}: chip row`).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}: page width`).toBeLessThanOrEqual(0);
+    if (width < 1200) for (const height of await page.getByTestId("sidebar").locator(".nav-short").evaluateAll(list => list.map(e => e.getBoundingClientRect().height))) expect(height, `${width}: rail name on one line`).toBeLessThanOrEqual(20);
+  }
+  await expect(page.getByTestId("sidebar").locator(".nav-short").filter({ hasText: ar.shell.short.admin })).toBeVisible();
+  await expect(page.getByRole("button", { name: ar.refresh })).toBeVisible();
+});
+
+test("the wall shows a small poster on each tile it can, none for sensitive material, and plays nothing", async ({ page }) => {
+  await page.request.post("http://127.0.0.1:3201/__test/library"); await page.emulateMedia({ reducedMotion: "reduce" });
+  const asked: string[] = []; page.on("request", request => { if (request.url().includes(id(15))) asked.push(new URL(request.url()).pathname); });
+  await page.setViewportSize({ width: 1920, height: 1080 }); await login(page, "reviewer"); await page.goto("/ar/board?display=1");
+  const tiles = page.getByTestId("wall-card"); await expect(tiles).toHaveCount(8);
+  await expect(tiles.filter({ hasText: title(10) }).getByTestId("wall-poster")).toHaveAttribute("src", new RegExp(`${thumb(10)}$`));
+  await expect(tiles.filter({ hasText: title(15) }).locator("img")).toHaveCount(0); await expect(tiles.filter({ hasText: title(5) }).locator("img")).toHaveCount(0);
+  await expect(page.locator("[data-testid='board-display'] video")).toHaveCount(0);
+  expect(asked.filter(path => path.includes("/files/"))).toEqual([]);
+  const foot = await page.locator(".wall-foot").boundingBox(); expect(foot!.y + foot!.height).toBeLessThanOrEqual(1080);
+});
