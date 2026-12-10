@@ -29,8 +29,9 @@ final class UploadQueueModel: ObservableObject {
     /// الشبكة كما تراها بطاقة الرفع (المواصفة A2): بلا شبكة، أو بانتظار Wi‑Fi حين يكون «Wi‑Fi فقط» مفعّلًا.
     enum NetworkState: Equatable { case online, offline, waitingForWifi }
     @Published private(set) var networkState: NetworkState = .online
-    /// الزمن المتبقي التقديري لكل سجل من سرعة آخر 30 ثانية؛ يغيب بلا عيّنات كافية أو بلا شبكة. عيّناته من البايتات الحيّة نفسها.
-    @Published private(set) var etaSeconds: [UUID: TimeInterval] = [:]
+    /// الزمن المتبقي لكل سجل يُرسل الآن، مقرَّبًا (ADR 0009، تعديل 2026-12-10 (ب)): من البايتات الحيّة بمتوسط متحرك على نحو 15 ثانية،
+    /// ولا شيء قبل نحو 5 ثوانٍ من الإرسال، ولا شيء موقوفًا أو بلا شبكة أو بعد جزء فشل حتى تتجمع عيّنات جديدة.
+    @Published private(set) var remaining: [UUID: RemainingTime] = [:]
     /// ما غادر الهاتف من الجزء الجاري لكل سجل (`UploadEvent.sending`): في الذاكرة للعرض وحده، والمؤكد من الخادم يحلّ محله
     /// (ADR 0009، تعديل 2026-12-10). لا يُقرأ منه شيء للاستئناف.
     @Published private(set) var sentOffsets: [UUID: Int64] = [:]
@@ -85,7 +86,10 @@ final class UploadQueueModel: ObservableObject {
         else { networkState = .online }
         // عادت الشبكة: إجهاض جلسة ألغاها المراسل وهو بلا شبكة يُرسل الآن (ADR 0113).
         if was != .online, lastPath.satisfied { Task { await engine.drainAborts() } }
-        if networkState != .online { etaSeconds = [:]; for id in estimators.keys { estimators[id]?.reset() } }
+        if networkState != .online {
+            if !remaining.isEmpty { remaining = [:] }
+            for id in estimators.keys { estimators[id]?.reset() }
+        }
     }
 
     func start() {
@@ -103,7 +107,7 @@ final class UploadQueueModel: ObservableObject {
                     SafeLog.phase(id, phase)
                     if case .verified = phase { await receiptArrived(id) }
                     if case .deduplicated = phase { await receiptArrived(id) }
-                    if phase.isTerminal { estimators[id] = nil; etaSeconds[id] = nil }
+                    if phase.isTerminal { estimators[id] = nil; remaining[id] = nil }
                 case .progress(let id, let confirmed, let size):
                     sample(id, offset: confirmed, size: size)
                 case .sending(let id, let sent, let size):
@@ -128,10 +132,19 @@ final class UploadQueueModel: ObservableObject {
         }
     }
 
-    /// عيّنة لتقدير الزمن المتبقي، من الموضع الحيّ أو المؤكد (موضع أقل من السابق يبدأ العدّ من جديد).
+    /// عيّنة لتقدير الزمن المتبقي، من الموضع الحيّ أو المؤكد (موضع أقل من السابق يبدأ العدّ من جديد). يُنشر حين يتغيّر المقرَّب وحده.
     private func sample(_ id: UUID, offset: Int64, size: Int64) {
         estimators[id, default: TransferRateEstimator()].record(offset: offset, at: Date())
-        etaSeconds[id] = networkState == .online ? estimators[id]?.secondsRemaining(sizeBytes: size, confirmedOffset: offset) : nil
+        let now = networkState == .online ? estimators[id]?.remaining(sizeBytes: size, offset: offset) : nil
+        if remaining[id] != now { remaining[id] = now }
+    }
+
+    /// ما لم يعد يُرسل (أُوقف، أو انتهى، أو ينتظر الإكمال) لا زمن متبقيًا له، ويبدأ تقديره من جديد حين يعود.
+    private func dropStaleEstimates() {
+        let sending = Set(allRecords.filter { $0.phase == .transferring && $0.isPaused != true }.map(\.id))
+        for id in estimators.keys where !sending.contains(id) { estimators[id] = nil }
+        let kept = remaining.filter { sending.contains($0.key) }
+        if kept.count != remaining.count { remaining = kept }
     }
 
     func refresh() async {
@@ -141,6 +154,7 @@ final class UploadQueueModel: ObservableObject {
         waitingForSpace = await engine.waitingForSpace()
         let health = await engine.storageHealth()
         if health != storageHealth { storageHealth = health }
+        dropStaleEstimates()
         publishVisible()
     }
 

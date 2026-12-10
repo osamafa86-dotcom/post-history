@@ -57,6 +57,19 @@ extension UploadFailure {
     }
 }
 
+extension RemainingTime {
+    /// مفتاح الزمن المتبقي في الكتالوج. الدقائق والساعات بصيغ الجمع العربية الست والإنجليزية، والعدد وسيطٌ في `Text` لا جزءٌ من المفتاح.
+    public var textKey: String {
+        switch self {
+        case .underAMinute: return "upload.remaining.underMinute"
+        case .minutes: return "upload.remaining.minutes %lld"
+        case .hours: return "upload.remaining.hours %lld"
+        }
+    }
+
+    public static var textKeys: [String] { [RemainingTime.underAMinute, .minutes(2), .hours(2)].map(\.textKey) }
+}
+
 public enum TextKeys {
     /// كل مفتاح تبنيه الواجهة من قيمة تعداد؛ يُفحص وجوده في الكتالوج بالعربية والإنجليزية.
     public static var all: [String] {
@@ -65,6 +78,6 @@ public enum TextKeys {
             + GalleryStateFilter.allCases.map(\.textKey) + MaterialStatus.Track.allCases.map(\.detailKey)
             + MaterialType.allCases.map(\.textKey) + UploadFailure.allCases.map(\.textKey) + SendAccess.textKeys
         let announcements: [String] = UploadAnnouncement.allCases.map(\.textKey)
-        return screens + announcements
+        return screens + announcements + RemainingTime.textKeys
     }
 }
