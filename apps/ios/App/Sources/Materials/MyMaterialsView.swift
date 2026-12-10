@@ -171,9 +171,10 @@ struct MyMaterialsView: View {
 
     var body: some View {
         let locals = localOriginals
-        let sections = MaterialGallery.sections(model.items, grouping: grouping, filter: filter) { m in
-            MaterialMedia.kind(of: m, localMimeType: locals[m.id]?.mimeType)
-        }
+        let kind: (PostHistoryAPI.Material) -> MediaKind = { m in MaterialMedia.kind(of: m, localMimeType: locals[m.id]?.mimeType) }
+        let sections = MaterialGallery.sections(model.items, grouping: grouping, filter: filter, kind: kind)
+        // مع «الكل»: الأحدث، ثم العاجل، ثم القصص المصورة، فوق المجموعات (قرار المالك بعد بناء 19).
+        let shelves = MaterialGallery.shelves(model.items, filter: filter, kind: kind)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VL.Space.s6) {
                 VLFilterChips(groupLabel: "gallery.quick.label", options: GalleryQuickFilter.allCases.map { quick in
@@ -181,6 +182,9 @@ struct MyMaterialsView: View {
                 }, selection: $filter.quick, wraps: false)
                 notes
                 if sections.isEmpty { empty }
+                ForEach(shelves) { shelf in
+                    shelfView(shelf, locals: locals)
+                }
                 ForEach(sections) { section in
                     sectionView(section, locals: locals)
                 }
@@ -202,7 +206,8 @@ struct MyMaterialsView: View {
         }
         .vlScreen()
         .navigationTitle("materials.title")
-        .navigationBarTitleDisplayMode(.large)
+        // عنوان سطري في الشريط كشاشة الرفع: العنوان الكبير ترك فوق الرقاقات مساحةً فارغة بلا نص (بناء 19).
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 VLIconButton(systemImage: "slider.horizontal.3", label: "gallery.options", badge: filter.sheetCount,
@@ -282,6 +287,38 @@ struct MyMaterialsView: View {
             return [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: VL.Space.s4, alignment: .top)]
         }
         return Array(repeating: column, count: 3)
+    }
+
+    /// بطاقات الصفّ في عرض الصفحة كأعمدة الشبكة تحته: ثلاث على الهاتف، واثنتان بخط «إمكانية الوصول»، وأربع على الشاشة العريضة.
+    private var shelfCount: Int {
+        if dynamicTypeSize.isAccessibilitySize { return 2 }
+        return horizontalSizeClass == .regular ? 4 : 3
+    }
+
+    /// صفّ أفقي (الأحدث، العاجل، القصص المصورة): بطاقات بعرض أعمدة الشبكة تمامًا، تتمرّر أفقيًا وتستقرّ على حافة بطاقة، فلا بطاقة
+    /// مقصوصة عند السكون ولا تداخل. والعنوان تحت كل بطاقة لأن الصفّ يجمع تغطيات مختلفة.
+    private func shelfView(_ shelf: GalleryShelf, locals: [UUID: LocalOriginal]) -> some View {
+        VStack(alignment: .leading, spacing: VL.Space.s3) {
+            VStack(alignment: .leading, spacing: VL.Space.s1) {
+                Text(key: shelf.kind.textKey).vlText(.headline).foregroundStyle(Color.vl.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("gallery.section.count \(shelf.materials.count)").vlText(.caption).foregroundStyle(Color.vl.textSecondary)
+            }
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: VL.Space.s4) {
+                    ForEach(shelf.materials, id: \.id) { m in
+                        NavigationLink(value: HomeRoute.material(m.id)) {
+                            GalleryCell(material: m, local: locals[m.id], showsTitle: true)
+                        }
+                        .buttonStyle(.plain)
+                        .containerRelativeFrame(.horizontal, count: shelfCount, spacing: VL.Space.s4)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+        }
     }
 
     private func sectionView(_ section: GallerySection, locals: [UUID: LocalOriginal]) -> some View {

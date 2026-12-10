@@ -172,14 +172,48 @@ public enum GalleryDay: Equatable, Sendable {
     }
 }
 
+/// صفوف أعلى المعرض حين تكون الرقاقة «الكل» (قرار المالك بعد بناء 19): الأحدث، ثم العاجل، ثم القصص المصورة، ثم المجموعات.
+public enum GalleryShelfKind: String, CaseIterable, Sendable {
+    /// أحدث المواد من كل الأنواع (`MaterialGallery.latestCount`).
+    case latest
+    /// المواد بأولوية «عاجل» (`priority == .urgent`)، كرقاقة «عاجل».
+    case breaking
+    /// المواد التي وسيطها صور، أو نوع تغطيتها «صور».
+    case photoStories
+}
+
+/// صفّ أعلى المعرض: نوعه وموادّه الأحدث أولًا. الصفّ الفارغ لا يُعرض، والمادة قد تظهر في «الأحدث» وفي صفّ آخر وفي مجموعتها.
+public struct GalleryShelf: Equatable, Sendable, Identifiable {
+    public let kind: GalleryShelfKind
+    public let materials: [Material]
+    public var id: String { "shelf:" + kind.rawValue }
+}
+
 public enum MaterialGallery {
+    /// كم مادة في صفّ «الأحدث».
+    public static let latestCount = 12
+
+    /// الصفوف الثلاثة أعلى المعرض مع الرقاقة «الكل» وحدها (وفلاتر الورقة تسري عليها كما على المجموعات)؛ ومع غيرها لا صفوف
+    /// والمعرض كما كان. الصفّ الفارغ يُخفى.
+    public static func shelves(_ items: [Material], filter: GalleryFilter = GalleryFilter(), kind: (Material) -> MediaKind,
+                               now: Date = Date(), calendar: Calendar = .current) -> [GalleryShelf] {
+        guard filter.quick == .all else { return [] }
+        let visible = newestFirst(items, filter: filter, kind: kind, now: now, calendar: calendar)
+        return GalleryShelfKind.allCases.compactMap { shelf in
+            let members: [Material]
+            switch shelf {
+            case .latest: members = Array(visible.prefix(latestCount))
+            case .breaking: members = visible.filter { $0.priority == .urgent }
+            case .photoStories: members = visible.filter { kind($0) == .photo || $0.materialTypes.contains(.photos) }
+            }
+            return members.isEmpty ? nil : GalleryShelf(kind: shelf, materials: members)
+        }
+    }
+
     /// المواد بعد الفلتر، الأحدث أولًا، في مجموعات مرتبة بأحدث موادها. `kind` يقرأ نوع الوسيط (ومعه سجل الهاتف) لكل مادة.
     public static func sections(_ items: [Material], grouping: GalleryGrouping, filter: GalleryFilter = GalleryFilter(),
                                 kind: (Material) -> MediaKind, now: Date = Date(), calendar: Calendar = .current) -> [GallerySection] {
-        let visible = items.enumerated()
-            .filter { filter.matches($0.element, kind: kind($0.element), now: now, calendar: calendar) }
-            .sorted { $0.element.createdAt != $1.element.createdAt ? $0.element.createdAt > $1.element.createdAt : $0.offset < $1.offset }
-            .map(\.element)
+        let visible = newestFirst(items, filter: filter, kind: kind, now: now, calendar: calendar)
         var order: [String] = []
         var groups: [String: [Material]] = [:]
         for m in visible {
@@ -193,6 +227,14 @@ public enum MaterialGallery {
             let heading: GallerySection.Heading = grouping == .coverage ? .coverage(CoverageTitle.display(first.title)) : .type(first.primaryType)
             return GallerySection(id: id, heading: heading, newest: first.createdAt, primaryType: first.primaryType, materials: members)
         }
+    }
+
+    /// ما يطابق الفلتر، الأحدث أولًا (وبترتيب القائمة عند التساوي).
+    static func newestFirst(_ items: [Material], filter: GalleryFilter, kind: (Material) -> MediaKind, now: Date, calendar: Calendar) -> [Material] {
+        items.enumerated()
+            .filter { filter.matches($0.element, kind: kind($0.element), now: now, calendar: calendar) }
+            .sorted { $0.element.createdAt != $1.element.createdAt ? $0.element.createdAt > $1.element.createdAt : $0.offset < $1.offset }
+            .map(\.element)
     }
 
     static func groupId(_ m: Material, _ grouping: GalleryGrouping) -> String {
