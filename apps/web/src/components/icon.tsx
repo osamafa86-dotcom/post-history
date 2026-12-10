@@ -49,6 +49,7 @@ const paths = {
   cart: "M3 4h2l2.5 11h11L21 7H6.5M9.5 20a1 1 0 1 0 0-.1M17.5 20a1 1 0 1 0 0-.1",
   text: "M5 6h14M12 6v13M9 19h6",
   list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
   hash: "M5 9h14M5 15h14M10 4 8 20M16 4l-2 16",
   toggle: "M7 7h10a5 5 0 0 1 0 10H7A5 5 0 0 1 7 7M7 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4",

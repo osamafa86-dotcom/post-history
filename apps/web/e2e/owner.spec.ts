@@ -127,7 +127,9 @@ test("an invalid file shows red beside the technical state in the inbox, on «my
   const states = page.locator(".states-card"); await expect(states.locator("[data-track='technical_state']")).toHaveText(ar.states.technical_state.verified);
   await expect(states.getByTestId("media-invalid-badge")).toHaveText(badge); await expect(states.locator(".state-card").first().getByTestId("media-invalid-badge")).toBeVisible();
   // الوارد عند الطاقم: صفّها وحده يحمل الشارة بجانب الحالة الفنية
-  const staff = await (await browser.newContext({ baseURL: new URL(page.url()).origin })).newPage(); await login(staff, "reviewer");
+  const staff = await (await browser.newContext({ baseURL: new URL(page.url()).origin })).newPage();
+  // صفوف القائمة (ADR 0124)؛ والشبكة تقول الشارة على الملصق (`library.spec.ts`).
+  await staff.addInitScript(() => { try { localStorage.setItem("ph-library-view", "list"); } catch { /* تفضيل اختياري */ } }); await login(staff, "reviewer");
   await staff.goto("/ar/inbox"); const row = staff.getByTestId("material-row").filter({ hasText: title });
   await expect(row.locator(".row-states").getByTestId("media-invalid-badge")).toHaveText(badge); await expect(row.locator(".row-states [data-track='technical_state']")).toHaveText(ar.states.technical_state.verified);
   await expect(staff.locator(".row-states").getByTestId("media-invalid-badge")).toHaveCount(1);

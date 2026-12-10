@@ -294,6 +294,17 @@ const server = createServer(async (req, res) => {
     item.files = [1, 2].flatMap(i => [{ ...made, id: n(5, i), kind: "original", mime_type: "image/jpeg" }, { ...made, id: n(4, i), kind: "thumbnail", mime_type: "image/png", width: 320, height: 180, derived_from_id: n(5, i) }]) as typeof item.files;
     return send({ id: item.id, photos: [n(4, 1), n(4, 2)] });
   }
+  // المكتبة المرئية (ADR 0124): مادة لم يصل ملفها ورفعها جارٍ (لها جلسة الرفع في اللقطة)، وأخرى فشل استلامها بلا ملف، وثالثة أصلها ليس وسائط،
+  // ورابعة حسّاسة لها مقطع، وخامسة بأصلين ومدة.
+  if (url.pathname === "/__test/library" && req.method === "POST") {
+    Object.assign(materials[4], { technical_state: "pending", files: [], thumbnail_file_id: null });
+    Object.assign(materials[6], { technical_state: "failed", files: [], thumbnail_file_id: null });
+    Object.assign(materials[5], { technical_state: "verified", thumbnail_file_id: null, files: materials[5].files.filter(file => file.kind === "original").map(file => ({ ...file, media_check: "invalid" })) });
+    Object.assign(materials[7], { sensitivity: { minors: true, injured: false, graphic: true } });
+    const item = materials[8]; item.files = item.files.map(file => file.kind === "proxy" ? { ...file, duration_ms: 65000 } : file);
+    item.files.push({ id: "51000000-0000-4000-8000-000000000009", kind: "original", state: "verified", mime_type: "video/mp4", created_at: "2026-10-19T12:05:00Z" });
+    return send({ ids: [4, 5, 6, 7, 8].map(i => materials[i].id) });
+  }
   // مادة لصاحبها لم يصل ملفها (أُلغي رفعها أو لم يبدأ): بلا ملفات، والمسار الفني ينتظر.
   if (url.pathname === "/__test/no-file" && req.method === "POST") { Object.assign(materials[3], { technical_state: "pending", files: [], thumbnail_file_id: null }); return send({ id: materials[3].id }); }
   if (url.pathname === "/__test/request-changes" && req.method === "POST") {

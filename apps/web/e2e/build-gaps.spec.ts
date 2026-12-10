@@ -150,6 +150,8 @@ test("W6: «done» without a file states that effect and sends no file id", asyn
 
 test("W1: verified thumbnails on rows, none fetched for a sensitive material, and type chips filter the loaded page", async ({ page, request }) => {
   const w = ar.shell.inbox.typeFilter; await request.post(`${api}/__test/thumbs`);
+  // صفوف القائمة (ADR 0124): المصغّرة من `thumbnail_file_id` وحده في الصف.
+  await page.addInitScript(() => { try { localStorage.setItem("ph-library-view", "list"); } catch { /* تفضيل اختياري */ } });
   const fetched: string[] = []; page.on("request", r => { if (r.url().includes("/files/") && r.url().endsWith("/content")) fetched.push(r.url()); });
   await login(page, "chief"); await expect(page.getByTestId("material-row")).toHaveCount(50);
   const row = page.getByTestId("material-row").filter({ hasText: title(1) }); await row.scrollIntoViewIfNeeded();
