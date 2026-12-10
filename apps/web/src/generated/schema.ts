@@ -3454,7 +3454,7 @@ export interface components {
             checksum_algorithm: "sha256" | "crc32c";
             /**
              * Format: date-time
-             * @description انتهاء الجلسة إن لم تكتمل؛ انتهاء رمز الرفع في `UploadSessionCreated.upload_token_expires_at` وقد يسبقه
+             * @description انتهاء الجلسة إن لم تكتمل. يتمدد مع كل تقدّم في الرفع (بايتات جديدة تصل خادم الرفع) إلى مهلة الخمول من لحظة التقدّم (24 ساعة افتراضيًا)، ولا يتجاوز سقفًا صلبًا من إنشاء الجلسة (7 أيام افتراضيًا). الجلسة التي لا يصلها تقدّم تنتهي في موعدها، والمنتهية لا تتمدد. انتهاء رمز الرفع في `UploadSessionCreated.upload_token_expires_at` وقد يسبقه: الرمز يلزم لبدء الرفع وحده لا لاستئنافه
              */
             expires_at: string;
             /**

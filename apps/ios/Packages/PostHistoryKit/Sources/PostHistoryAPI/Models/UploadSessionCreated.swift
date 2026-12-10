@@ -61,7 +61,7 @@ public struct UploadSessionCreated: Sendable, Codable, Hashable {
     public var ietfResumable: Bool? = false
     /** خوارزمية checksum للجزء الواحد التي يقبلها خادم الرفع */
     public var checksumAlgorithm: ChecksumAlgorithm? = .sha256
-    /** انتهاء الجلسة إن لم تكتمل؛ انتهاء رمز الرفع في `UploadSessionCreated.upload_token_expires_at` وقد يسبقه */
+    /** انتهاء الجلسة إن لم تكتمل. يتمدد مع كل تقدّم في الرفع (بايتات جديدة تصل خادم الرفع) إلى مهلة الخمول من لحظة التقدّم (24 ساعة افتراضيًا)، ولا يتجاوز سقفًا صلبًا من إنشاء الجلسة (7 أيام افتراضيًا). الجلسة التي لا يصلها تقدّم تنتهي في موعدها، والمنتهية لا تتمدد. انتهاء رمز الرفع في `UploadSessionCreated.upload_token_expires_at` وقد يسبقه: الرمز يلزم لبدء الرفع وحده لا لاستئنافه */
     public var expiresAt: Date
     /** ملف المادة الناتج بعد الاكتمال */
     public var fileId: UUID?
