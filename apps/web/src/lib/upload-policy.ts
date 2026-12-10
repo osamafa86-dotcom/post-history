@@ -10,6 +10,11 @@ export const hashSliceBytes = 8 * 1048576;
 // تجديد رمز ingest قبل انتهائه بدقيقة: عمره ≤ 10 دقائق، والجزء الواحد قد يستغرق دقائق على شبكة ضعيفة.
 export const ingestRefreshMarginMs = 60000;
 
+// أكبر ملف يقبله الخادم: الحد الأعلى لـ `size_bytes` في `UploadSessionCreate` من العقد (2 GiB، ADR 0023 و0115). العقد المولَّد أنواع بلا
+// قيم، فالحد هنا ثابت واحد يطابقه اختبار بالعقد نفسه (tests/contract-drift.test.ts). يُفحص عند اختيار الملف، قبل أي مادة أو بصمة.
+export const maxUploadBytes = 2147483648;
+export const tooLarge = (file: { size: number }) => file.size > maxUploadBytes;
+
 export type FileIdentity = { name: string; size: number; lastModified: number };
 export const fileKey = (file: FileIdentity) => `${file.size}:${file.lastModified}:${file.name}`;
 

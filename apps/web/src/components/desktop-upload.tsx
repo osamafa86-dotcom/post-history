@@ -6,7 +6,7 @@ import { formatDate, messages, type Locale } from "@/lib/i18n";
 import type { Form, Material, MaterialType, Values } from "@/lib/types";
 import { materialTypes, states } from "@/lib/query";
 import { hasRole } from "@/lib/review";
-import { acceptedFile, answerFollowup, answerSensitivity, baseErrors, cameraExtensions, fileKey, noSensitivityAnswer, pairSessions, sensitivityFlagNames, sensitivityFlags, uploadNeed, uploadRoles, type BaseField, type SensitivityAnswers } from "@/lib/upload-policy";
+import { acceptedFile, answerFollowup, answerSensitivity, baseErrors, cameraExtensions, fileKey, noSensitivityAnswer, pairSessions, sensitivityFlagNames, sensitivityFlags, tooLarge, uploadNeed, uploadRoles, type BaseField, type SensitivityAnswers } from "@/lib/upload-policy";
 import { abortUpload, BffError, createMaterial, myUploads, startUpload, type SessionView, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
 import { clearUploads, forgetUpload, findUpload, pendingUploads, recordKey, type PendingUpload } from "@/lib/upload-store";
 import { useUser } from "./session-boundary";
@@ -44,6 +44,8 @@ export function uploadStage(update: UploadUpdate, online = true): { stage: "hash
 export function DesktopUpload({ locale }: { locale: Locale }) {
   const m = messages[locale], u = m.upload, me = useUser(), reporter = hasRole(me, ...uploadRoles);
   const [files, setFiles] = useState<File[]>([]), [rejected, setRejected] = useState<string[]>([]), [rows, setRows] = useState<Row[]>([]), [pending, setPending] = useState<PendingUpload[]>([]);
+  // ملفات فوق حدّ العقد: تُسمّى عند الاختيار بحجمها والحد، ولا تدخل النموذج فلا تُنشأ لها مادة ولا تُحسب بصمتها.
+  const [oversized, setOversized] = useState<{ name: string; size: number }[]>([]);
   // مسودة صاحب الحساب بعد جلسة انقطعت (الحقول الأساسية غير الحسّاسة وحدها)، وإلا آخر مكان أُرسلت منه مادة في هذا التبويب. المكوّن يُرسم في المتصفح وحده.
   const [restored] = useState(() => readDraft(me.user_id));
   const [base, setBase] = useState<Base>(() => restored ? { ...initial, ...restored, types: materialTypes.filter(type => restored.types.includes(type)), priority: restored.priority as Base["priority"] } : { ...initial, ...(lastPlace(me.user_id) ?? {}) });
@@ -111,7 +113,8 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
   async function choose(list: FileList | null) {
     const chosen = Array.from(list ?? []), fresh: File[] = [];
     setRejected(chosen.filter(file => !acceptedFile(file.name)).map(file => file.name)); setFailure(null);
-    for (const file of chosen.filter(file => acceptedFile(file.name))) {
+    setOversized(chosen.filter(file => acceptedFile(file.name) && tooLarge(file)).map(file => ({ name: file.name, size: file.size })));
+    for (const file of chosen.filter(file => acceptedFile(file.name) && !tooLarge(file))) {
       // ملف سبق رفع جزء منه: يُستأنف مباشرة لمادته، بلا نموذج جديد.
       const known = await findUpload(await recordKey(fileKey(file)));
       if (known) void launch(file, known.material_id); else fresh.push(file);
@@ -154,6 +157,8 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
       <label className="drop-zone"><Icon name="upload" size={28} /><strong id="upload-choose">{u.choose}</strong><small id="upload-files-help">{u.filesHelp}</small>
         <input ref={picker} type="file" multiple accept={cameraExtensions.join(",")} aria-labelledby="upload-choose" aria-describedby="upload-files-help" onChange={e => { void choose(e.target.files); e.target.value = ""; }} /></label>
       {rejected.map(name => <p key={name} className="notice error" role="alert">{fill(u.unsupported, name)}</p>)}
+      {oversized.map(({ name, size }) => { const [before, rest] = u.tooLarge.split("{name}"), [middle, after] = rest.split("{size}");
+        return <p key={name} className="notice error" role="alert" data-testid="upload-too-large">{before}<bdi>{name}</bdi>{middle}<bdi dir="ltr">{bytes(size, locale)}</bdi>{after}</p>; })}
       {files.length > 0 && <ul className="upload-selection">{files.map(file => <li key={fileKey(file)}><Icon name="film" size={16} /><bdi>{file.name}</bdi> <small className="muted"><bdi dir="ltr">{bytes(file.size, locale)}</bdi></small></li>)}</ul>}
       {restored && !files.length && !rows.length && <p className="notice" role="status" data-testid="upload-draft">{u.draftRestored}</p>}
       <UploadCenter locale={locale} pairs={center.pairs.filter(pair => !rows.some(row => row.update.session?.id === pair.session.id || row.record === pair.record?.key))} orphans={center.orphans.filter(item => !rows.some(row => row.record === item.key))} changed={() => setRefresh(n => n + 1)} pick={() => picker.current?.click()} />

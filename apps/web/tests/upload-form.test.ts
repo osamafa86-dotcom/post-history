@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseErrors, createFailure, pairSessions } from "../src/lib/upload-policy";
+import { baseErrors, createFailure, maxUploadBytes, pairSessions, tooLarge } from "../src/lib/upload-policy";
 import { errorText, unavailableRequired, validate, webUnavailable } from "../src/lib/forms";
 import { clearDraft, lastPlace, readDraft, rememberPlace, saveDraft, type UploadDraft } from "../src/lib/upload-draft";
 import type { Field, Form } from "../src/lib/types";
@@ -62,6 +62,22 @@ describe("a failed session creation is told apart from a refusal", () => {
     expect(createFailure(502)).toBe("storage_error"); expect(createFailure(503)).toBe("storage_error");
     expect(createFailure(404)).toBe("not_accepted"); expect(createFailure(409)).toBe("not_accepted");
     expect(createFailure(401)).toBe("session_revoked"); expect(createFailure(422)).toBe("rejected"); expect(createFailure(429)).toBe("rejected");
+  });
+});
+
+describe("a file above the 2 GiB cap is refused at selection, by name and with what to do", () => {
+  it("accepts exactly 2 GiB and refuses one byte more", () => {
+    expect(maxUploadBytes).toBe(2 * 1024 ** 3);
+    expect(tooLarge({ size: maxUploadBytes })).toBe(false);
+    expect(tooLarge({ size: maxUploadBytes + 1 })).toBe(true); expect(tooLarge({ size: 1 })).toBe(false);
+  });
+  it("says the limit in the picker help and in both refusals, and what to do about it", () => {
+    for (const t of [ar.upload, en.upload]) {
+      expect(t.filesHelp).toContain("2 GiB"); expect(t.filesHelp).toContain("ProRes");
+      expect(t.tooLarge).toContain("2 GiB"); expect(t.tooLarge).toContain("{name}"); expect(t.tooLarge).toContain("{size}");
+      expect(t.failure.too_large).toContain("2 GiB");
+    }
+    expect(ar.upload.tooLarge).toMatch(/قسّم|صدّره/); expect(en.upload.tooLarge).toMatch(/Split|export/);
   });
 });
 

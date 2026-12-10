@@ -2,7 +2,7 @@ import Uppy from "@uppy/core";
 import Tus from "@uppy/tus";
 import type { components } from "@/generated/schema";
 import { fileFingerprint, hashFile } from "./file-hash";
-import { createFailure, fileKey, ingestRefreshMarginMs, withinEndpoint } from "./upload-policy";
+import { createFailure, fileKey, ingestRefreshMarginMs, tooLarge, withinEndpoint } from "./upload-policy";
 import { findUpload, forgetUpload, recordKey, rememberUpload, type PendingUpload } from "./upload-store";
 
 type Created = components["schemas"]["UploadSessionCreated"];
@@ -12,7 +12,7 @@ type CreatedView = SessionView & Pick<Created, "tus_endpoint" | "tus_metadata" |
 type IngestToken = components["schemas"]["IngestToken"];
 
 export type UploadPhase = "hashing" | "creating" | "uploading" | "paused" | "processing" | "done" | "failed";
-export type UploadFailure = "session_revoked" | "not_accepted" | "rejected" | "network" | "hash" | "checksum_mismatch" | "invalid_file" | "expired" | "storage_error" | "aborted";
+export type UploadFailure = "session_revoked" | "not_accepted" | "rejected" | "network" | "hash" | "checksum_mismatch" | "invalid_file" | "expired" | "storage_error" | "aborted" | "too_large";
 /** `sha`: بصمة الملف التي حسبها المتصفح، تُعرض أوائلها في الإيصال ولا تُرسل إلى غير جلسة الرفع. */
 export type UploadUpdate = { phase: UploadPhase; hashed: number; sent: number; total: number; resumed: boolean; session?: SessionView; failure?: UploadFailure; sha?: string };
 
@@ -72,6 +72,9 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
   }
 
   async function run(): Promise<UploadUpdate> {
+    // فوق حدّ العقد: لا بصمة ولا جلسة، فالخادم يرفضه على أي حال (صفحة المادة والمهمة تصلان هنا بلا فحص الاختيار). يُبلَّغ بعد أن يعود
+    // `startUpload` إلى مستدعيه، كسائر التحديثات.
+    if (tooLarge(file)) { await Promise.resolve(); return emit({ phase: "failed", failure: "too_large" }); }
     let pending: PendingUpload;
     try { pending = await prepare(); }
     catch { return emit({ phase: "failed", failure: controller.signal.aborted ? "aborted" : "hash" }); }
