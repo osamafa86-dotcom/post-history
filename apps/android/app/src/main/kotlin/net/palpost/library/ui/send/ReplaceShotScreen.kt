@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import net.palpost.library.AppContainer
 import net.palpost.library.R
 import net.palpost.library.core.net.IdempotencyKey
+import net.palpost.library.core.upload.UploadLimits
 import net.palpost.library.core.upload.UploadTask
 import net.palpost.library.ui.describeFailure
 import net.palpost.library.ui.forms.FieldInput
@@ -76,7 +77,6 @@ class ReplaceShotViewModel(private val app: Application, private val container: 
     fun pick(uri: Uri) = viewModelScope.launch {
         val old = _state.value.file?.uri
         val f = withContext(Dispatchers.IO) {
-            try { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: SecurityException) { /* not persistable */ }
             var name = "original"
             var size = 0L
             app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -85,7 +85,14 @@ class ReplaceShotViewModel(private val app: Application, private val container: 
                     c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }?.let { i -> if (!c.isNull(i)) size = c.getLong(i) }
                 }
             }
+            // Larger than one upload takes: not kept (no grant), the file picked before stays, and the reporter is told why.
+            if (UploadLimits.exceeds(size)) return@withContext null
+            try { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: SecurityException) { /* not persistable */ }
             PickedOriginal(uri.toString(), name, size, app.contentResolver.getType(uri))
+        }
+        if (f == null) {
+            _state.update { it.copy(error = app.getString(R.string.a1_file_too_large, UploadLimits.MAX_FILE_GIB)) }
+            return@launch
         }
         _state.update { it.copy(file = f, error = null) }
         if (old != null && old != f.uri) UriGrants.releaseIfUnused(app, container.database, old)
@@ -139,9 +146,10 @@ fun ReplaceShotScreen(container: AppContainer, materialId: String, onClose: () -
             if (s.title.isNotBlank()) Text(stringResource(R.string.a1_replacement_for, s.title), style = Vl.text.body, color = Vl.colors.textSecondary)
             val f = s.file
             if (f == null) {
-                EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.a1_title_replacement), stringResource(R.string.a1_file_help)) {
+                EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.a1_title_replacement), stringResource(R.string.a1_file_help, UploadLimits.MAX_FILE_GIB)) {
                     OutlineButton(stringResource(R.string.a1_pick_gallery), pick, small = true)
                 }
+                s.error?.let { Text(it, style = Vl.text.caption, color = Vl.colors.stateDanger) }
             } else {
                 VlCard {
                     Text(FieldInput.describeBytes(f.sizeBytes), style = Vl.text.num, color = Vl.colors.textPrimary)

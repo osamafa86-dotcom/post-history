@@ -66,6 +66,7 @@ import net.palpost.library.core.forms.ValidationResult
 import net.palpost.library.core.send.SendReadiness.Reason
 import net.palpost.library.core.send.SensitivityAnswers
 import net.palpost.library.core.send.SensitivityGate
+import net.palpost.library.core.upload.UploadLimits
 import net.palpost.library.ui.forms.DynamicForm
 import net.palpost.library.ui.forms.FieldInput
 import net.palpost.library.ui.forms.materialTypeLabel
@@ -189,7 +190,7 @@ fun SendScreen(container: AppContainer, draftId: String?, onClose: () -> Unit, o
 @Composable
 private fun Files(s: SendUiState, pick: () -> Unit, remove: (String) -> Unit) {
     if (s.originals.isEmpty()) {
-        EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.send_files_empty_title), stringResource(R.string.a1_files_help, PickedFiles.MAX)) {
+        EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.send_files_empty_title), stringResource(R.string.a1_files_help, PickedFiles.MAX, UploadLimits.MAX_FILE_GIB)) {
             OutlineButton(stringResource(R.string.a1_pick_gallery_many), pick, small = true)
         }
         return
@@ -201,6 +202,7 @@ private fun Files(s: SendUiState, pick: () -> Unit, remove: (String) -> Unit) {
         addLabel = stringResource(R.string.a1_add_more), canAdd = PickedFiles.remaining(s.originals) > 0, onAdd = pick, onRemove = remove,
     )
     if (s.skippedOverLimit > 0) InlineAlert(Tone.ATTENTION, stringResource(R.string.a1_files_over_limit, PickedFiles.MAX, s.skippedOverLimit))
+    if (s.skippedTooLarge > 0) InlineAlert(Tone.ATTENTION, stringResource(R.string.a1_files_too_large, UploadLimits.MAX_FILE_GIB, s.skippedTooLarge))
     if (s.skippedDuplicates > 0) InlineAlert(Tone.NEUTRAL, stringResource(R.string.a1_files_duplicates, s.skippedDuplicates))
     Text(stringResource(R.string.a1_original_as_is), style = Vl.text.caption, color = Vl.colors.textSecondary)
 }
