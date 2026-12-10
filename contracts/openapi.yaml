@@ -1199,7 +1199,7 @@ paths:
         | technical | pending | proxy_received, original_received, failed | الخادم (hook الرفع) |
         | technical | proxy_received | original_received, failed | الخادم |
         | technical | original_received | verified, failed | الخادم (بعد مطابقة البصمة) |
-        | technical | failed | pending | المراسل (إعادة الرفع) |
+        | technical | failed | pending | المراسل (إعادة الرفع)، والخادم عند إنشاء جلسة رفع أصل جديدة للمادة |
         | editorial | inbox | acknowledged, rejected | المشرف |
         | editorial | acknowledged | reviewing, rejected | المشرف |
         | editorial | reviewing | needs_changes, accepted, rejected | المشرف |
@@ -1213,7 +1213,9 @@ paths:
         | rights | sellable | blocked, withdrawn | مسؤول الحقوق / رئيس التحرير |
         | rights | blocked | documented | مسؤول الحقوق |
 
-        الانتقالات الفنية يكتبها الخادم من أحداث الرفع ولا يستدعيها العميل إلا لإعادة المحاولة بعد الفشل.
+        الانتقالات الفنية يكتبها الخادم من أحداث الرفع ولا يستدعيها العميل إلا لإعادة المحاولة بعد الفشل. ولا يلزمه ذلك ليعيد
+        رفع الأصل: إنشاء جلسة أصل (`POST /uploads`، `kind: original`) لمادة مسارها الفني `failed` يعيدها الخادم إلى `pending` في
+        المعاملة نفسها، بسجل انتقال منفّذه النظام (`actor_id: null`) وسبب ثابت `original upload restarted`.
       operationId: transitionMaterial
       x-roles: [reporter, supervisor, producer, editor_in_chief, rights_officer, system_admin]
       parameters:
@@ -1779,6 +1781,8 @@ paths:
         وأحداثها لا تصير إشعارًا ولا تظهر في «الوارد الآن».
         **الحدود (ADR 0115):** الملف ≤ 2 GiB (`size_bytes`)، وحصة لكل مستخدم من الجلسات المفتوحة (`created` و`in_progress`)
         ومن مجموع بايتاتها المنتظرة؛ تجاوز الحصة `429 rate_limited` بـ `Retry-After`، ويُفسح المكان باكتمال الرفع أو إلغائه أو انتهائه.
+        **إعادة رفع الأصل بعد فشله:** جلسة `kind: original` لمادة مسارها الفني `failed` تعيد المسار إلى `pending` في المعاملة
+        نفسها (انتقال يكتبه الخادم بسجله وحدثه `material.technical_transition`)، فيسلك الأصل الجديد المسار كأول رفع حتى `verified`.
       operationId: createUploadSession
       x-roles: [reporter, supervisor, producer, editor_in_chief]
       parameters:

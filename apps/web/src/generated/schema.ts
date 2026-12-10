@@ -649,7 +649,7 @@ export interface paths {
          *     | technical | pending | proxy_received, original_received, failed | الخادم (hook الرفع) |
          *     | technical | proxy_received | original_received, failed | الخادم |
          *     | technical | original_received | verified, failed | الخادم (بعد مطابقة البصمة) |
-         *     | technical | failed | pending | المراسل (إعادة الرفع) |
+         *     | technical | failed | pending | المراسل (إعادة الرفع)، والخادم عند إنشاء جلسة رفع أصل جديدة للمادة |
          *     | editorial | inbox | acknowledged, rejected | المشرف |
          *     | editorial | acknowledged | reviewing, rejected | المشرف |
          *     | editorial | reviewing | needs_changes, accepted, rejected | المشرف |
@@ -663,7 +663,9 @@ export interface paths {
          *     | rights | sellable | blocked, withdrawn | مسؤول الحقوق / رئيس التحرير |
          *     | rights | blocked | documented | مسؤول الحقوق |
          *
-         *     الانتقالات الفنية يكتبها الخادم من أحداث الرفع ولا يستدعيها العميل إلا لإعادة المحاولة بعد الفشل.
+         *     الانتقالات الفنية يكتبها الخادم من أحداث الرفع ولا يستدعيها العميل إلا لإعادة المحاولة بعد الفشل. ولا يلزمه ذلك ليعيد
+         *     رفع الأصل: إنشاء جلسة أصل (`POST /uploads`، `kind: original`) لمادة مسارها الفني `failed` يعيدها الخادم إلى `pending` في
+         *     المعاملة نفسها، بسجل انتقال منفّذه النظام (`actor_id: null`) وسبب ثابت `original upload restarted`.
          */
         post: operations["transitionMaterial"];
         delete?: never;
@@ -1024,7 +1026,7 @@ export interface paths {
         put?: never;
         /**
          * إنشاء جلسة رفع لملف يخص مادة (أصل أو نسخة خفيفة أو ملاحظة صوتية)
-         * @description تعيد نقطة tus ورمزًا قصير العمر وحجم الجزء الثابت لهذه الجلسة. يرسل العميل `tus_metadata` كما هي في ترويسة `Upload-Metadata` عند إنشاء رفع tus. النسخة الخفيفة لها الأولوية على الأصل في قائمة انتظار العميل. `client_fingerprint` يرشّح المكررات فقط ولا يمنح أي حق؛ الربط الفعلي بملف موجود لا يتم إلا بتطابق `sha256` الكاملة على الخادم. الجلسة لمنشئ المادة وحده (غيره `404`)؛ ويرفع الطاقم من الويب الأصل وحده (`kind: original`)، والنسخة الخفيفة يولّدها عامل الوسائط. **النسخة المُنتَجة (`kind: produced`، ADR 0104):** لمن يحمل مهمة مفتوحة (`assigned` أو `acknowledged` أو `in_progress`) مسندة إليه على المادة، لا لمنشئها؛ المادة خارج نطاقه `404`، وفي نطاقه بلا مهمة له `403 forbidden_scope`. ملف جديد من نوع `produced` والأصل لا يُمس: لا إيصال ولا انتقال في المسار الفني. اكتمالها `upload.original_received` بـ `kind: produced`، وأحداثها لا تصير إشعارًا ولا تظهر في «الوارد الآن». **الحدود (ADR 0115):** الملف ≤ 2 GiB (`size_bytes`)، وحصة لكل مستخدم من الجلسات المفتوحة (`created` و`in_progress`) ومن مجموع بايتاتها المنتظرة؛ تجاوز الحصة `429 rate_limited` بـ `Retry-After`، ويُفسح المكان باكتمال الرفع أو إلغائه أو انتهائه.
+         * @description تعيد نقطة tus ورمزًا قصير العمر وحجم الجزء الثابت لهذه الجلسة. يرسل العميل `tus_metadata` كما هي في ترويسة `Upload-Metadata` عند إنشاء رفع tus. النسخة الخفيفة لها الأولوية على الأصل في قائمة انتظار العميل. `client_fingerprint` يرشّح المكررات فقط ولا يمنح أي حق؛ الربط الفعلي بملف موجود لا يتم إلا بتطابق `sha256` الكاملة على الخادم. الجلسة لمنشئ المادة وحده (غيره `404`)؛ ويرفع الطاقم من الويب الأصل وحده (`kind: original`)، والنسخة الخفيفة يولّدها عامل الوسائط. **النسخة المُنتَجة (`kind: produced`، ADR 0104):** لمن يحمل مهمة مفتوحة (`assigned` أو `acknowledged` أو `in_progress`) مسندة إليه على المادة، لا لمنشئها؛ المادة خارج نطاقه `404`، وفي نطاقه بلا مهمة له `403 forbidden_scope`. ملف جديد من نوع `produced` والأصل لا يُمس: لا إيصال ولا انتقال في المسار الفني. اكتمالها `upload.original_received` بـ `kind: produced`، وأحداثها لا تصير إشعارًا ولا تظهر في «الوارد الآن». **الحدود (ADR 0115):** الملف ≤ 2 GiB (`size_bytes`)، وحصة لكل مستخدم من الجلسات المفتوحة (`created` و`in_progress`) ومن مجموع بايتاتها المنتظرة؛ تجاوز الحصة `429 rate_limited` بـ `Retry-After`، ويُفسح المكان باكتمال الرفع أو إلغائه أو انتهائه. **إعادة رفع الأصل بعد فشله:** جلسة `kind: original` لمادة مسارها الفني `failed` تعيد المسار إلى `pending` في المعاملة نفسها (انتقال يكتبه الخادم بسجله وحدثه `material.technical_transition`)، فيسلك الأصل الجديد المسار كأول رفع حتى `verified`.
          */
         post: operations["createUploadSession"];
         delete?: never;
