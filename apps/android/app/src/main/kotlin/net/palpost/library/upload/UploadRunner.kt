@@ -1,12 +1,15 @@
 package net.palpost.library.upload
 
 import android.content.Context
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.palpost.library.AppContainer
 import net.palpost.library.core.auth.AuthState
 import net.palpost.library.core.auth.SignOutReason
+import net.palpost.library.core.upload.RemainingTime
 import net.palpost.library.core.upload.RunOutcome
+import net.palpost.library.core.upload.TransferRateEstimator
 import net.palpost.library.core.upload.TusTransport
 import net.palpost.library.core.upload.UploadEngine
 import net.palpost.library.core.upload.UploadState
@@ -19,7 +22,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * that a later run must pick up (offline, receipt pending, stopped); a row waiting for its owner is not.
  */
 class UploadRunner(private val context: Context, private val container: AppContainer) {
-    fun interface Progress { fun update(done: Int, total: Int, percent: Int?) }
+    /** [remaining]: the time left on the row being sent, or null before enough data (ADR 0010, amendment (d) of 2026-12-10). */
+    fun interface Progress { fun update(done: Int, total: Int, percent: Int?, remaining: RemainingTime?) }
 
     suspend fun runAll(shouldStop: () -> Boolean, progress: Progress): Boolean = withContext(Dispatchers.IO) {
         // SEC-01 (ADR 0112): the run's stores are guarded by the generation it starts in, and its transport is tracked, so a wipe
@@ -67,14 +71,19 @@ class UploadRunner(private val context: Context, private val container: AppConta
                     if (stop()) { remaining = true; stopped = true; break }
                     tried += task.id
                     val index = mine.indexOfFirst { it.id == task.id }
-                    val show = { percent: Int? -> if (index >= 0 && owns(task)) progress.update(mineDone + index, mineDone + mine.size, percent) else progress.update(-1, -1, null) }
-                    show((task.progress * 100).toInt())
+                    val show = { percent: Int?, left: RemainingTime? ->
+                        if (index >= 0 && owns(task)) progress.update(mineDone + index, mineDone + mine.size, percent, left) else progress.update(-1, -1, null, null)
+                    }
+                    show((task.progress * 100).toInt(), null)
+                    // The time left in the notification, from the same live offsets, smoothed; this run's own, so it starts over with it.
+                    val rate = TransferRateEstimator()
                     val outcome = try {
                         // What left the phone, at most four times a second, for the screens and the notification alone (ADR 0010,
                         // amendment of 2026-12-10); the row keeps what the server confirmed, and the screens fall back to it when the run ends.
                         engine.run(task.id, stop) { t: UploadTask, shown: Long ->
                             container.liveUploads.show(t.id, shown)
-                            show(if (t.sizeBytes > 0) ((shown * 100) / t.sizeBytes).toInt() else null)
+                            rate.record(shown, SystemClock.elapsedRealtime())
+                            show(if (t.sizeBytes > 0) ((shown * 100) / t.sizeBytes).toInt() else null, rate.remaining(t.sizeBytes, shown))
                         }
                     } catch (e: CancellationException) {
                         throw e

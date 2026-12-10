@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import net.palpost.library.R
+import net.palpost.library.core.upload.RemainingTime
 import net.palpost.library.ui.MainActivity
 import net.palpost.library.core.notifications.NotificationIds
 
@@ -32,10 +33,12 @@ object UploadNotifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun progress(context: Context, done: Int, total: Int, percent: Int?): Notification =
+    /** [remaining]: the time left on the signed-in reporter's row, in the header beside the app's name; nothing for another's row. */
+    fun progress(context: Context, done: Int, total: Int, percent: Int?, remaining: RemainingTime? = null): Notification =
         NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_upload)
             .setContentTitle(context.getString(R.string.notif_progress_title))
+            .setSubText(remaining?.takeIf { total > 0 }?.let { words(context, it) })
             .setContentText(
                 when {
                     // Another account's row (ADR 0093): no count, no percentage of anything that is not the signed-in reporter's.
@@ -95,6 +98,13 @@ object UploadNotifications {
         } catch (e: SecurityException) {
             // Notifications denied: the uploads screen still shows the outcome.
         }
+    }
+
+    /** The time left in words, as on the uploads screen (ADR 0010, amendment (d) of 2026-12-10). */
+    private fun words(context: Context, r: RemainingTime): String = when (r) {
+        RemainingTime.UnderAMinute -> context.getString(R.string.upload_remaining_under_minute)
+        is RemainingTime.Minutes -> context.resources.getQuantityString(R.plurals.upload_remaining_minutes, r.count, r.count)
+        is RemainingTime.Hours -> context.resources.getQuantityString(R.plurals.upload_remaining_hours, r.count, r.count)
     }
 
     fun cancelProgress(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(PROGRESS_ID)
