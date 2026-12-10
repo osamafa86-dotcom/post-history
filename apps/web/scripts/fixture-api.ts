@@ -36,8 +36,10 @@ type FixtureUpload = { session: Record<string, unknown> & { id: string; material
 const uploads = new Map<string, FixtureUpload>(), tusFiles = new Map<string, { sid: string; length: number; offset: number; hash: ReturnType<typeof createHash>; patches: number; resent: number; cuts: number }>();
 const ingestTokens = new Map<string, { sid: string; expires: number }>();
 const tusFaults = { failCreate: 0, rejectIngest: 0, failPatches: 0, cutNext: false, revoked: false };
+// ترتيب الأحداث للاختبار: إنشاء جلسة الرفع (`session`) وإنشاء رفع tus لها (`tus`)، بمعرّف الجلسة.
+const uploadEvents: { event: "session" | "tus"; id: string }[] = [];
 const webOrigin = process.env.WEB_ORIGIN ?? "http://127.0.0.1:3100", fixtureOrigin = `http://127.0.0.1:${process.env.WEB_FIXTURE_PORT ?? 3201}`;
-function resetUploads() { uploads.clear(); tusFiles.clear(); ingestTokens.clear(); Object.assign(tusFaults, { failCreate: 0, rejectIngest: 0, failPatches: 0, cutNext: false, revoked: false }); }
+function resetUploads() { uploads.clear(); tusFiles.clear(); ingestTokens.clear(); uploadEvents.length = 0; Object.assign(tusFaults, { failCreate: 0, rejectIngest: 0, failPatches: 0, cutNext: false, revoked: false }); }
 function finishUpload(upload: FixtureUpload, digest: string) {
   const item = materials.find(m => m.id === upload.session.material_id);
   if (digest !== upload.sha) { Object.assign(upload.session, { state: "failed", failure_reason: "checksum_mismatch" }); if (item) item.technical_state = "failed"; return; }
@@ -45,7 +47,8 @@ function finishUpload(upload: FixtureUpload, digest: string) {
   const fileId = randomUUID();
   Object.assign(upload.session, { state: "verified", receipt_number: receipt, bytes_received: upload.session.size_bytes, file_id: fileId });
   if (item && upload.session.kind === "produced") { item.files = [...item.files, { id: fileId, kind: "produced", state: "verified", mime_type: "video/mp4", size_bytes: upload.session.size_bytes, created_at: new Date().toISOString() }]; return; }
-  if (item) { item.technical_state = "verified"; item.files = [{ id: fileId, kind: "original", state: "verified", mime_type: "video/quicktime", receipt_number: receipt, created_at: new Date().toISOString() }]; }
+  // أصل ثانٍ لمادة تحقّق أصلها (جلسته أُنشئت قبل ذلك) يُضاف إليها كما في الخادم، ولا يحل محل الأول.
+  if (item) { const verified = item.technical_state === "verified"; item.technical_state = "verified"; item.files = [...(verified ? item.files : []), { id: fileId, kind: "original", state: "verified", mime_type: "video/quicktime", receipt_number: receipt, created_at: new Date().toISOString() }]; }
 }
 async function tus(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, url: URL) {
   res.setHeader("Access-Control-Allow-Origin", webOrigin); res.setHeader("Vary", "Origin"); res.setHeader("Tus-Resumable", "1.0.0");
@@ -64,7 +67,7 @@ async function tus(req: import("node:http").IncomingMessage, res: import("node:h
   if (!upload || ["failed", "verified"].includes(upload.session.state)) return end(403);
   if (req.method === "POST" && !id) {
     if (req.headers.authorization !== `Bearer ${upload.token}` || upload.tus) return end(403);
-    const created = randomUUID(); upload.tus = created; upload.session.state = "in_progress";
+    const created = randomUUID(); upload.tus = created; upload.session.state = "in_progress"; uploadEvents.push({ event: "tus", id: sid });
     tusFiles.set(created, { sid, length: Number(req.headers["upload-length"]), offset: 0, hash: createHash("sha256"), patches: 0, resent: 0, cuts: 0 });
     return end(201, { Location: `${fixtureOrigin}/files/${created}` });
   }
@@ -201,6 +204,7 @@ const server = createServer(async (req, res) => {
   if (delivery) { res.setHeader("Content-Type", "application/zip"); res.setHeader("Content-Disposition", `attachment; filename="delivery-${delivery[1].slice(0, 8)}.zip"`); res.end("synthetic delivery package"); return; }
   if (url.pathname.startsWith("/files/")) { res.removeHeader("Content-Type"); return tus(req, res, url); }
   if (url.pathname === "/__test/tus" && req.method === "POST") { const query = url.searchParams; Object.assign(tusFaults, { failCreate: Number(query.get("fail_create") ?? 0), rejectIngest: Number(query.get("reject_ingest") ?? 0), failPatches: Number(query.get("fail_patches") ?? 0), cutNext: query.get("cut") === "1", revoked: tusFaults.revoked }); return send({ ok: true }); }
+  if (url.pathname === "/__test/upload-events") return send(uploadEvents);
   if (url.pathname === "/__test/uploads") return send([...uploads.values()].map(u => ({ state: u.session.state, receipt: u.session.receipt_number, ingest_tokens: [...ingestTokens.values()].filter(t => t.sid === u.session.id).length, ...(u.tus ? (({ length, offset, patches, resent, cuts }) => ({ length, offset, patches, resent, cuts }))(tusFiles.get(u.tus) ?? { length: 0, offset: 0, patches: 0, resent: 0, cuts: 0 }) : {}) })));
   if (url.pathname === "/__test/reset" && req.method === "POST") { loginThrottle = 0; consumedInvites.clear(); rules.clear(); listings.clear(); seedOrders(); seedLicenses(); seedTemplates(); seedOrganizations(); seedCommission(); seedConflicts(); seedEarnings(); reset(); resetUploads(); resetAssignments(); resetAdmin(); resetAuth(profile("reviewer@example.test")); return send({ ok: true }); }
   // الاستعادة ومفاتيح المرور (ADR 0108): حالة للتحقق، وإيقاف المفاتيح على الخادم، وتنبيه طلب استعادة ينتظر المشرف.
@@ -494,14 +498,17 @@ const server = createServer(async (req, res) => {
     }
     if (path === "/v1/uploads" && req.method === "POST") {
       if (!has("reporter", "supervisor", "producer", "editor_in_chief")) return send({}, 403);
-      if (!materials.some(m => m.id === body.material_id)) return send({}, 404);
+      const target = materials.find(m => m.id === body.material_id);
+      if (!target) return send({}, 404);
+      // كالخادم: لا جلسة أصل لمادة تحقّق أصلها (409 upload_state_conflict)، والرفض يُحفظ لمفتاحه.
+      if (body.kind === "original" && target.technical_state === "verified") return commit({ code: "upload_state_conflict" }, 409);
       const id = randomUUID(), now = Date.now();
       if (body.kind !== "original" && body.kind !== "produced") return send({ code: "validation_failed" }, 422);
       if (body.kind === "produced" && !has("producer")) return send({ code: "forbidden_role" }, 403);
       const session = { id, material_id: String(body.material_id), kind: String(body.kind), state: "created", size_bytes: Number(body.size_bytes), tus_endpoint: process.env.FIXTURE_TUS_ENDPOINT ?? `${fixtureOrigin}/files/`,
         tus_metadata: { upload_session_id: id, filename: String(body.filename) }, part_size_bytes: Number(process.env.FIXTURE_PART_SIZE ?? 1048576), bytes_received: 0, ingest_token_required: !process.env.FIXTURE_TUS_ENDPOINT,
         ietf_resumable: false, checksum_algorithm: "sha256", expires_at: new Date(now + 86400000).toISOString(), file_id: null, duplicate_of_file_id: null, failure_reason: null, receipt_number: null, created_at: new Date(now).toISOString() };
-      const token = randomUUID(); uploads.set(id, { session, sha: String(body.client_sha256), token });
+      const token = randomUUID(); uploads.set(id, { session, sha: String(body.client_sha256), token }); uploadEvents.push({ event: "session", id });
       // عطل بعد إنشاء الجلسة: الجلسة قائمة على الخادم والردّ 503، كما يحدث حين يضيع الردّ.
       if (tusFaults.failCreate > 0) { tusFaults.failCreate--; return send({ code: "temporarily_unavailable" }, 503); }
       return commit({ ...session, upload_token: token, upload_token_expires_at: new Date(now + 3600000).toISOString() }, 201);

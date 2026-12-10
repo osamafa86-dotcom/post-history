@@ -12,9 +12,10 @@ type CreatedView = SessionView & Pick<Created, "tus_endpoint" | "tus_metadata" |
 type IngestToken = components["schemas"]["IngestToken"];
 
 export type UploadPhase = "hashing" | "creating" | "uploading" | "paused" | "processing" | "done" | "failed";
-export type UploadFailure = "session_revoked" | "not_accepted" | "rejected" | "network" | "hash" | "checksum_mismatch" | "invalid_file" | "expired" | "storage_error" | "aborted" | "too_large";
+export type UploadFailure = "session_revoked" | "not_accepted" | "rejected" | "network" | "hash" | "checksum_mismatch" | "invalid_file" | "expired" | "storage_error" | "aborted" | "too_large" | "new_material";
 /** `sha`: بصمة الملف التي حسبها المتصفح، تُعرض أوائلها في الإيصال ولا تُرسل إلى غير جلسة الرفع. */
-export type UploadUpdate = { phase: UploadPhase; hashed: number; sent: number; total: number; resumed: boolean; session?: SessionView; failure?: UploadFailure; sha?: string };
+/** `waiting`: الجلسة جاهزة والنقل ينتظر جلسات بقية ملفات المادة (`gate`). */
+export type UploadUpdate = { phase: UploadPhase; hashed: number; sent: number; total: number; resumed: boolean; session?: SessionView; failure?: UploadFailure; sha?: string; waiting?: boolean };
 
 export class BffError extends Error { constructor(readonly status: number) { super("Request failed"); } }
 async function bff<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, key?: string): Promise<T> {
@@ -46,10 +47,22 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => 
 // tus-js-client يحفظ عناوين الرفع في localStorage افتراضيًا؛ الحفظ هنا في IndexedDB وحده، وبلا رموز.
 const noStorage = { findAllUploads: async () => [], findUploadsByFingerprint: async () => [], removeUpload: async () => undefined, addUpload: async () => "" };
 
+/** بوابة لـ `count` ملفًا: كل ملف يعبرها مرة واحدة، ووعدها يُحسم حين يعبرها آخرهم. */
+export function barrier(count: number): () => Promise<void> {
+  let left = count, open!: () => void;
+  const all = new Promise<void>(resolve => { open = resolve; });
+  if (left <= 0) open();
+  return () => { if (--left <= 0) open(); return all; };
+}
+
 export type UploadControl = { pause(): void; resume(): void; stop(): void; cancel(): void; done: Promise<UploadUpdate> };
 
 /** `kind`: الأصل من مركز الرفع، أو النسخة المُنتَجة من المهمة (W6، ADR 0105) بالمسار نفسه. */
-export function startUpload(file: File, materialId: string, report: (update: UploadUpdate) => void, kind: "original" | "produced" = "original"): UploadControl {
+/**
+ * `gate`: لملفات المادة الواحدة. يُنادى مرة واحدة حين تُنشأ جلسة الملف أو يتعذّر ذلك، ولا يبدأ النقل حتى يُحسم وعده، فتُنشأ جلسات كل
+ * الملفات المختارة قبل أن يصل أيٌّ منها إلى التحقق: الخادم لا ينشئ جلسة أصل لمادة تحقّق أصلها.
+ */
+export function startUpload(file: File, materialId: string, report: (update: UploadUpdate) => void, kind: "original" | "produced" = "original", gate?: () => Promise<void>): UploadControl {
   const controller = new AbortController(), keyed = recordKey(fileKey(file));
   let key = "";
   let update: UploadUpdate = { phase: "hashing", hashed: 0, sent: 0, total: file.size, resumed: false };
@@ -74,17 +87,29 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
   async function run(): Promise<UploadUpdate> {
     // فوق حدّ العقد: لا بصمة ولا جلسة، فالخادم يرفضه على أي حال (صفحة المادة والمهمة تصلان هنا بلا فحص الاختيار). يُبلَّغ بعد أن يعود
     // `startUpload` إلى مستدعيه، كسائر التحديثات.
-    if (tooLarge(file)) { await Promise.resolve(); return emit({ phase: "failed", failure: "too_large" }); }
+    if (tooLarge(file)) { await Promise.resolve(); void gate?.(); return emit({ phase: "failed", failure: "too_large" }); }
+    let step: { next: () => Promise<UploadUpdate>; transfer: boolean };
+    try { step = await establish(); }
+    catch { const failed = emit({ phase: "failed", failure: "network" }); step = { next: () => Promise.resolve(failed), transfer: false }; }
+    // البوابة تُعبَر مرة واحدة أيًّا كانت النتيجة، كي لا ينتظر إخوة الملف جلسةً لن تُنشأ؛ والنقل وحده ينتظر أن يعبرها الجميع.
+    if (gate && step.transfer) { emit({ waiting: true }); await gate(); emit({ waiting: false }); }
+    else void gate?.();
+    return step.next();
+  }
+
+  /** البصمة ثم الجلسة على الخادم؛ يعيد ما يلي عبور البوابة: النقل، أو متابعة جلسة اكتملت، أو فشلًا أُعلن. */
+  async function establish(): Promise<{ next: () => Promise<UploadUpdate>; transfer: boolean }> {
+    const failed = (patch: Partial<UploadUpdate>) => { const result = emit({ ...patch, phase: "failed" }); return { next: () => Promise.resolve(result), transfer: false }; };
     let pending: PendingUpload;
     try { pending = await prepare(); }
-    catch { return emit({ phase: "failed", failure: controller.signal.aborted ? "aborted" : "hash" }); }
+    catch { return failed({ failure: controller.signal.aborted ? "aborted" : "hash" }); }
     emit({ phase: "creating" });
     let session: CreatedView | SessionView, uploadToken: string | undefined, metadata: Record<string, string> = {};
     try {
       if (pending.session_id && pending.upload_url) {
         session = await bff<SessionView>("GET", `uploads/${pending.session_id}`);
-        if (["completed", "verified", "deduplicated"].includes(session.state)) { await forgetUpload(key); return follow(session); }
-        if (session.state === "failed") { await forgetUpload(key); return emit({ phase: "failed", session, failure: failureOf(session) }); }
+        if (["completed", "verified", "deduplicated"].includes(session.state)) { await forgetUpload(key); const done = session; return { next: () => follow(done), transfer: false }; }
+        if (session.state === "failed") { await forgetUpload(key); return failed({ session, failure: failureOf(session) }); }
       } else {
         // المفتاح نفسه بعد إغلاق التبويب يعيد الجلسة نفسها برمز رفع جديد ما دامت created (rehydrate في الخادم).
         const created = await bff<CreatedView>("POST", "uploads", { ...pending.create, filename: file.name, mime_type: file.type || null }, pending.idempotency_key);
@@ -96,17 +121,22 @@ export function startUpload(file: File, materialId: string, report: (update: Upl
       }
     } catch (error) {
       if (error instanceof BffError && error.status === 404) await forgetUpload(key);
-      return emit({ phase: "failed", failure: error instanceof BffError ? createFailure(error.status) : "network" });
+      // 409 عند الإنشاء: أصل المادة تحقّق من ملف آخر، والمادة تحفظ أصلًا واحدًا. لا يُعاد الطلب (الجواب نفسه)، ويُنسى السجل كي لا يعيده
+      // اختيار الملف نفسه إلى المادة ذاتها؛ الملف يحتاج مادة جديدة.
+      if (error instanceof BffError && error.status === 409 && kind === "original") { await forgetUpload(key); return failed({ failure: "new_material" }); }
+      return failed({ failure: error instanceof BffError ? createFailure(error.status) : "network" });
     }
-    // أُلغي أو أُوقف والجلسة تُجهَّز: لا نقل يبدأ من وراء البطاقة. الإلغاء يُنهي الجلسة على الخادم، والإيقاف يبقيها للاستئناف.
-    if (controller.signal.aborted) {
-      if (cancelled && !["verified", "deduplicated", "failed"].includes(session.state)) void abortUpload(session.id).catch(() => undefined);
-      return emit({ phase: "failed", session: session as SessionView, failure: "aborted" });
-    }
-    const tus = pending.tus;
-    if (!tus || !pending.endpoint || !pending.session_id) { await forgetUpload(key); return emit({ phase: "failed", failure: "rejected" }); }
-    emit({ phase: "uploading", session: session as SessionView, sent: (session as SessionView).bytes_received });
-    return transfer(pending, tus, uploadToken, metadata);
+    const ready = session, tus = pending.tus, prepared = pending;
+    return { transfer: true, next: async () => {
+      // أُلغي أو أُوقف والجلسة تُجهَّز: لا نقل يبدأ من وراء البطاقة. الإلغاء يُنهي الجلسة على الخادم، والإيقاف يبقيها للاستئناف.
+      if (controller.signal.aborted) {
+        if (cancelled && !["verified", "deduplicated", "failed"].includes(ready.state)) void abortUpload(ready.id).catch(() => undefined);
+        return emit({ phase: "failed", session: ready as SessionView, failure: "aborted" });
+      }
+      if (!tus || !prepared.endpoint || !prepared.session_id) { await forgetUpload(key); return emit({ phase: "failed", failure: "rejected" }); }
+      emit({ phase: "uploading", session: ready as SessionView, sent: (ready as SessionView).bytes_received });
+      return transfer(prepared, tus, uploadToken, metadata);
+    } };
   }
 
   async function transfer(pending: PendingUpload, tus: NonNullable<PendingUpload["tus"]>, uploadToken: string | undefined, metadata: Record<string, string>): Promise<UploadUpdate> {

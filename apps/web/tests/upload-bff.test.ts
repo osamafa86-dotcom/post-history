@@ -6,7 +6,7 @@ import type { Me } from "../src/lib/types";
 import type { WebConfig } from "../src/server/config";
 import { allowedTusEndpoint, fileKey, withinEndpoint } from "../src/lib/upload-policy";
 import { streamSha256 } from "../src/lib/sha256-stream";
-import { retryDecision } from "../src/lib/desktop-upload";
+import { barrier, retryDecision } from "../src/lib/desktop-upload";
 import { MemoryStore } from "./memory-store";
 import { form, material, me, tokens } from "./fixtures";
 
@@ -55,6 +55,20 @@ describe("desktop upload BFF", () => {
     expect(allowed.result.status).toBe(201);
     const { result, calls } = await call("uploads", { user: { ...me, roles: [{ name: "system_admin", scopes: [] }] }, body: uploadBody });
     expect(result.status).toBe(403); expect(calls).toHaveLength(0);
+  });
+  it("tells a material whose original is verified (final) from a request still running under the same key (transient)", async () => {
+    const verified = await call("uploads", { body: uploadBody, upstream: () => Response.json({ code: "upload_state_conflict", message: "never-display-canary" }, { status: 409 }) });
+    expect(verified.result.status).toBe(409); expect(await verified.result.json()).toEqual({ code: "upload_state_conflict" });
+    const running = await call("uploads", { body: uploadBody, upstream: () => Response.json({ code: "idempotency_in_progress" }, { status: 409 }) });
+    expect(running.result.status).toBe(503); expect(await running.result.json()).toEqual({ code: "temporarily_unavailable" });
+  });
+  it("opens the transfer gate of a material's files only when every one has passed it", async () => {
+    const gate = barrier(2), order: string[] = [];
+    const first = gate().then(() => order.push("first"));
+    await Promise.resolve(); await Promise.resolve(); expect(order).toEqual([]);
+    const second = gate().then(() => order.push("second"));
+    await Promise.all([first, second]); expect(order).toEqual(["first", "second"]);
+    await expect(barrier(1)()).resolves.toBeUndefined();
   });
   it("passes a file of exactly the contract cap to the API", async () => {
     const atCap = { ...uploadBody, size_bytes: 2147483648, client_fingerprint: { size_bytes: 2147483648, head_sha256: sha, tail_sha256: sha } };

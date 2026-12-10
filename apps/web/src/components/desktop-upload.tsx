@@ -7,7 +7,7 @@ import type { Form, Material, MaterialType, Values } from "@/lib/types";
 import { materialTypes, states } from "@/lib/query";
 import { hasRole } from "@/lib/review";
 import { acceptedFile, answerFollowup, answerSensitivity, baseErrors, cameraExtensions, fileKey, noSensitivityAnswer, pairSessions, sensitivityFlagNames, sensitivityFlags, tooLarge, uploadNeed, uploadRoles, type BaseField, type SensitivityAnswers } from "@/lib/upload-policy";
-import { abortUpload, BffError, createMaterial, myUploads, startUpload, type SessionView, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
+import { abortUpload, barrier, BffError, createMaterial, myUploads, startUpload, type SessionView, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
 import { clearUploads, forgetUpload, findUpload, pendingUploads, recordKey, type PendingUpload } from "@/lib/upload-store";
 import { useUser } from "./session-boundary";
 import { DynamicForm } from "./dynamic-form";
@@ -18,7 +18,8 @@ import { numberLocale } from "@/lib/format";
 import { webUnavailable } from "@/lib/forms";
 import { clearDraft, lastPlace, readDraft, rememberPlace, saveDraft } from "@/lib/upload-draft";
 
-export type Row = { key: string; record: string; name: string; materialId: string; update: UploadUpdate; control?: UploadControl; verifiedAt?: number };
+/** `file`: الملف نفسه في ذاكرة الصفحة وحدها، ليُرفع في مادة جديدة إن رفض الخادم جلسته لمادته. */
+export type Row = { key: string; record: string; name: string; materialId: string; update: UploadUpdate; control?: UploadControl; verifiedAt?: number; file?: File };
 type Base = { title: string; types: MaterialType[]; tags: string[]; governorate: string; city: string; shot_at: string; priority: Material["priority"]; sensitivity: SensitivityAnswers; mode: Material["display_name"]["mode"]; pseudonym: string };
 // نسخة الإرسال نفسها للمكتب (reporter-v2.md): لا نوع ولا جواب حساسية مسبق، والوسوم إلزامية.
 const initial: Base = { title: "", types: [], tags: [], governorate: "", city: "", shot_at: "", priority: "normal", sensitivity: noSensitivityAnswer, mode: "network", pseudonym: "" };
@@ -32,13 +33,14 @@ export const megabytes = (value: number, locale: Locale) => new Intl.NumberForma
  * مرحلة الواجهة فوق حالة الجلسة (U2: ثماني مراحل فوق ست حالات عقد): الكلمة والأيقونة والنغمة معًا، لا لون وحده.
  * «انقطع الاتصال» مرحلة واجهة فوق `in_progress` حين يغيب الاتصال، و«مكرّر» فوق `deduplicated`.
  */
-export function uploadStage(update: UploadUpdate, online = true): { stage: "hashing" | "created" | "uploading" | "offline" | "paused" | "verifying" | "verified" | "duplicate" | "failed"; tone: "brand" | "muted" | "warn" | "ok" | "danger"; icon: IconName } {
+export function uploadStage(update: UploadUpdate, online = true): { stage: "hashing" | "created" | "waiting" | "uploading" | "offline" | "paused" | "verifying" | "verified" | "duplicate" | "failed"; tone: "brand" | "muted" | "warn" | "ok" | "danger"; icon: IconName } {
   if (update.phase === "failed") return { stage: "failed", tone: "danger", icon: "alert" };
   if (update.phase === "done") return update.session?.state === "deduplicated" ? { stage: "duplicate", tone: "muted", icon: "form" } : { stage: "verified", tone: "ok", icon: "check" };
   if (update.phase === "processing") return { stage: "verifying", tone: "brand", icon: "shield" };
   if (update.phase === "paused") return { stage: "paused", tone: "warn", icon: "clock" };
   if (update.phase === "uploading") return online ? { stage: "uploading", tone: "brand", icon: "upload" } : { stage: "offline", tone: "warn", icon: "offline" };
-  return update.phase === "hashing" ? { stage: "hashing", tone: "muted", icon: "key" } : { stage: "created", tone: "muted", icon: "clock" };
+  if (update.phase === "hashing") return { stage: "hashing", tone: "muted", icon: "key" };
+  return update.waiting ? { stage: "waiting", tone: "muted", icon: "clock" } : { stage: "created", tone: "muted", icon: "clock" };
 }
 
 export function DesktopUpload({ locale }: { locale: Locale }) {
@@ -99,27 +101,42 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
     return () => controller.abort();
   }, [attempt, reporter]);
 
-  async function launch(file: File, materialId: string) {
+  /** ملفات المادة الواحدة معًا: جلسة كل ملف تُنشأ (بعد بصمته) قبل أن يبدأ نقل أيٍّ منها، فلا يتحقق أصلٌ قبل أن تُنشأ جلسات إخوته. */
+  function launchAll(chosen: File[], materialId: string) {
+    const gate = barrier(chosen.length);
+    for (const file of chosen) void launch(file, materialId, gate);
+  }
+  async function launch(file: File, materialId: string, gate: () => Promise<void>) {
     const key = fileKey(file), record = await recordKey(key);
-    if (controls.current.has(key)) return;
+    if (controls.current.has(key)) { void gate(); return; }
     const report = (update: UploadUpdate) => { const at = Date.now(); setRows(current => current.map(row => row.key === key ? { ...row, update, verifiedAt: row.verifiedAt ?? (update.phase === "done" ? at : undefined) } : row)); };
-    setRows(current => [...current.filter(row => row.key !== key), { key, record, name: file.name, materialId, update: { phase: "hashing", hashed: 0, sent: 0, total: file.size, resumed: false } }]);
-    const control = startUpload(file, materialId, report);
+    setRows(current => [...current.filter(row => row.key !== key), { key, record, name: file.name, materialId, file, update: { phase: "hashing", hashed: 0, sent: 0, total: file.size, resumed: false } }]);
+    const control = startUpload(file, materialId, report, "original", gate);
     controls.current.set(key, control);
     setRows(current => current.map(row => row.key === key ? { ...row, control } : row));
     void control.done.finally(() => { controls.current.delete(key); setRefresh(n => n + 1); });
   }
 
   async function choose(list: FileList | null) {
-    const chosen = Array.from(list ?? []), fresh: File[] = [];
+    const chosen = Array.from(list ?? []), fresh: File[] = [], known = new Map<string, File[]>();
     setRejected(chosen.filter(file => !acceptedFile(file.name)).map(file => file.name)); setFailure(null);
     setOversized(chosen.filter(file => acceptedFile(file.name) && tooLarge(file)).map(file => ({ name: file.name, size: file.size })));
     for (const file of chosen.filter(file => acceptedFile(file.name) && !tooLarge(file))) {
-      // ملف سبق رفع جزء منه: يُستأنف مباشرة لمادته، بلا نموذج جديد.
-      const known = await findUpload(await recordKey(fileKey(file)));
-      if (known) void launch(file, known.material_id); else fresh.push(file);
+      // ملف سبق رفع جزء منه: يُستأنف مباشرة لمادته، بلا نموذج جديد (وملفات المادة الواحدة معًا).
+      const record = await findUpload(await recordKey(fileKey(file)));
+      if (record) known.set(record.material_id, [...known.get(record.material_id) ?? [], file]); else fresh.push(file);
     }
+    for (const [materialId, same] of known) launchAll(same, materialId);
     setFiles(fresh);
+  }
+
+  /** ملف رفض الخادم جلسته لأن أصل مادته تحقّق من ملف آخر: يُنقل إلى نموذج مادة جديدة، ولا يُعاد إلى مادته. */
+  function elsewhere(row: Row) {
+    const file = row.file;
+    if (!file) return;
+    setRows(current => current.filter(item => item.key !== row.key));
+    setFiles(current => current.some(item => fileKey(item) === row.key) ? current : [...current, file]);
+    requestAnimationFrame(() => { const heading = document.getElementById("upload-material-title"); heading?.scrollIntoView({ block: "start" }); heading?.focus(); });
   }
 
   async function submit(dynamic: Values) {
@@ -137,7 +154,7 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
         display_name: base.mode === "pseudonym" ? { mode: "pseudonym", pseudonym: base.pseudonym.trim() } : { mode: base.mode },
         form_version: schema!.version, dynamic_fields: dynamic,
       }, createKey.current);
-      for (const file of files) void launch(file, material.id);
+      launchAll(files, material.id);
       // أُرسلت: لا مسودة تبقى، والمكان يُذكَر للمادة التالية كما في تطبيقَي المراسل.
       rememberPlace(me.user_id, base.governorate.trim(), base.city.trim()); clearDraft();
       createKey.current = crypto.randomUUID(); setFiles([]); setCheckedAt(null); setBase({ ...initial, governorate: base.governorate.trim(), city: base.city.trim() });
@@ -163,8 +180,8 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
       {restored && !files.length && !rows.length && <p className="notice" role="status" data-testid="upload-draft">{u.draftRestored}</p>}
       <UploadCenter locale={locale} pairs={center.pairs.filter(pair => !rows.some(row => row.update.session?.id === pair.session.id || row.record === pair.record?.key))} orphans={center.orphans.filter(item => !rows.some(row => row.record === item.key))} changed={() => setRefresh(n => n + 1)} pick={() => picker.current?.click()} />
     </section>
-    {rows.length > 0 && <section className="upload-rows" aria-live="polite" aria-label={u.progressTitle}>{rows.map(row => <UploadRow key={row.key} row={row} online={online} locale={locale} pick={() => picker.current?.click()} />)}</section>}
-    {files.length > 0 && <section className="card form-card upload-step" aria-labelledby="upload-material-title"><h2 id="upload-material-title"><span className="step-number" dir="ltr">2</span>{u.material}</h2>
+    {rows.length > 0 && <section className="upload-rows" aria-live="polite" aria-label={u.progressTitle}>{rows.map(row => <UploadRow key={row.key} row={row} online={online} locale={locale} pick={() => picker.current?.click()} again={elsewhere} />)}</section>}
+    {files.length > 0 && <section className="card form-card upload-step" aria-labelledby="upload-material-title"><h2 id="upload-material-title" tabIndex={-1}><span className="step-number" dir="ltr">2</span>{u.material}</h2>
       <fieldset className="upload-types"><legend>{u.types}</legend><small className="field-help">{u.typesHelp}</small>
         <div className="chip-row">{materialTypes.map(type => { const on = base.types.includes(type);
           return <button key={type} type="button" className="chip" aria-pressed={on} onClick={() => set("types", on ? base.types.filter(other => other !== type) : [...base.types, type])}>{m.types[type]}</button>; })}</div></fieldset>
@@ -233,7 +250,8 @@ function Heading({ locale }: { locale: Locale }) {
 }
 
 /** بطاقة الرفع (U2): اسم الملف وحجمه، والشريط، ثم سطر المرحلة بأيقونة وكلمة، ثم أفعالها. اسم الملف لصاحب الجلسة وحده ولا يُنقل إلى سجل. */
-export function UploadRow({ row, online, locale, pick }: { row: Row; online: boolean; locale: Locale; pick: () => void }) {
+/** `again`: صفحة الرفع تأخذ الملف إلى نموذج مادة جديدة حين يرفض الخادم جلسته لمادته؛ وفي غيرها رابط إلى صفحة الرفع. */
+export function UploadRow({ row, online, locale, pick, again }: { row: Row; online: boolean; locale: Locale; pick: () => void; again?: (row: Row) => void }) {
   const m = messages[locale], u = m.upload, { update, control } = row, { stage, tone, icon } = uploadStage(update, online);
   const receipt = update.session?.receipt_number, delivered = stage === "verified" && !!receipt;
   const value = update.phase === "hashing" ? update.hashed : update.sent, pct = percent(value, update.total), moving = ["hashing", "uploading", "paused"].includes(update.phase);
@@ -258,7 +276,8 @@ export function UploadRow({ row, online, locale, pick }: { row: Row; online: boo
       {update.phase === "uploading" && <button className="secondary" onClick={() => control?.pause()}>{u.pause}</button>}
       {update.phase === "paused" && <button onClick={() => control?.resume()}>{u.resume}</button>}
       {["hashing", "creating", "uploading", "paused"].includes(update.phase) && <button className="secondary" onClick={() => control?.cancel()}>{u.cancel}</button>}
-      {update.phase === "failed" && update.failure !== "session_revoked" && <button type="button" onClick={pick}>{u.uploadAgain}</button>}
+      {update.phase === "failed" && update.failure === "new_material" ? again && row.file ? <button type="button" onClick={() => again(row)}>{u.newMaterial}</button> : <Link prefetch={false} className="button" href={`/${locale}/upload`}>{u.newMaterial}</Link>
+        : update.phase === "failed" && update.failure !== "session_revoked" && <button type="button" onClick={pick}>{u.uploadAgain}</button>}
       {update.phase === "done" && <button type="button" className="secondary" onClick={pick}>{u.uploadAnother}</button>}
       {["processing", "done"].includes(update.phase) && <Link prefetch={false} className="button secondary" href={`/${locale}/materials/${row.materialId}`}>{u.open}</Link>}
     </div>

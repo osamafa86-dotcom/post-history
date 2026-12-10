@@ -79,6 +79,55 @@ test("a file above the 2 GiB cap is named at selection with what to do, before a
   expect(writes).toHaveLength(1); expect(writes[0].body.size_bytes).toBe(4096);
 });
 
+test("files of one material: every upload session is created before any transfer, so the larger file is not refused after the smaller is verified", async ({ page, request }, info) => {
+  await login(page);
+  // بصمة الكبير تطول عن رفع الصغير وتحققه؛ قبل الإصلاح كان الكبير يُرفض لأن أصل المادة تحقّق
+  const small = info.outputPath("A008C001.MOV"), large = info.outputPath("A008C002.MOV");
+  writeFileSync(small, randomBytes(65536)); writeFileSync(large, randomBytes(64 * 1048576 + 17));
+  await page.getByLabel(ar.upload.choose).setInputFiles([small, large]);
+  await describe(page);
+  const rows = page.getByTestId("upload-row");
+  await expect(rows).toHaveCount(2);
+  for (const row of await rows.all()) await expect(row).toHaveAttribute("data-phase", "done", { timeout: 30000 });
+  const events = await (await request.get(`${api}/__test/upload-events`)).json() as { event: "session" | "tus"; id: string }[];
+  expect(events.filter(e => e.event === "session")).toHaveLength(2); expect(events.filter(e => e.event === "tus")).toHaveLength(2);
+  // جلستا الملفين قبل أول نقل
+  expect(events.slice(0, 2).map(e => e.event)).toEqual(["session", "session"]);
+  expect((await uploads(page)).map(u => u.state)).toEqual(["verified", "verified"]);
+  const created = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
+  expect(created).toHaveLength(1);
+});
+
+test("a file refused because its material's original is already verified is told it needs a new material, is not retried, and goes to one", async ({ page, request }, info) => {
+  await login(page);
+  const first = info.outputPath("A009C001.MOV"), second = info.outputPath("A009C002.MOV");
+  writeFileSync(first, randomBytes(70000)); writeFileSync(second, randomBytes(90000));
+  // أول إنشاء جلسة يضيع ردّه (503): ملفه يبقى بسجله بلا جلسة، وأخوه يُرفع ويتحقق فيتحقق أصل المادة
+  await request.post(`${api}/__test/tus?fail_create=1`);
+  await page.getByLabel(ar.upload.choose).setInputFiles([first, second]);
+  await describe(page);
+  const rows = page.getByTestId("upload-row");
+  await expect(page.locator("[data-testid='upload-row'][data-phase='done']")).toHaveCount(1, { timeout: 20000 });
+  const failed = page.locator("[data-testid='upload-row'][data-phase='failed']"); await expect(failed).toHaveCount(1); await expect(failed).toContainText(ar.upload.failure.storage_error);
+  const name = (await failed.locator("strong bdi").first().textContent())!, path = name === "A009C001.MOV" ? first : second;
+  const sessionWrites = async () => ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/uploads" && w.method === "POST").length;
+  // الملف نفسه يعود إلى مادته بالمفتاح نفسه، فيرد الخادم 409: لا إعادة، والسجل يُمحى، والبطاقة تقول إنه يحتاج مادة جديدة
+  await page.getByLabel(ar.upload.choose).setInputFiles(path);
+  const refused = rows.filter({ hasText: name });
+  await expect(refused).toHaveAttribute("data-phase", "failed"); await expect(refused).toContainText(ar.upload.failure.new_material);
+  const before = await sessionWrites(); await page.waitForTimeout(1500); expect(await sessionWrites()).toBe(before);
+  expect(await page.evaluate(() => new Promise<number>(resolve => { const open = indexedDB.open("post-history-uploads", 1); open.onupgradeneeded = () => { open.result.createObjectStore("pending", { keyPath: "key" }); }; open.onsuccess = () => { const all = open.result.transaction("pending").objectStore("pending").count(); all.onsuccess = () => { resolve(all.result); open.result.close(); }; }; }))).toBe(0);
+  await expect(refused.getByRole("button", { name: ar.upload.uploadAgain })).toHaveCount(0);
+  // الزر يأخذ الملف نفسه إلى نموذج مادة جديدة
+  await refused.getByRole("button", { name: ar.upload.newMaterial }).click();
+  await expect(page.getByRole("heading", { name: ar.upload.material })).toBeFocused();
+  await expect(page.locator(".upload-selection li")).toHaveCount(1); await expect(page.locator(".upload-selection")).toContainText(name);
+  await describe(page);
+  await expect(rows.filter({ hasText: name })).toHaveAttribute("data-phase", "done", { timeout: 20000 });
+  const materials = ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
+  expect(materials).toHaveLength(2);
+});
+
 test("no material is created until the sensitivity question is answered: nothing is assumed, and «yes» asks each of the three", async ({ page, request }) => {
   const created = async () => ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string; body: Record<string, unknown> }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
   await login(page); await page.getByLabel(ar.upload.choose).setInputFiles(camera(70000).file); await fields(page);
