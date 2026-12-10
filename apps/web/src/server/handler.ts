@@ -261,7 +261,7 @@ async function respond(request: NextRequest, path: string, deps?: Deps): Promise
         const limit = search.get("limit") ?? "50", unread = search.get("unread_only"), cursor = search.get("cursor");
         if (!/^\d+$/.test(limit) || +limit < 1 || +limit > 100 || (unread !== null && !["true", "false"].includes(unread)) || (cursor?.length ?? 0) > 2048) throw new WebError(400, "request_failed");
         const page = requireOk(await api.GET("/notifications", { params: { query: { limit: +limit, unread_only: unread === "true", ...(cursor ? { cursor } : {}) } } }));
-        return json({ unread_count: page.unread_count, next_cursor: page.next_cursor, items: page.items.map(safeNotification) });
+        return json({ unread_count: page.unread_count, next_cursor: page.next_cursor, items: page.items.map(item => safeNotification(item, internalNames(me))) });
       }
       if (path === "forms/current") {
         const search = request.nextUrl.searchParams, type = search.get("material_type");

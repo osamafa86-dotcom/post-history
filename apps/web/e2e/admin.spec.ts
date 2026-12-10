@@ -49,6 +49,10 @@ test("A1 suspension says its effect, the suspended account shows so, and reactiv
   await page.getByRole("button", { name: en.admin.back }).click(); await expect(page.getByTestId("staff-row").filter({ hasText: name }).getByTestId("staff-status")).toHaveText(en.admin.statuses.suspended);
   const self = "مدير تجريبي ١"; await page.getByTestId("staff-row").filter({ hasText: self }).getByRole("button", { name: fill(en.admin.manage, { name: self }) }).click();
   await expect(page.getByRole("button", { name: en.admin.suspend, exact: true })).toBeDisabled(); await expect(page.getByText(en.admin.self, { exact: true })).toBeVisible();
+  // ولا يمنح نفسه صلاحية مستقلة: الزرّ معطّل ولو كُتب السبب، والسبب يُقال
+  await expect(page.getByTestId("self-grant")).toHaveText(en.admin.selfGrant);
+  await page.getByLabel(en.admin.reason, { exact: true }).fill("my own access");
+  for (const grant of await page.getByRole("button", { name: en.admin.grant, exact: true }).all()) await expect(grant).toBeDisabled();
 });
 
 test("A2 merges a reporter tag into its suggested twin after a confirmation that states how many materials change", async ({ page, request }) => {

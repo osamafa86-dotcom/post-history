@@ -175,12 +175,13 @@ function AccountView({ user, locale, onBack }: { user: StaffUser; locale: Locale
           : <button type="button" className="danger" disabled={mutation.busy || self || otherAdmin} onClick={() => ask({ kind: "status", status: "suspended" })}>{t.suspend}</button>}</div>
       </section>
       <section className="card" aria-labelledby="account-permissions-title"><h2 id="account-permissions-title">{t.permissions}</h2><p className="muted">{t.permissionsHelp}</p>
+        {self && <p className="notice" data-testid="self-grant">{t.selfGrant}</p>}
         <label className="reason-field">{t.reason}<textarea maxLength={reasonLimits.permission} value={reason} disabled={mutation.busy} onChange={event => setReason(stripHidden(event.target.value))} /></label><p className="caption">{t.reasonHelp}</p>
         <ul className="permission-list">{permissions.map(permission => { const state = held?.[permission] ?? null;
           return <li key={permission}><article aria-label={permissionLabel(permission, locale)}><strong>{permissionLabel(permission, locale)}</strong>
             {state !== null && <span className={`badge ${state ? "good" : ""}`} data-testid="permission-state">{state ? t.held : t.notHeld}</span>}
             {/* زرّ واحد بحسب الحال؛ والحال المجهولة (سجل لم يُقرأ كله أو تعذّر) تعرض الزرّين كما كان */}
-            <div className="actions">{state !== true && <button type="button" className="small" disabled={!reason.trim() || mutation.busy} onClick={() => ask({ kind: "grant", permission, reason: reason.trim() })}>{t.grant}</button>}
+            <div className="actions">{state !== true && <button type="button" className="small" disabled={self || !reason.trim() || mutation.busy} onClick={() => ask({ kind: "grant", permission, reason: reason.trim() })}>{t.grant}</button>}
               {/* السحب يطلب سببًا كالمنح، من الحقل نفسه */}
               {state !== false && <button type="button" className="secondary small" disabled={!reason.trim() || mutation.busy} onClick={() => ask({ kind: "revoke", permission, reason: reason.trim() })}>{t.revoke}</button>}</div></article></li>; })}</ul>
       </section>

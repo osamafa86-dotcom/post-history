@@ -7,7 +7,7 @@ import { formatDate, humanDuration, messages, plural, type Locale } from "@/lib/
 import type { Notification, NotificationPage } from "@/lib/types";
 import { notificationTarget } from "@/lib/assignment-policy";
 import { groupNotifications, type NotificationGroup } from "@/lib/editor";
-import { asksAck, inTab, notificationKind, panelTabs, type PanelTab } from "@/lib/notification-kind";
+import { asksAck, inTab, notificationKind, panelTabs, titledTypes, type PanelTab } from "@/lib/notification-kind";
 import { useMaterialTitles } from "@/lib/use-material-titles";
 import { hasRole, materialReaders } from "@/lib/review";
 import { useUser } from "./session-boundary";
@@ -49,7 +49,8 @@ export function Notifications({ locale }: { locale: Locale }) {
   const visibleItems = data ? data.items.filter(n => inTab(n, tab)) : [], sections = data ? groupNotifications(visibleItems, checkedAt) : [], groups = sections.flatMap(s => s.groups), current = groups.find(g => g.key === selected) ?? null;
   // عنوان المادة من المادة نفسها بصلاحية المتصل (ADR 0090): من لا يقرأ المادة يرى كلمة النوع وحدها
   const titles = useMaterialTitles(groups.map(g => g.head.material_id), hasRole(me, ...materialReaders));
-  const titleOf = (n: Notification) => n.material_id ? titles[n.material_id] : undefined;
+  // عنوان المادة من قائمتها، أو عنوان التنبيه نفسه للنوع الذي يحمله (منح الصلاحية، titledTypes)
+  const titleOf = (n: Notification) => n.material_id ? titles[n.material_id] : (titledTypes as readonly string[]).includes(n.type) && n.title ? n.title : undefined;
   function keys(event: React.KeyboardEvent) {
     const index = groups.findIndex(g => g.key === selected);
     if (event.key === "j" || event.key === "k") { const next = groups[Math.min(groups.length - 1, Math.max(0, index + (event.key === "j" ? 1 : -1)))]; if (next) { setSelected(next.key); list.current?.querySelector<HTMLElement>(`[data-key="${next.key}"]`)?.focus(); } event.preventDefault(); }

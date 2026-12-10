@@ -324,6 +324,7 @@
     "suspend": "Suspend account",
     "activate": "Reactivate account",
     "self": "You cannot suspend your own account.",
+    "selfGrant": "You cannot grant yourself an independent permission; another system administrator grants it, and the other administrators and the editor-in-chief are told.",
     "statusHelp": "The audit log records the action alone: suspension or reactivation.",
     "reasonHelp": "Do not include protected source names, precise locations or device identifiers.",
     "identity": "Read reporter identities",
@@ -2523,6 +2524,7 @@
         "update": "Update on an item",
         "store": "Store order or license",
         "money": "Payout request update",
+        "permission": "An independent permission was granted",
         "upload": "Upload update"
       },
       "ago": "{time} ago",

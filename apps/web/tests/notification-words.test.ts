@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asksAck, notificationKind, ownerNews, standsAlone } from "../src/lib/notification-kind";
 import { groupNotifications } from "../src/lib/editor";
 import { defaultFanout, pendingChannels, ruleEvents } from "../src/lib/notification-policy";
+import { safeNotification } from "../src/lib/privacy";
 import { reasonReaches } from "../src/lib/review";
 import type { Notification } from "../src/lib/types";
 import ar from "../messages/ar.json";
@@ -32,7 +33,16 @@ describe("a notification says what happened", () => {
     expect(notificationKind(note({ type: "assignment.created", assignment_id: "80000000-0000-4000-8000-000000000001" })).word).toBe("task");
     expect(notificationKind(note({ type: "auth.recovery_requested", material_id: null, recovery_request_id: "90000000-0000-4000-8000-000000000001" }))).toEqual({ word: "account", icon: "key", urgent: false });
     expect(notificationKind(note({ type: "material.updated", assignment_state: "assigned" })).word).toBe("task");
-    for (const m of [ar, en]) for (const word of ["incoming", "resubmitted", "production", "escalated", "task", "account", "update", "store", "money", "upload"]) expect((m.shell.bell.kinds as Record<string, string>)[word], word).toBeTruthy();
+    for (const m of [ar, en]) for (const word of ["incoming", "resubmitted", "production", "escalated", "task", "account", "permission", "update", "store", "money", "upload"]) expect((m.shell.bell.kinds as Record<string, string>)[word], word).toBeTruthy();
+    // منح صلاحية مستقلة كلمة واحدة بعنوانه (من منح من ماذا)
+    expect(notificationKind(note({ type: "permission.granted", material_id: null }))).toEqual({ word: "permission", icon: "shield", urgent: false });
+  });
+  it("passes the server's title of a permission grant to staff alone, cleaned, and no other free title", () => {
+    const grant = note({ type: "permission.granted", material_id: null, title: "مُنح مشرفة الصباح صلاحية «قراءة المواقع الحساسة» بيد المدير\u202e؛ راجع سجل الصلاحيات" });
+    expect(safeNotification(grant, true).title).toBe("مُنح مشرفة الصباح صلاحية «قراءة المواقع الحساسة» بيد المدير؛ راجع سجل الصلاحيات");
+    expect(safeNotification(grant, false).title).toBe("");
+    expect(safeNotification({ ...grant, title: "x".repeat(400) }, true).title).toHaveLength(300);
+    expect(safeNotification(note({ type: "material.created", title: "never-display-canary" }), true).title).toBe("");
   });
   it("asks no acknowledgement from the owner of a material, urgent or not", () => {
     for (const type of ownerNews) {
