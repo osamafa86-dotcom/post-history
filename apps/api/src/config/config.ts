@@ -203,6 +203,9 @@ const schema = z.object({
   UPLOAD_RECONCILE_INTERVAL_MS: z.coerce.number().int().min(1000).default(60_000),
   UPLOAD_RECONCILE_STALE_SECONDS: z.coerce.number().int().min(30).default(300),
   UPLOAD_RECONCILE_BATCH: z.coerce.number().int().min(1).max(500).default(50),
+  // كائن جلسة فشلت بسبب storage_error لا يُحذف قبل هذه المهلة من فشلها (افتراضي 7 أيام): السبب لا يدل على ملف غير صالح ولا متروك،
+  // فيبقى ما يُستعاد منه. غيره (aborted وexpired وchecksum_mismatch وinvalid_file) يُحذف بعد مهلة الركود (ملحق 2026-12-10 على ADR 0006)
+  UPLOAD_STORAGE_ERROR_GRACE_SECONDS: z.coerce.number().int().min(0).default(7 * 24 * 3600),
   S3_BUCKET_UPLOADS: z.string().min(1),
   // حاوية المشتقات (derived/<material_id>/<file_id>/…) التي يكتب فيها عامل الوسائط؛ غير حاوية الرفع (ADR 0006)
   S3_BUCKET_MEDIA: z.string().min(1).default('media'),

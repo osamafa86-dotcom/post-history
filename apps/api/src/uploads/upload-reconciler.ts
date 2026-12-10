@@ -115,6 +115,8 @@ export class UploadReconciler implements OnApplicationBootstrap, OnApplicationSh
   /**
    * إعادة محاولة حذف بقايا الجلسات الفاشلة التي لم يُؤكَّد حذفها (فشل الحذف عند الإلغاء أو التسوية، أو جلسات فشلت قبل
    * الحذف). بعد مهلة الركود فلا تسبق الحذف الفوري عند الإلغاء، وتقف عند أول عطل تخزين. يعيد عدد ما أُكِّد حذفه.
+   * لا يُحذف إلا ما يدل سبب فشله على ملف غير صالح أو متروك (aborted وexpired وchecksum_mismatch وinvalid_file)؛ وstorage_error
+   * لا يدل على أيهما، فيبقى كائنه UPLOAD_STORAGE_ERROR_GRACE_SECONDS من فشله ثم يُحذف (ملحق 2026-12-10 على ADR 0006).
    */
   async retryRemovals(limit = this.config.UPLOAD_RECONCILE_BATCH): Promise<number> {
     if (!this.storage.removeUpload) return 0;
@@ -126,6 +128,8 @@ export class UploadReconciler implements OnApplicationBootstrap, OnApplicationSh
           eq(uploadSessions.state, 'failed'),
           isNull(uploadSessions.storageRemovedAt),
           lt(uploadSessions.updatedAt, sql`now() - make_interval(secs => ${this.config.UPLOAD_RECONCILE_STALE_SECONDS})` as never),
+          sql`(${uploadSessions.failureReason} IS DISTINCT FROM 'storage_error'
+            OR ${uploadSessions.updatedAt} < now() - make_interval(secs => ${this.config.UPLOAD_STORAGE_ERROR_GRACE_SECONDS}))`,
         ),
       )
       .orderBy(asc(uploadSessions.updatedAt))
