@@ -331,7 +331,8 @@ services:
       -s3-part-size=5242880
       -s3-min-part-size=5242880
       -hooks-http-forward-headers=Authorization
-      -hooks-enabled-events=pre-create,post-create,post-finish
+      -hooks-enabled-events=pre-create,post-create,post-receive,post-finish
+      -progress-hooks-interval=1s
       -hooks-http-retry=5
       -hooks-http-backoff=2s
       -show-greeting=false
