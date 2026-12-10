@@ -3,22 +3,30 @@ package net.palpost.library.ui
 import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,10 +41,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.time.LocalTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,8 +53,12 @@ import net.palpost.library.AppContainer
 import net.palpost.library.R
 import net.palpost.library.api.models.Me
 import net.palpost.library.api.models.RoleName
+import net.palpost.library.core.materials.LibraryHome
 import net.palpost.library.data.DraftEntity
 import net.palpost.library.data.UploadTaskEntity
+import net.palpost.library.ui.material.LibraryOptionsSheet
+import net.palpost.library.ui.material.collectLibrary
+import net.palpost.library.ui.material.libraryItems
 import net.palpost.library.ui.theme.ButtonSize
 import net.palpost.library.ui.theme.MinTouchTarget
 import net.palpost.library.ui.theme.OutlineButton
@@ -59,7 +72,6 @@ import net.palpost.library.ui.theme.VlIconButton
 import net.palpost.library.ui.theme.tokens.VlSpace
 import net.palpost.library.ui.uploads.UploadsViewModel
 import net.palpost.library.ui.uploads.stageWord
-import java.time.LocalTime
 
 data class HomeUiState(val me: Me? = null, val loading: Boolean = true, val error: String? = null)
 
@@ -106,12 +118,16 @@ fun roleLabel(name: RoleName): String = stringResource(
 )
 
 /**
- * 03 · home: the greeting, notifications and settings, the big «Send from the field», drafts, the latest sends with their upload
- * state, and «My materials». The four former tabs became one screen that the destinations are pushed from (ADR 0088).
+ * 03 · home, the visual library for every role (ADR 0125, the owner's call of 2026-12-10): the greeting, notifications and settings;
+ * then, for a reporter alone, «Send from the field» (smaller than before), the drafts and the sends not finished yet; the review and
+ * earnings entries for whom they are offered; then the library (`libraryItems`): the chips, the rows of latest, breaking and photo
+ * stories, and the groups. A card's tap opens the material and plays a ready video at once. The destinations are pushed from here
+ * (ADR 0088).
  */
 @Composable
 fun HomeScreen(
-    container: AppContainer, onSend: () -> Unit, onOpenDraft: (String) -> Unit, onUploads: () -> Unit, onMaterials: () -> Unit,
+    container: AppContainer, onSend: () -> Unit, onOpenDraft: (String) -> Unit, onUploads: () -> Unit,
+    onOpen: (materialId: String, play: Boolean) -> Unit, onSeeAll: (rowId: String) -> Unit,
     onNotifications: () -> Unit, onSettings: () -> Unit, onReview: () -> Unit, onEarnings: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as Application
@@ -119,46 +135,68 @@ fun HomeScreen(
     val s by vm.state.collectAsStateWithLifecycle()
     val drafts by vm.drafts.collectAsStateWithLifecycle()
     val uploads by vm.uploads.collectAsStateWithLifecycle()
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(VlSpace.s5),
-        verticalArrangement = Arrangement.spacedBy(VlSpace.s5),
+    val lib = collectLibrary(container)
+    val roles = s.me?.roles?.map { it.name.value }
+    val header = LibraryHome.header(roles)
+    var showOptions by rememberSaveable { mutableStateOf(false) }
+    // Showing home (and coming back to it) merges the first page and keeps the place; then the 30 s poll, while home shows.
+    LaunchedEffect(Unit) { if (lib.snapshot.items.isEmpty()) lib.vm.refresh(); lib.vm.poll() }
+    // The sends not finished yet (running, paused or failed), three at most; what arrived shows in the library below.
+    val unfinished = uploads.filter { it.state !in UploadsViewModel.DONE }.sortedByDescending { it.createdAtEpochMs }.take(UNFINISHED)
+    PullToRefreshBox(
+        isRefreshing = lib.snapshot.loading && lib.snapshot.items.isEmpty(), onRefresh = { vm.load(); lib.vm.refresh() },
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
     ) {
-        Column(Modifier.widthIn(max = 600.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(VlSpace.s5)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(VlSpace.s3)) {
-                val morning = LocalTime.now().hour < 12
-                val name = s.me?.workName?.takeIf { it.isNotBlank() }
-                val greeting = when {
-                    name != null -> stringResource(if (morning) R.string.home_greeting_morning_named else R.string.home_greeting_evening_named, name)
-                    else -> stringResource(if (morning) R.string.home_greeting_morning else R.string.home_greeting_evening)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                Modifier.fillMaxHeight().widthIn(max = 600.dp).fillMaxWidth(),
+                contentPadding = PaddingValues(VlSpace.s5),
+                verticalArrangement = Arrangement.spacedBy(VlSpace.s5),
+            ) {
+                item(key = "head") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(VlSpace.s3)) {
+                        val morning = LocalTime.now().hour < 12
+                        val name = s.me?.workName?.takeIf { it.isNotBlank() }
+                        val greeting = when {
+                            name != null -> stringResource(if (morning) R.string.home_greeting_morning_named else R.string.home_greeting_evening_named, name)
+                            else -> stringResource(if (morning) R.string.home_greeting_morning else R.string.home_greeting_evening)
+                        }
+                        Text(greeting, style = Vl.text.title, color = Vl.colors.textPrimary, modifier = Modifier.weight(1f).semantics { heading() })
+                        VlIconButton(Icons.Outlined.Notifications, stringResource(R.string.home_notifications), onNotifications)
+                        VlIconButton(Icons.Outlined.Settings, stringResource(R.string.settings_title), onSettings)
+                    }
                 }
-                Text(greeting, style = Vl.text.title, color = Vl.colors.textPrimary, modifier = Modifier.weight(1f).semantics { heading() })
-                VlIconButton(Icons.Outlined.Notifications, stringResource(R.string.home_notifications), onNotifications)
-                VlIconButton(Icons.Outlined.Settings, stringResource(R.string.settings_title), onSettings)
+                s.error?.let { err ->
+                    item(key = "error") {
+                        Column(verticalArrangement = Arrangement.spacedBy(VlSpace.s3)) {
+                            Text(err, style = Vl.text.caption, color = Vl.colors.stateDanger)
+                            net.palpost.library.ui.theme.GhostButton(stringResource(R.string.action_retry), vm::load)
+                        }
+                    }
+                }
+                // «Send from the field» for reporters alone (ADR 0011, 0088); another account sees neither the button nor a note about it
+                // here: its line is in Settings (ADR 0125).
+                if (header.showsSend) item(key = "send") { PrimaryButton(stringResource(R.string.home_send), onSend, size = ButtonSize.LARGE) }
+                if (drafts.isNotEmpty()) {
+                    item(key = "drafts") { SectionTitle(stringResource(R.string.home_drafts)) }
+                    items(drafts, key = { "draft-" + it.id }) { d -> DraftRow(d) { onOpenDraft(d.id) } }
+                }
+                if (unfinished.isNotEmpty()) {
+                    item(key = "recent") { SectionTitle(stringResource(R.string.home_recent)) }
+                    items(unfinished, key = { "upload-" + it.id }) { t -> RecentRow(t, onUploads) }
+                    item(key = "uploads") { OutlineButton(stringResource(R.string.home_uploads), onUploads, small = true) }
+                }
+                // The review inbox is offered to supervisors; the server still decides what each may see and do.
+                if (roles?.contains("supervisor") == true) item(key = "review") { OutlineButton(stringResource(R.string.home_review), onReview, small = true) }
+                if (roles?.contains("reporter") == true) item(key = "earnings") { OutlineButton(stringResource(R.string.earnings_title), onEarnings, small = true) }
+                libraryItems(container, lib, header, onSend, onOptions = { showOptions = true }, onOpen = onOpen, onSeeAll = onSeeAll)
             }
-            s.error?.let { err ->
-                Text(err, style = Vl.text.caption, color = Vl.colors.stateDanger)
-                net.palpost.library.ui.theme.GhostButton(stringResource(R.string.action_retry), vm::load)
-            }
-            PrimaryButton(stringResource(R.string.home_send), onSend, size = ButtonSize.HERO)
-            if (drafts.isNotEmpty()) {
-                SectionTitle(stringResource(R.string.home_drafts))
-                for (d in drafts) DraftRow(d) { onOpenDraft(d.id) }
-            }
-            val recent = uploads.sortedByDescending { it.createdAtEpochMs }.take(RECENT)
-            if (recent.isNotEmpty()) {
-                SectionTitle(stringResource(R.string.home_recent))
-                for (t in recent) RecentRow(t, onUploads)
-                OutlineButton(stringResource(R.string.home_uploads), onUploads, small = true)
-            }
-            OutlineButton(stringResource(R.string.home_materials), onMaterials)
-            // The review inbox is offered to supervisors; the server still decides what each may see and do.
-            if (s.me?.roles?.any { it.name.value == "supervisor" } == true) OutlineButton(stringResource(R.string.home_review), onReview)
-            if (s.me?.roles?.any { it.name.value == "reporter" } == true) OutlineButton(stringResource(R.string.earnings_title), onEarnings)
         }
     }
+    if (showOptions) LibraryOptionsSheet(lib) { showOptions = false }
 }
 
-private const val RECENT = 5
+private const val UNFINISHED = 3
 
 @Composable
 private fun DraftRow(d: DraftEntity, onOpen: () -> Unit) {

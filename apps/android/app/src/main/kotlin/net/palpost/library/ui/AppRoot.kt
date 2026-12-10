@@ -31,7 +31,7 @@ import net.palpost.library.ui.earnings.ApiEarningsSource
 import net.palpost.library.ui.earnings.EarningsScreen
 import net.palpost.library.ui.earnings.EarningsViewModel
 import net.palpost.library.ui.material.MaterialDetailScreen
-import net.palpost.library.ui.material.MyMaterialsScreen
+import net.palpost.library.ui.material.LibrarySectionScreen
 import net.palpost.library.ui.material.localRecords
 import net.palpost.library.ui.notifications.NotificationsScreen
 import net.palpost.library.ui.receipt.ReceiptScreen
@@ -46,7 +46,7 @@ import net.palpost.library.ui.setup.TaskKillerSetupScreen
 import net.palpost.library.ui.theme.Vl
 import net.palpost.library.ui.uploads.UploadsScreen
 
-private enum class Screen { Home, FormPreview, Send, SetupThenSend, LocationThenSend, ReplaceShot, Uploads, Materials, MaterialDetail, Notifications, Review, Earnings, Receipt, Setup, Settings }
+private enum class Screen { Home, FormPreview, Send, SetupThenSend, LocationThenSend, ReplaceShot, Uploads, Section, MaterialDetail, Notifications, Review, Earnings, Receipt, Setup, Settings }
 
 /** Screens a receipt never opens over: the send screen while it closes, and the steps leading to it (ADR 0088). */
 private val NO_RECEIPT_OVER = setOf(Screen.Send, Screen.SetupThenSend, Screen.LocationThenSend, Screen.ReplaceShot, Screen.Receipt)
@@ -86,9 +86,13 @@ private fun SignedIn(container: AppContainer, app: PostHistoryApp, userId: Strin
     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
     var replaceFor by rememberSaveable { mutableStateOf<String?>(null) }
-    var replaceBack by rememberSaveable { mutableStateOf(Screen.Materials) }
+    var replaceBack by rememberSaveable { mutableStateOf(Screen.Home) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var detailBack by rememberSaveable { mutableStateOf(Screen.Materials) }
+    var detailBack by rememberSaveable { mutableStateOf(Screen.Home) }
+    // Opened from a library card: a ready video starts at once (ADR 0125); once the detail is left, coming back does not replay it.
+    var detailPlay by rememberSaveable { mutableStateOf(false) }
+    // A row's «See all» grid (ADR 0125).
+    var sectionId by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptBatch by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptTask by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptBack by rememberSaveable { mutableStateOf(Screen.Home) }
@@ -115,7 +119,8 @@ private fun SignedIn(container: AppContainer, app: PostHistoryApp, userId: Strin
         container.receipts.shown(next)
         openReceipt(next, screen)
     }
-    fun openMaterial(materialId: String, from: Screen) { detailId = materialId; detailBack = from; screen = Screen.MaterialDetail }
+    fun openMaterial(materialId: String, from: Screen, play: Boolean = false) { detailId = materialId; detailBack = from; detailPlay = play; screen = Screen.MaterialDetail }
+    LaunchedEffect(screen) { if (screen != Screen.MaterialDetail) detailPlay = false }
 
     /**
      * A notification's target (ADR 0106): the list; the material's detail; or the receipt of the signed-in account's own original
@@ -161,7 +166,8 @@ private fun SignedIn(container: AppContainer, app: PostHistoryApp, userId: Strin
             onSend = { startSend() },
             onOpenDraft = { startSend(it) },
             onUploads = { screen = Screen.Uploads },
-            onMaterials = { screen = Screen.Materials },
+            onOpen = { id, play -> openMaterial(id, Screen.Home, play) },
+            onSeeAll = { sectionId = it; screen = Screen.Section },
             onNotifications = { screen = Screen.Notifications },
             onSettings = { screen = Screen.Settings },
             onReview = { screen = Screen.Review },
@@ -173,23 +179,24 @@ private fun SignedIn(container: AppContainer, app: PostHistoryApp, userId: Strin
         Screen.ReplaceShot -> replaceFor?.let { m -> ReplaceShotScreen(container, m, onClose = { screen = replaceBack }, onQueued = { screen = Screen.Uploads }) }
         Screen.Uploads -> UploadsScreen(
             container, onBack = { screen = Screen.Home }, onReceipt = { openReceipt(ReceiptTarget.Task(it), Screen.Uploads) },
-            onPickFileFor = { replace(it, Screen.Materials) },
+            onPickFileFor = { replace(it, Screen.Home) },
         )
         Screen.Receipt -> {
             val target = receiptBatch?.let { ReceiptTarget.Batch(it) } ?: receiptTask?.let { ReceiptTarget.Task(it) }
             if (target != null) ReceiptScreen(
                 container, target, onDone = { closeReceipt() }, onSendAnother = { container.receipts.closed(); startSend() },
-                onMyMaterials = { container.receipts.closed(); screen = Screen.Materials },
+                // My materials is home itself now (ADR 0125).
+                onMyMaterials = { container.receipts.closed(); screen = Screen.Home },
             )
         }
-        Screen.Materials -> MyMaterialsScreen(
-            container, onBack = { screen = Screen.Home }, onNewMaterial = { startSend() },
-            onOpen = { openMaterial(it, Screen.Materials) },
-        )
+        Screen.Section -> sectionId?.let { id ->
+            LibrarySectionScreen(container, id, onBack = { screen = Screen.Home }, onOpen = { m, play -> openMaterial(m, Screen.Section, play) })
+        }
         Screen.MaterialDetail -> detailId?.let { id ->
             MaterialDetailScreen(
                 container, id, onBack = { screen = detailBack },
                 onReceipt = { openReceipt(ReceiptTarget.Task(it), Screen.MaterialDetail) }, onReplacement = { replace(it, Screen.MaterialDetail) },
+                play = detailPlay,
             )
         }
         Screen.Notifications -> NotificationsScreen(
