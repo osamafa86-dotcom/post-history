@@ -11,7 +11,7 @@ import { materialAssignments, materialFiles, uploadSessions } from '../database/
 import type { components } from '../generated/api';
 import { hasRole, type Principal } from '../identity/principal';
 import type { ReplayRehydrator } from '../idempotency/replay';
-import { findScoped, iso } from '../materials/material-store';
+import { applyTransition, findScoped, iso } from '../materials/material-store';
 import { writeOutboxEvent } from '../outbox/outbox';
 import { OBJECT_STORAGE, type ObjectStorage } from '../verification/object-storage';
 import { failCompletedOriginal, markUploadFailed } from './upload-completion';
@@ -29,6 +29,8 @@ export interface UploadSessionQuery {
 type SessionRow = typeof uploadSessions.$inferSelect;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** سبب ثابت يكتبه الخادم في سجل المادة حين تعيدها جلسة أصل جديدة من failed إلى pending (تترجمه الواجهة). */
+export const ORIGINAL_RESTARTED = 'original upload restarted';
 
 /** جلسات الرفع: رمز الرفع يظهر في رد الإنشاء فقط ويُحفظ مُجزَّأً (SEC-02)، والبصمة يحسبها الخادم (SEC-06). */
 @Injectable()
@@ -64,6 +66,10 @@ export class UploadsService implements ReplayRehydrator {
       }
       if (body.kind === 'original' && material.technicalState === 'verified') {
         throw new ApiError(409, 'upload_state_conflict', 'The original of this material is already verified.');
+      }
+      // أصل جديد لمادة فشل أصلها: الخادم يعيدها إلى pending في المعاملة نفسها بسجله وحدثه، فيسلك الأصل الجديد المسار حتى verified
+      if (body.kind === 'original' && material.technicalState === 'failed') {
+        await applyTransition(tx, material, { track: 'technical', to: 'pending', reason: ORIGINAL_RESTARTED, actorId: null });
       }
       const token = randomToken();
       const [session] = await tx

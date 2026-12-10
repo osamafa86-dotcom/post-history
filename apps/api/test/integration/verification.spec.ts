@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import request from 'supertest';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../src/verification/object-storage';
@@ -116,6 +116,61 @@ describe('in-process upload verification (SHA-256 on the server)', () => {
     await drainVerification();
     expect((await row(`SELECT failure_reason FROM upload_sessions WHERE id = $1`, missing.id)).failure_reason).toBe('storage_error');
     expect((await row(`SELECT failure_reason FROM upload_sessions WHERE id = $1`, truncated.id)).failure_reason).toBe('invalid_file');
+  });
+
+  it('a material whose original failed heals with a new original: failed → pending → original_received → verified', async () => {
+    const bad = await completed({ clientSha: Buffer.alloc(32, 7) });
+    await drainVerification();
+    const technical = async () => (await row(`SELECT technical_state FROM materials WHERE id = $1`, bad.materialId)).technical_state;
+    expect(await technical()).toBe('failed');
+
+    const http = () => request(h.app.getHttpServer());
+    const content = randomBytes(4200);
+    const create = (kind: string, key = randomUUID()) =>
+      http()
+        .post('/v1/uploads')
+        .set('Authorization', `Bearer ${reporter.token}`)
+        .set('Idempotency-Key', key)
+        .send({ material_id: bad.materialId, kind, size_bytes: content.length, filename: 'again.mp4', client_sha256: createHash('sha256').update(content).digest('hex') });
+    // النسخة الخفيفة لا تمس المسار الفني للأصل
+    await create('proxy').expect(201);
+    expect(await technical()).toBe('failed');
+
+    const key = randomUUID();
+    const res = await create('original', key).expect(201);
+    expect(await technical()).toBe('pending');
+    const transitions = async () =>
+      (await h.pool.query(`SELECT from_state, to_state, reason, actor_id FROM material_transitions WHERE material_id = $1 AND track = 'technical' ORDER BY id`, [bad.materialId])).rows;
+    expect((await transitions()).at(-1)).toEqual({ from_state: 'failed', to_state: 'pending', reason: 'original upload restarted', actor_id: null });
+    const moved = await h.pool.query(
+      `SELECT payload FROM outbox_events WHERE aggregate_id = $1 AND type = 'material.technical_transition' AND payload->>'from' = 'failed' AND payload->>'to' = 'pending'`,
+      [bad.materialId],
+    );
+    expect(moved.rows).toHaveLength(1);
+    // إعادة الطلب بالمفتاح نفسه تعيد الجلسة نفسها بلا انتقال ثانٍ
+    expect((await create('original', key).expect(201)).body.id).toBe(res.body.id);
+    expect((await transitions()).filter((t) => t.from_state === 'failed' && t.to_state === 'pending')).toHaveLength(1);
+
+    // الأصل الجديد يصل كاملًا (post-finish من tusd) ثم يتحقق منه الخادم: المادة verified برقم إيصال
+    const storageKey = `tus/${res.body.id}`;
+    storage.objects.set(storageKey, content);
+    await http()
+      .post(`/internal/tusd-hooks/${h.config.TUSD_HOOK_SECRET}`)
+      .send({
+        Type: 'post-finish',
+        Event: {
+          Upload: { ID: `${res.body.id}+multipart`, Size: content.length, Offset: content.length, MetaData: { upload_session_id: res.body.id }, Storage: { Type: 's3store', Bucket: 'uploads', Key: storageKey } },
+          HTTPRequest: { Method: 'PATCH', URI: `/files/${res.body.id}`, Header: {} },
+        },
+      })
+      .expect(200);
+    expect(await technical()).toBe('original_received');
+    await drainVerification();
+    expect(await technical()).toBe('verified');
+    const session = await row(`SELECT state, file_id FROM upload_sessions WHERE id = $1`, res.body.id);
+    expect(session.state).toBe('verified');
+    expect((await row(`SELECT receipt_number FROM material_files WHERE id = $1`, session.file_id)).receipt_number).toMatch(/^R-\d{6}-\d{6}$/);
+    expect((await transitions()).map((t) => `${t.from_state}>${t.to_state}`).slice(-3)).toEqual(['failed>pending', 'pending>original_received', 'original_received>verified']);
   });
 
   it('a proxy is verified without a receipt and without touching the original track', async () => {
