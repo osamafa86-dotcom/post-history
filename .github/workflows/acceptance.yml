@@ -10,12 +10,17 @@ on:
         default: true
   pull_request:
     paths-ignore: ['docs/security/**', 'docs/ops/**']
+  # After a merge, main runs what a pull request runs, for the parts the merge touched (the `changes` job); a dispatch measures.
+  push:
+    branches: [main]
+    paths-ignore: ['docs/security/**', 'docs/ops/**']
 
 permissions:
   contents: read
 
+# Each push to main is its own group, never cancelled by the next merge.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -28,7 +33,7 @@ env:
 
 jobs:
   changes:
-    if: github.event_name == 'pull_request' || (inputs.measure && github.ref == 'refs/heads/main')
+    if: github.event_name != 'workflow_dispatch' || (inputs.measure && github.ref == 'refs/heads/main')
     name: changes (which parts of the repository this change touches)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -39,15 +44,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      # a pull_request run is a merge commit: HEAD^1..HEAD is the PR's own change (.github/scripts/changed-paths.sh); a push answers true for everything
+      # a pull_request run is a merge commit: HEAD^1..HEAD is the PR's own change; a push to main is compared with the commit before it
+      # (.github/scripts/changed-paths.sh)
       - id: f
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           .github/scripts/changed-paths.sh \
           live='^(apps/api/|apps/web/|contracts/|tools/acceptance/|\.github/(workflows/acceptance\.yml|scripts/))' \
           media_e2e='^(workers/media/|workers/ai/|apps/api/|tools/acceptance/|infra/compose/|infra/ai/|infra/minio/|\.github/(workflows/acceptance\.yml|scripts/))'
 
   acceptance:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'workflow_dispatch'
     name: acceptance (unit tests, results gate, conformance, upload-resume vs tusd)
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: 20
@@ -101,7 +109,7 @@ jobs:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: 25
     needs: changes
-    if: needs.changes.outputs.live == 'true' && (github.event_name == 'pull_request' || (inputs.measure && github.ref == 'refs/heads/main'))
+    if: needs.changes.outputs.live == 'true' && (github.event_name != 'workflow_dispatch' || (inputs.measure && github.ref == 'refs/heads/main'))
     services:
       postgres:
         image: postgres:16-alpine
@@ -153,7 +161,7 @@ jobs:
         working-directory: tools/acceptance
         run: npm ci
       - name: Web client result on the shared form cases (the file the dynamic-fields gate judges)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         working-directory: apps/web
         run: |
           npm ci --no-audit --no-fund
@@ -162,7 +170,7 @@ jobs:
         working-directory: tools/acceptance
         env:
           DYN_PLATFORM_FILES: ${{ github.workspace }}/apps/web/.artifacts/web.json
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           set -o pipefail
           node live/run.mjs --dry-run 2>&1 | tee "$RUNNER_TEMP/live.log"
@@ -178,17 +186,17 @@ jobs:
             let log = ""; for await (const chunk of process.stdin) log += chunk;
             process.stdout.write(scrub(log));'
       - name: dynamic-fields gate judged the web client and the live server together (ios and android join when their files are handed over)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           grep -E "^reference 57/57; platforms: web 57/57$" "$RUNNER_TEMP/live.log"
           grep -E "^dynamic-fields +partial$" "$RUNNER_TEMP/live.log"
       # The run fails on a criterion that fails, not on a script that is no longer in its list: this line says the commercial invariant was
       # measured here (two synthetic materials listed through the sale gate on this job's database, ADR 0118) and held.
       - name: sensitive-material-visibility was measured in the live run and passed
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: grep -E "^sensitive-material-visibility +pass$" "$RUNNER_TEMP/live.log"
       - name: upload-resume against tusd on S3 with downloads disabled (hash read from MinIO, as in compose)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         working-directory: tools/acceptance
         env:
           UPLOAD_ENDPOINT: http://127.0.0.1:8081/files/
@@ -245,7 +253,7 @@ jobs:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest moved to 26.04 (no postgresql-client-16, no Playwright headless shell)
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 75 }}  # انتظار الانتهاء يزيد المهلة اليدوية فقط؛ PR كما كان
     needs: changes
-    if: needs.changes.outputs.media_e2e == 'true' && (github.event_name == 'pull_request' || (inputs.measure && github.ref == 'refs/heads/main'))
+    if: needs.changes.outputs.media_e2e == 'true' && (github.event_name != 'workflow_dispatch' || (inputs.measure && github.ref == 'refs/heads/main'))
     permissions:
       contents: read
       actions: read  # the step timings read this run's own job steps
@@ -263,7 +271,7 @@ jobs:
       - name: Start the stack (API from source, tusd, MinIO, Redis, Postgres, media worker; the ai worker runs in the ai-e2e job)
         run: docker compose -f infra/compose/docker-compose.yml --profile api --profile media up -d --wait --build
       - name: Media pipeline end to end (results are printed and kept as an artifact; nothing is written to docs/measurements)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           set -a; . infra/compose/.env; set +a
           mkdir -p "$RUNNER_TEMP/out"
@@ -277,7 +285,7 @@ jobs:
           node tools/acceptance/scripts/media-e2e.mjs --out-dir="$RUNNER_TEMP/out"
       # The export package built by the worker's own code (workers/media/src, the runner's FFmpeg) from synthetic phone and HDR clips.
       - name: "cut-export (editing package: streams, rotation, HDR tags, cut points, sequences, no revealing tags; always partial)"
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: node tools/acceptance/scripts/cut-export.mjs --dry-run
       # ADR 0060: the condition for switching MEDIA_ENABLE_C2PA on. c2patool is the one the worker image carries (built there from crates.io,
       # pinned), run through `docker run` on the image compose just built; the signing code is workers/media/src, the clips are made on the
@@ -293,7 +301,7 @@ jobs:
           exec docker run --rm --network none -u "\$(id -u):\$(id -g)" -v "$RUNNER_TEMP/c2pa:$RUNNER_TEMP/c2pa" -w "\$PWD" --entrypoint c2patool $img "\$@"
           EOF
           chmod +x "$RUNNER_TEMP/c2patool"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             TMPDIR="$RUNNER_TEMP/c2pa" C2PATOOL_BIN="$RUNNER_TEMP/c2patool" node tools/acceptance/scripts/c2pa-manifest.mjs --dry-run
           fi
       # The buyer delivery package (original, audio, stills, all C2PA-signed as jobs.py does) judged from outside with the same whitelist and the
@@ -302,7 +310,7 @@ jobs:
         env:
           ACCEPTANCE_RESULTS_DIR: ${{ github.workspace }}/docs/measurements/acceptance/manual-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             TMPDIR="$RUNNER_TEMP/c2pa" C2PATOOL_BIN="$RUNNER_TEMP/c2patool" node tools/acceptance/scripts/delivery-leak.mjs --dry-run
           else
             set -o pipefail
@@ -321,7 +329,7 @@ jobs:
           export DL_API_URL="http://127.0.0.1:$API_PORT/v1" DL_TUS_URL="http://127.0.0.1:$TUSD_PORT/files/"
           export DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:$POSTGRES_PORT/$POSTGRES_DB"
           export DL_TOKENS="$(node -e "import('./live/seed.mjs').then(async (m) => { const s = await m.seed({ databaseUrl: process.env.DATABASE_URL, apiUrl: process.env.DL_API_URL }); console.log(JSON.stringify({ reporter: s.allTokens.reporter, reporter_b: s.allTokens.reporter_b })); })")"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             ACCEPTANCE_RESULTS_DIR="$RUNNER_TEMP/out" node scripts/download-url.mjs
           else
             set -o pipefail
@@ -331,7 +339,7 @@ jobs:
               process.stdout.write(scrub(log));'
           fi
       - name: Remote session revocation (SEC-01; time to the first refusal on the API and on the upload path)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           set -a; . infra/compose/.env; set +a
           export REVOKE_API_URL="http://127.0.0.1:$API_PORT/v1" REVOKE_TUS_URL="http://127.0.0.1:$TUSD_PORT/files/"
@@ -339,7 +347,7 @@ jobs:
           export REVOKE_ENV_LABEL="compose on a GitHub-hosted runner: api + tusd + minio + redis + postgres"
           node tools/acceptance/scripts/session-revocation.mjs --out-dir="$RUNNER_TEMP/out"
       - name: Field-trial pack rehearsal (the same command a trial host gets, against this stack)
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           set -a; . infra/compose/.env; set +a
           export DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:$POSTGRES_PORT/$POSTGRES_DB"
@@ -347,18 +355,18 @@ jobs:
           export FT_ACCOUNTS FT_TUS_URL="http://127.0.0.1:$TUSD_PORT/files/"
           node tools/acceptance/run.mjs --target "http://127.0.0.1:$API_PORT" --confirm --out-dir="$RUNNER_TEMP/pack"
       - name: Step timings of this job (measurement file next to the other results)
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ACCEPTANCE_RESULTS_DIR="$RUNNER_TEMP/out" node tools/acceptance/ci/step-timings.mjs || true
       - name: Print the pack report
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'workflow_dispatch'
         run: '[ -f "$RUNNER_TEMP/pack/REPORT.md" ] && head -60 "$RUNNER_TEMP/pack/REPORT.md" || true'
       - name: Print the result files (committed to docs/measurements/acceptance/ as written here)
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'workflow_dispatch'
         run: for f in "$RUNNER_TEMP"/out/*.json; do [ -f "$f" ] && { echo "== $(basename "$f")"; cat "$f"; }; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'workflow_dispatch'
         with:
           name: media-e2e-results
           path: |
@@ -367,7 +375,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Stack logs on failure
-        if: failure() && github.event_name == 'pull_request'
+        if: failure() && github.event_name != 'workflow_dispatch'
         run: docker compose -f infra/compose/docker-compose.yml --profile api --profile media --profile ai logs --no-color --timestamps --tail 3000 api media-worker tusd ai-worker
       - name: تنقية نتائج القياس وتصديقها والتحقق من اكتمال النطاق
         id: measured
@@ -414,7 +422,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60  # a healthy run is about 14 minutes; the weights (1.6 GB) and the speech archive (243 MB) download here
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.media_e2e == 'true'
+    if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.media_e2e == 'true'
     permissions:
       contents: read
       actions: read
