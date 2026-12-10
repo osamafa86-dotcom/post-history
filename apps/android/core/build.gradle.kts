@@ -26,5 +26,9 @@ tasks.test {
     // The shared conformance suite is read from the repository, never copied into this module.
     systemProperty("conformance.dir", rootProject.layout.projectDirectory.dir("../../tools/acceptance/form-conformance").asFile.absolutePath)
     systemProperty("conformance.out", layout.buildDirectory.dir("form-conformance").get().asFile.absolutePath)
+    // UploadLimitsTest reads the upload size limit back from the contract; a changed contract runs it again.
+    val contract = rootProject.layout.projectDirectory.file("../../contracts/openapi.yaml").asFile
+    inputs.file(contract).withPathSensitivity(PathSensitivity.NONE).withPropertyName("contract")
+    systemProperty("contract.openapi", contract.absolutePath)
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

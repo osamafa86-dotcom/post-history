@@ -41,6 +41,7 @@ import net.palpost.library.core.send.SendReadiness
 import net.palpost.library.core.send.SensitivityAnswers
 import net.palpost.library.core.send.SensitivityGate
 import net.palpost.library.core.send.TagSuggestions
+import net.palpost.library.core.upload.UploadLimits
 import net.palpost.library.core.upload.UploadTask
 import net.palpost.library.data.DraftEntity
 import net.palpost.library.ui.describeFailure
@@ -71,6 +72,8 @@ data class SendUiState(
     val details: Map<String, FileDetail> = emptyMap(),
     val skippedDuplicates: Int = 0,
     val skippedOverLimit: Int = 0,
+    /** Picked files larger than one upload takes ([UploadLimits]): not added, and the reporter is told the limit. */
+    val skippedTooLarge: Int = 0,
     val title: String = "",
     val types: Set<MaterialType> = emptySet(),
     val tags: List<String> = emptyList(),
@@ -268,23 +271,28 @@ class SendViewModel(
     }
 
     /**
-     * More files for the same send: appended in the order picked, nothing dropped silently. Duplicates and files beyond the
-     * limit are filtered first, so a read grant is only taken for a file that enters.
+     * More files for the same send: appended in the order picked, nothing dropped silently. Duplicates, files beyond the count
+     * limit and files larger than one upload takes are filtered first, so a read grant is only taken for a file that enters and
+     * no material is ever created for a file the server would refuse.
      */
     fun addUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             val selection = PickedFiles.select(_state.value.originals, uris.map { it.toString() })
-            val accepted = withContext(Dispatchers.IO) { uris.filter { it.toString() in selection.accepted }.distinctBy { it.toString() }.map { describeUri(it) } }
+            val (accepted, tooLarge) = withContext(Dispatchers.IO) {
+                val picked = uris.filter { it.toString() in selection.accepted }.distinctBy { it.toString() }.map { it to nameAndSize(it) }
+                val (over, fit) = picked.partition { (_, ns) -> UploadLimits.exceeds(ns.second) }
+                fit.map { (uri, ns) -> describeUri(uri, ns.first, ns.second) } to over.size
+            }
             val result = PickedFiles.add(_state.value.originals, accepted)
-            _state.update { it.copy(originals = result.files, skippedDuplicates = selection.duplicates, skippedOverLimit = selection.overLimit, draftSaved = false, dirty = it.dirty || result.added > 0, error = null) }
+            _state.update { it.copy(originals = result.files, skippedDuplicates = selection.duplicates, skippedOverLimit = selection.overLimit, skippedTooLarge = tooLarge, draftSaved = false, dirty = it.dirty || result.added > 0, error = null) }
             accepted.forEach { describe(it) }
         }
     }
 
     /** Drops one file from the send. The file on the phone and the upload queue are untouched; its read grant is let go. */
     fun removeFile(uri: String) {
-        _state.update { it.copy(originals = PickedFiles.remove(it.originals, uri), details = it.details - uri, skippedDuplicates = 0, skippedOverLimit = 0, draftSaved = false, dirty = true) }
+        _state.update { it.copy(originals = PickedFiles.remove(it.originals, uri), details = it.details - uri, skippedDuplicates = 0, skippedOverLimit = 0, skippedTooLarge = 0, draftSaved = false, dirty = true) }
         releaseUnsaved(uri)
     }
 
@@ -294,9 +302,8 @@ class SendViewModel(
         screenFix = null
     }
 
-    /** Name, size, type and filming time of a picked file, and its persistent read grant (the transfer outlives this screen). */
-    private fun describeUri(uri: Uri): PickedOriginal {
-        try { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: SecurityException) { /* provider does not persist grants */ }
+    /** Name and size of a picked file as its provider reports them (size 0 when it does not say), before any grant is kept. */
+    private fun nameAndSize(uri: Uri): Pair<String, Long> {
         var name = "original"
         var size = 0L
         app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -305,6 +312,12 @@ class SendViewModel(
                 c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }?.let { i -> if (!c.isNull(i)) size = c.getLong(i) }
             }
         }
+        return name to size
+    }
+
+    /** Type and filming time of a picked file that enters the send, and its persistent read grant (the transfer outlives this screen). */
+    private fun describeUri(uri: Uri, name: String, size: Long): PickedOriginal {
+        try { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: SecurityException) { /* provider does not persist grants */ }
         val mime = app.contentResolver.getType(uri)
         // The key that creates this file's material, fixed now so every retry (and a saved draft) replays the same request.
         return PickedOriginal(uri.toString(), name, size, mime, materialKey = IdempotencyKey.generate(), capturedAtEpochMs = captureTime(uri, mime))
