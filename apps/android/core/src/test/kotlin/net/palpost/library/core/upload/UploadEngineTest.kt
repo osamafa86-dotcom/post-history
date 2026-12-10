@@ -185,14 +185,16 @@ class UploadEngineTest {
         assertEquals(server.url("/files/${fake.sessionId}").toString(), t.tusUploadUrl)
     }
 
-    @Test fun `a 403 on creation with no upload behind it is terminal`() = runBlocking {
+    @Test fun `a 403 on creation with no upload behind it is terminal after one renewal`() = runBlocking {
         queue()
         fake.rejectCreate = true
         assertEquals(RunOutcome.Finished, engine().run("t1"))
         val t = store.get("t1")!!
         assertEquals(UploadState.FAILED, t.state)
         assertEquals(UploadFailure.SESSION_EXPIRED, t.failure)
-        assertEquals(listOf("POST /files/", "HEAD /files/${fake.sessionId}"), fake.log.filter { it.contains("/files") })
+        val head = "HEAD /files/${fake.sessionId}"
+        assertEquals(listOf("POST /files/", head, "POST /files/", head), fake.log.filter { it.contains("/files") })
+        assertEquals(2, fake.sessionCreates.get()) // the session, then one renewal
         assertEquals(0, fake.patches.get())
     }
 
@@ -234,9 +236,11 @@ class UploadEngineTest {
         assertEquals(4, fake.patches.get())
     }
 
-    @Test fun `a lapsed upload token before the upload exists is renewed under the row's own key, and the transfer goes on`() = runBlocking {
-        // Session created, then the phone sat in a drawer past the token's life before the tus upload was created.
+    @Test fun `a token the server refuses before the upload exists is renewed under the row's own key, and the transfer goes on`() = runBlocking {
+        // Session created, then the phone sat in a drawer past the token's life before the tus upload was created: the creation is
+        // refused (403) and HEAD finds nothing (404).
         sessionOnly(token = "upload-token-0", tokenExpiresAt = now - 1)
+        fake.lapsedTokens += "upload-token-0"
         fake.token = "upload-token-1" // what the server answers the repeated POST /uploads with, for the same session
         fake.sessionState = "verified"; fake.receipt = "R-202612-000012"
         assertEquals(RunOutcome.Finished, engine().run("t1"))
@@ -245,48 +249,76 @@ class UploadEngineTest {
         assertEquals(listOf("idem-1"), fake.sessionCreateIdempotencyKeys)
         assertEquals(fake.sessionId, t.sessionId)
         assertEquals("upload-token-1", t.uploadToken)
-        assertEquals(now + fake.tokenTtlMs, t.tokenExpiresAtEpochMs)
-        assertEquals(1, fake.creates.get())
-        assertTrue(fake.authorizations.all { it == "Bearer upload-token-1" })
+        val head = "HEAD /files/${fake.sessionId}"
+        assertEquals(listOf("POST /files/", head, "POST /files/"), fake.log.filter { it.contains("/files") }.take(3))
         assertEquals(fileSha, serverBytesSha())
     }
 
-    @Test fun `a renewal that comes back already lapsed ends the row instead of renewing forever`() = runBlocking {
-        // The session itself is past its life: the server can only give a token that ends with it.
+    @Test fun `a renewed token the server refuses too ends the row instead of renewing forever`() = runBlocking {
+        // The session itself is past its life: the token the server gives back is refused as well.
         sessionOnly(token = "upload-token-0", tokenExpiresAt = now - 1)
-        fake.tokenTtlMs = 0
+        fake.lapsedTokens += listOf("upload-token-0", "upload-token-1")
+        fake.token = "upload-token-1"
         assertEquals(RunOutcome.Finished, engine().run("t1"))
         val t = store.get("t1")!!
         assertEquals(UploadState.FAILED, t.state)
         assertEquals(UploadFailure.SESSION_EXPIRED, t.failure)
         assertEquals(1, fake.sessionCreates.get())
-        assertEquals(0, fake.creates.get())
+        assertEquals(2, fake.creates.get())
         assertEquals(0, fake.patches.get())
     }
 
-    @Test fun `a session past created on renewal adopts the upload whose creation answer was lost`() = runBlocking {
-        // The tus upload was created but its 201 never came back, and the token lapsed meanwhile: the server refuses a fresh
-        // token (409), the creation is refused (403), and the upload is found under its deterministic URL.
-        sessionOnly(token = fake.token, tokenExpiresAt = now - 1)
+    @Test fun `a 409 on renewal with no upload behind the session ends the row`() = runBlocking {
+        sessionOnly(token = "upload-token-0", tokenExpiresAt = now - 1)
+        fake.lapsedTokens += "upload-token-0"
+        fake.sessionCreateStatus = 409
+        assertEquals(RunOutcome.Finished, engine().run("t1"))
+        val t = store.get("t1")!!
+        assertEquals(UploadState.FAILED, t.state)
+        assertEquals(UploadFailure.SESSION_EXPIRED, t.failure)
+        assertEquals(1, fake.sessionCreates.get())
+        assertEquals(1, fake.creates.get())
+    }
+
+    @Test fun `an upload whose creation answer was lost is adopted with a lapsed token, before and without any renewal`() = runBlocking {
+        // The tus upload was created but its 201 never came back, and the token lapsed meanwhile: the creation is refused (403), and
+        // the upload is found under its deterministic URL; tusd does not ask for the token again.
+        sessionOnly(token = "upload-token-0", tokenExpiresAt = now - 1)
+        fake.lapsedTokens += "upload-token-0"
         fake.uploads[fake.sessionId] = java.io.ByteArrayOutputStream().apply { write(file.readBytes(), 0, 64 * 1024) }
         fake.declaredSizes[fake.sessionId] = fileSize
-        fake.sessionCreateStatus = 409
         fake.sessionState = "verified"; fake.receipt = "R-202612-000013"
         assertEquals(RunOutcome.Finished, engine().run("t1"))
         val t = store.get("t1")!!
         assertEquals(UploadState.VERIFIED, t.state)
         assertEquals(server.url("/files/${fake.sessionId}").toString(), t.tusUploadUrl)
-        assertEquals(1, fake.sessionCreates.get())
+        assertEquals(0, fake.sessionCreates.get())
         assertEquals(fileSha, serverBytesSha())
     }
 
-    @Test fun `a lapsed token is renewed only in its owner's name`() = runBlocking {
+    @Test fun `a refused token is renewed only in its owner's name`() = runBlocking {
         sessionOnly(token = "upload-token-0", tokenExpiresAt = now - 1)
+        fake.lapsedTokens += "upload-token-0"
         val e = UploadEngine(store, files, UploadsApi(server.url("/v1").toString().trimEnd('/')), TusTransport(), { now }, { ms -> now += ms }, testConfig, mayAct = { false })
         assertEquals(RunOutcome.AwaitingOwner, e.run("t1"))
         assertEquals(UploadState.UPLOADING, store.get("t1")!!.state)
         assertEquals(0, fake.sessionCreates.get())
-        assertEquals(0, fake.creates.get())
+    }
+
+    @Test fun `a phone clock more than an hour ahead of the server uploads as any other`() = runBlocking {
+        // The server's token lives an hour from its own clock; the phone's clock reads two hours later. The token is valid where it
+        // counts (pre-create), so nothing is renewed and nothing fails.
+        queue()
+        fake.sessionState = "verified"; fake.receipt = "R-202612-000014"
+        val ahead = 2 * 3_600_000L
+        val e = UploadEngine(store, files, UploadsApi(server.url("/v1").toString().trimEnd('/')), TusTransport(), { now + ahead }, { ms -> sleeps.add(ms); now += ms }, testConfig)
+        assertEquals(RunOutcome.Finished, e.run("t1"))
+        val t = store.get("t1")!!
+        assertEquals(UploadState.VERIFIED, t.state)
+        assertNull(t.failure)
+        assertEquals(1, fake.sessionCreates.get())
+        assertEquals(1, fake.creates.get())
+        assertEquals(fileSha, serverBytesSha())
     }
 
     @Test fun `a checksum mismatch reported by the server fails the task with its reason`() = runBlocking {

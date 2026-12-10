@@ -66,6 +66,9 @@ class UploadEngine(
     /** Consecutive 401s from the gate per session; one fresh token is tried before the session counts as lost. */
     private val gateRejections = HashMap<String, Int>()
 
+    /** Rows whose upload token this run renewed once (the server refused the creation with no upload behind it): a second refusal ends the row. */
+    private val renewedTokens = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** The row as each run last read or wrote it: what a cancelled row's session abort is sent from once the row is gone. */
     private val lastKnown = java.util.concurrent.ConcurrentHashMap<String, UploadTask>()
 
@@ -103,6 +106,7 @@ class UploadEngine(
             gone(taskId)
         } finally {
             lastKnown.remove(taskId)
+            renewedTokens.remove(taskId)
         }
     }
 
@@ -225,55 +229,56 @@ class UploadEngine(
     )
 
     /**
-     * A row whose session has no tus upload yet and whose upload token has lapsed: `POST /uploads` again under the row's own
-     * Idempotency-Key. While the session is still `created` the server answers with a fresh token for the same session (and a
-     * key it no longer remembers with a new session, as good for a row that has sent nothing). Returns the row to create the tus
-     * upload with, or null when the row ended here (persisted as failed).
+     * The server refused the row's tus creation and no upload is behind it (HEAD answers 404): the upload token lapsed before the
+     * upload existed, since pre-create alone asks for it. The server judges the lapse, not the phone's clock: a phone whose clock
+     * runs ahead of the server's would see every token lapsed the moment it arrives (ADR 0010, amendments of 2026-12-10).
      *
-     * 409 means the session is past `created`: a tus upload exists whose 201 never reached us, or the session is lost. The row
-     * is returned as it is, and the creation's 403 adopts the upload through its deterministic URL or ends the row.
+     * The first time in a run, `POST /uploads` again under the row's own Idempotency-Key and body, in its owner's name: while the
+     * session is still `created` the server answers with a fresh token for the same session, and the loop creates again with it (a
+     * key the server no longer remembers gives a new session, as good for a row that has sent nothing). A fresh token refused too,
+     * or a 409 (the session is past `created` with no upload behind it), ends the row: no renewal loop.
      */
-    private suspend fun renewToken(task: UploadTask): UploadTask? {
+    private suspend fun lapsedToken(task: UploadTask): RunOutcome? {
+        if (task.id in renewedTokens) { fail(task, UploadFailure.SESSION_EXPIRED, "403"); return null }
+        if (!mayAct(task)) return RunOutcome.AwaitingOwner
         val session = try {
             uploadsApi.createUploadSession(task.idempotencyKey, sessionRequest(task))
         } catch (e: ClientException) {
             if (e.statusCode == 401 || e.statusCode == 429) throw Transient(e)
-            if (e.statusCode == 409) return task
+            if (e.statusCode == 409) { fail(task, UploadFailure.SESSION_EXPIRED, ApiFailure.from(e)?.code ?: "409"); return null }
             fail(task, UploadFailure.REJECTED, ApiFailure.from(e)?.code ?: e.statusCode.toString()); return null
         } catch (e: ServerException) {
             throw Transient(e)
         } catch (e: IOException) {
             throw Transient(e)
         }
-        val renewed = withSession(task, session)
-        // A token born lapsed belongs to a session past its own life: renewing again would loop. Only a new session helps.
-        if (clock() >= (renewed.tokenExpiresAtEpochMs ?: Long.MAX_VALUE)) { fail(task, UploadFailure.SESSION_EXPIRED); return null }
-        persist(renewed)
-        return renewed
+        // Marked once the fresh token is in hand: a renewal that did not get through is tried again after the backoff.
+        renewedTokens += task.id
+        persist(withSession(task, session))
+        return null
     }
 
     /** Returns an outcome when the run must end here; null when the loop should continue with the next state. */
     private suspend fun transfer(task: UploadTask, sizer: RequestSizer, shouldStop: () -> Boolean, listener: ProgressListener?): RunOutcome? {
-        if (task.uploadToken == null) { fail(task, UploadFailure.UNKNOWN); return null }
+        val token = task.uploadToken ?: run { fail(task, UploadFailure.UNKNOWN); return null }
 
         var current = task
-        // The upload token opens the session's one tus creation and is checked there alone (pre-create): an upload that exists
-        // resumes from HEAD whatever the token's age. Before it exists, a lapsed token is renewed, never a failure of the row.
-        if (current.tusUploadUrl == null && clock() >= (current.tokenExpiresAtEpochMs ?: Long.MAX_VALUE)) {
-            if (!mayAct(current)) return RunOutcome.AwaitingOwner
-            current = renewToken(current) ?: return null
-        }
-        val token = current.uploadToken!!
         val headers = gateHeaders(current)
+        // The upload token opens the session's one tus creation and is checked there alone (pre-create): an upload that exists
+        // resumes from HEAD whatever the token's age, and its lapse is never checked against the phone's clock.
         if (current.tusUploadUrl == null) {
             val url = try {
                 transport.create(current.tusEndpoint!!, token, current.sizeBytes, mapOf("upload_session_id" to current.sessionId!!, "filename" to current.filename), headers)
             } catch (e: ProtocolException) {
-                // The server allows one tus creation per session (pre-create reserves it, SEC-06). A 403 here
-                // after a lost 201 means the upload already exists under its deterministic id (= session id):
-                // adopt it instead of failing, since the reporter's bytes may already be there.
-                if (TusTransport.status(e) == 403) recoverExistingUpload(current, token, headers) ?: return classify(current, e)
-                else return classify(current, e)
+                // The server allows one tus creation per session (pre-create reserves it, SEC-06). A 403 here after a lost 201 means
+                // the upload already exists under its deterministic id (= session id): adopt it before anything else, since the
+                // reporter's bytes may already be there. With no upload behind it, the token lapsed: renewed once.
+                if (TusTransport.status(e) != 403) return classify(current, e)
+                when (val found = recoverExistingUpload(current, token, headers)) {
+                    is Existing.Found -> found.url
+                    Existing.Absent -> return lapsedToken(current)
+                    Existing.Refused -> return classify(current, e)
+                }
             } catch (e: IngestTokenException) {
                 return gateTokenFailed(current, e)
             } catch (e: IOException) {
@@ -324,13 +329,26 @@ class UploadEngine(
         return if (shouldStop()) RunOutcome.Stopped else throw Transient(IOException("upload ended early at $confirmed"))
     }
 
-    /** `HEAD <tus_endpoint><session_id>`: the URL the server gave this session (ChangeFileInfo.ID). Null when it is not there. */
-    private fun recoverExistingUpload(task: UploadTask, token: String, headers: () -> Map<String, String>): String? {
+    /** What HEAD found on the URL the server gives a session's upload (ChangeFileInfo.ID = session id). */
+    private sealed interface Existing {
+        data class Found(val url: String) : Existing
+        /** 404 or 410: no upload behind the session. */
+        data object Absent : Existing
+        /** Any other answer: the creation's refusal stands. */
+        data object Refused : Existing
+    }
+
+    /** `HEAD <tus_endpoint><session_id>`. */
+    private fun recoverExistingUpload(task: UploadTask, token: String, headers: () -> Map<String, String>): Existing {
         val url = task.tusEndpoint!!.trimEnd('/') + "/" + task.sessionId!!
         return try {
-            transport.offset(url, token, headers); url
+            transport.offset(url, token, headers); Existing.Found(url)
         } catch (e: ProtocolException) {
-            if (TusTransport.status(e) == null) throw Transient(e) else null
+            when (TusTransport.status(e)) {
+                null -> throw Transient(e)
+                404, 410 -> Existing.Absent
+                else -> Existing.Refused
+            }
         } catch (e: IOException) {
             throw Transient(e)
         }
