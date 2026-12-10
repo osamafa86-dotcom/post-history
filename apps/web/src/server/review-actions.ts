@@ -162,6 +162,8 @@ export async function reviewAction(request: Request, path: string, api: Api, me:
   if (permissionPath && uuid.test(permissionPath[1]) && permissions.includes(permissionPath[2] as Permission)) {
     requireRole(me, "system_admin"); const params = { path: { id: permissionPath[1], permission: permissionPath[2] as Permission }, header };
     if (request.method === "PUT") {
+      // لا يمنح المدير نفسه صلاحية مستقلة (ملحق ADR SEC-03)؛ الخادم يرفضه أيضًا
+      if (permissionPath[1] === me.user_id) throw new WebError(403, "request_failed");
       keys(body, ["reason"]); if (!text(body.reason, reasonLimits.permission)) throw new WebError(422, "request_failed");
       requireOk(await api.PUT("/users/{id}/permissions/{permission}", { params, body: { reason: body.reason } })); return done();
     }

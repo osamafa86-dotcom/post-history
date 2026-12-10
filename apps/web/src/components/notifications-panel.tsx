@@ -7,7 +7,7 @@ import type { Notification } from "@/lib/types";
 import { notificationTarget } from "@/lib/assignment-policy";
 import { useMutation } from "@/lib/use-mutation";
 import { Icon } from "./icon";
-import { inTab, notificationKind, panelOrder, panelTabs, unread, type PanelTab } from "@/lib/notification-kind";
+import { inTab, notificationKind, panelOrder, panelTabs, titledTypes, unread, type PanelTab } from "@/lib/notification-kind";
 import { untilVisible } from "@/lib/visibility";
 import { useMaterialTitles } from "@/lib/use-material-titles";
 import { hasRole, materialReaders } from "@/lib/review";
@@ -83,7 +83,7 @@ export function NotificationsPanel({ locale, onClose, buyer = false }: { locale:
     {failed && !items ? <p className="bell-empty" role="alert">{m.error}</p> : !items ? <ul className="bell-list" aria-busy="true">{[0, 1, 2].map(i => <li key={i} className="skeleton-row"><span className="skeleton circle" /><span className="skeleton line" /></li>)}</ul>
       : !visible.length ? <p className="bell-empty">{t.empty}</p>
       : <ul className="bell-list">{visible.map(n => { const k = notificationKind(n), store = buyer ? buyerNotice(n, t.buyer, locale, targets) : null, href = store?.href ?? notificationTarget(n, locale) ?? `/${locale}/${buyer ? "store" : "notifications"}`;
-        const title = n.material_id ? titles[n.material_id] : undefined;
+        const title = n.material_id ? titles[n.material_id] : (titledTypes as readonly string[]).includes(n.type) && n.title ? n.title : undefined;
         return <li key={n.id} className={`bell-item ${k.urgent ? "urgent" : k.word} ${unread(n) ? "unread" : ""}`} data-testid="bell-item">
           <span className={`bell-icon ${k.urgent ? "urgent" : k.word}`}><Icon name={k.icon} /></span>
           <Link prefetch={false} href={href} onClick={() => opened(n)}><strong>{store ? store.title : t.kinds[k.word]}{k.urgent && <> <span className="badge urgent">{m.states.priority.urgent}</span></>}</strong>{title && <span className="bell-title"><bdi>{title}</bdi></span>}{store && <span className="bell-title">{store.text}</span>}<span className="bell-text">{n.escalation_level ? `${m.notice.escalation}: ${n.escalation_level}` : unread(n) ? m.notice.unreadState : n.acknowledged_at || n.state === "acknowledged" ? m.notice.acknowledged : m.notice.readState}</span></Link>

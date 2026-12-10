@@ -49,6 +49,10 @@ describe("authenticated review writes", () => {
       expect(await calls[0].json()).toEqual({ reason: "approved" });
     }
   });
+  it("refuses an administrator's grant to their own account before it reaches the server", async () => {
+    const { result, calls } = await action(`users/${admin.user_id}/permissions/protected_source:read`, { method: "PUT", user: admin, body: { reason: "my own access" } });
+    expect(result.status).toBe(403); expect(calls).toHaveLength(0);
+  });
   it("asks a reason to revoke as to grant, and sends nothing without one", async () => {
     for (const body of [{}, { reason: "" }, { reason: "a".repeat(501) }, { reason: "ok", note: "extra" }]) {
       const { result, calls } = await action(`users/${target}/permissions/protected_source:read`, { method: "DELETE", user: admin, body });

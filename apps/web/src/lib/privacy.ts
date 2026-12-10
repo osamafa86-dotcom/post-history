@@ -2,7 +2,7 @@ import type { Field, Form, Material, Me, Permission, Values, Notification, Trans
 import { sensitivityState } from "./sensitivity";
 import { internalNames, workName } from "./work-name";
 import { uuid, states } from "./query";
-import { knownType } from "./notification-kind";
+import { knownType, titledTypes } from "./notification-kind";
 import { validMaterialTags } from "./tag-policy";
 
 export function mayReadField(field: Field, permissions: Permission[]) {
@@ -80,9 +80,18 @@ export function storeReference(item: Pick<Notification, "type" | "title">): stri
   if (item.type === "order.status_changed") return /ORD-[0-9]{4}-[0-9A-HJKMNP-TV-Z]{8}/.exec(title)?.[0] ?? "";
   return "";
 }
-/** الإشعار بقائمة بيضاء: العنوان الحرّ محذوف (ADR 0090) إلا مرجع المتجر بصيغته، والنوع فئة من قائمة Outbox المغلقة وحدها وإلا فارغ (ADR 0103). */
-export function safeNotification(item: Notification): Notification {
-  return { id: item.id, type: knownType(item.type), title: storeReference(item), material_id: item.material_id && uuid.test(item.material_id) ? item.material_id : null,
+/**
+ * عنوان تنبيه منح الصلاحية للطاقم وحده (ملحق ADR SEC-03): قالب الخادم بأسماء العمل والصلاحية، منقًّى من محارف التحكم والاتجاه وبحدّ 300 حرف.
+ * لغير الطاقم لا عنوان.
+ */
+const grantTitle = (item: Notification, internal: boolean) =>
+  internal && (titledTypes as readonly string[]).includes(item.type) && typeof item.title === "string" ? Array.from(item.title.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")).slice(0, 300).join("") : "";
+/**
+ * الإشعار بقائمة بيضاء: العنوان الحرّ محذوف (ADR 0090) إلا مرجع المتجر بصيغته، وعنوان منح الصلاحية للطاقم؛ والنوع فئة من قائمة Outbox المغلقة وحدها وإلا
+ * فارغ (ADR 0103).
+ */
+export function safeNotification(item: Notification, internal = false): Notification {
+  return { id: item.id, type: knownType(item.type), title: storeReference(item) || grantTitle(item, internal), material_id: item.material_id && uuid.test(item.material_id) ? item.material_id : null,
     priority: item.priority, state: item.state, escalation_level: item.escalation_level, assignment_state: item.assignment_state,
     ...(item.assignment_id && uuid.test(item.assignment_id) ? { assignment_id: item.assignment_id } : {}),
     // طلب الاستعادة الذي ينتظر اعتماد المستلِم (ADR 0108): معرّفه وحده يفتح صفحة الاعتماد

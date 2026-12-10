@@ -32,14 +32,18 @@ export function panelOrder(items: Notification[]): Notification[] {
   return [...items].sort((a, b) => Number(b.priority === "urgent") - Number(a.priority === "urgent") || Number(unread(b)) - Number(unread(a)) || Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
-export type KindWord = "seen" | "changes" | "rejected" | "accepted" | "published" | "received" | "incoming" | "resubmitted" | "production" | "escalated" | "task" | "store" | "money" | "upload" | "account" | "update";
+export type KindWord = "seen" | "changes" | "rejected" | "accepted" | "published" | "received" | "incoming" | "resubmitted" | "production" | "escalated" | "task" | "store" | "money" | "upload" | "account" | "permission" | "update";
 /** كلمة لكل نوع حدث له معنى واحد عند قارئه (ADR 0121): ما يصل صاحب المادة، وما يصل الطاقم عن مادة واردة أو معادة أو مقبولة للإنتاج أو مصعَّدة. */
 const byType: Record<string, { word: KindWord; icon: IconName }> = {
   "material.acknowledged": { word: "seen", icon: "preview" }, "material.change_requested": { word: "changes", icon: "pencil" }, "material.rejected": { word: "rejected", icon: "ban" },
   "material.accepted": { word: "accepted", icon: "check" }, "material.published": { word: "published", icon: "globe" }, "upload.verified": { word: "received", icon: "upload" },
   "material.created": { word: "incoming", icon: "inbox" }, "material.urgent_received": { word: "incoming", icon: "inbox" }, "material.resubmitted": { word: "resubmitted", icon: "refresh" },
   "material.accepted_for_production": { word: "production", icon: "film" }, "notification.escalated": { word: "escalated", icon: "alert" },
+  // منح صلاحية مستقلة يصل المديرين الآخرين ورئيس التحرير (ملحق ADR SEC-03)
+  "permission.granted": { word: "permission", icon: "shield" },
 };
+/** عنوان التنبيه نفسه يُعرض لهذا النوع وحده: الخادم يبنيه من قالب بأسماء العمل والصلاحية (من منح من ماذا)، بلا بريد ولا سبب. */
+export const titledTypes = ["permission.granted"] as const;
 /** ما يصل صاحب المادة خبرًا عن مادته: لا يُطلب منه إقرار ولو كانت عاجلة. */
 export const ownerNews = ["material.acknowledged", "material.change_requested", "material.rejected", "material.accepted", "material.published", "upload.verified"] as const;
 /**
