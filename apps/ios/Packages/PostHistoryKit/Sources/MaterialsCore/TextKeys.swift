@@ -23,6 +23,10 @@ extension GalleryDateRange {
     public var textKey: String { "gallery.date." + rawValue }
 }
 
+extension GalleryShelfKind {
+    public var textKey: String { "gallery.shelf." + rawValue }
+}
+
 extension GalleryStateFilter {
     public var textKey: String { "gallery.state." + rawValue }
 }
@@ -75,7 +79,7 @@ public enum TextKeys {
     public static var all: [String] {
         let screens: [String] = GalleryQuickFilter.allCases.map(\.textKey) + MediaKind.allCases.map(\.textKey)
             + GalleryGrouping.allCases.map(\.textKey) + GalleryDateRange.allCases.map(\.textKey)
-            + GalleryStateFilter.allCases.map(\.textKey) + MaterialStatus.Track.allCases.map(\.detailKey)
+            + GalleryStateFilter.allCases.map(\.textKey) + GalleryShelfKind.allCases.map(\.textKey) + MaterialStatus.Track.allCases.map(\.detailKey)
             + MaterialType.allCases.map(\.textKey) + UploadFailure.allCases.map(\.textKey) + SendAccess.textKeys
         let announcements: [String] = UploadAnnouncement.allCases.map(\.textKey)
         return screens + announcements + RemainingTime.textKeys

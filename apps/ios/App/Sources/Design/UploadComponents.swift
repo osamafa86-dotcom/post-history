@@ -426,53 +426,64 @@ struct MediaCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: VL.Space.s2) {
-            ZStack {
-                Color.vl.bgSunken
-                if let thumbnail {
-                    // الحسّاسة مموّهة تحت علامتها (07c) ولو كانت من الهاتف؛ تُكشف في التفاصيل بلمسة المراسل وحدها.
-                    thumbnail.resizable().scaledToFill()
-                        .blur(radius: sensitive ? VL.Space.s4 : 0, opaque: true)
-                }
-                if sensitive {
-                    if thumbnail != nil { Color.vl.bgSunken.opacity(0.6) }
-                    VStack(spacing: VL.Space.s2) {
-                        Image(systemName: "shield")
-                        Text("media.sensitive.noCloud").vlText(.caption).multilineTextAlignment(.center)
-                        Text("media.sensitive.local").vlText(.caption).multilineTextAlignment(.center)
+            // الإطار 9:16 بعرض العمود يحدّد المقاس، والصورة فوقه تملؤه ثم تُقصّ عليه: صورة `scaledToFill` داخل `ZStack` كانت تكبّر
+            // الإطار نفسه فوق عرض العمود، فتغطي البطاقة جارتها ويخرج الصف عن الشاشة (بناء 19).
+            Color.vl.bgSunken
+                .aspectRatio(9 / 16, contentMode: .fit)
+                .overlay {
+                    if let thumbnail {
+                        // الحسّاسة مموّهة تحت علامتها (07c) ولو كانت من الهاتف؛ تُكشف في التفاصيل بلمسة المراسل وحدها.
+                        thumbnail.resizable().scaledToFill()
+                            .blur(radius: sensitive ? VL.Space.s4 : 0, opaque: true)
                     }
-                    .foregroundStyle(thumbnail == nil ? Color.vl.textSecondary : Color.vl.textPrimary)
-                    .padding(VL.Space.s3)
-                } else if thumbnail == nil {
-                    // لا معاينة بعد (قيد المعالجة): أيقونة النوع هادئة، فلا يبدو الفراغ خطأً.
-                    Image(systemName: kind == .video ? "film" : "photo")
-                        .font(.title3)
-                        .foregroundStyle(Color.vl.textSecondary)
                 }
-            }
-            .aspectRatio(9 / 16, contentMode: .fit)
-            // أيقونة النوع في الزاوية العليا من بداية السطر (اليمين بالعربية)، والمدة في السفلى من نهايته، كما في 07.
-            .overlay(alignment: .topLeading) {
-                pill { Image(systemName: kind == .video ? "film" : "photo").imageScale(.small) }
-                    .padding(VL.Space.s2)
-                    .accessibilityHidden(true)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if let duration {
-                    pill { Text(verbatim: duration).vlText(.caption).monospacedDigit() }
-                        .environment(\.layoutDirection, .leftToRight)
+                .overlay { placeholder }
+                .clipped()
+                // أيقونة النوع في الزاوية العليا من بداية السطر (اليمين بالعربية)، والمدة في السفلى من نهايته، كما في 07.
+                .overlay(alignment: .topLeading) {
+                    pill { Image(systemName: kind == .video ? "film" : "photo").imageScale(.small) }
                         .padding(VL.Space.s2)
+                        .accessibilityHidden(true)
                 }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: VL.Radius.sm, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    if let duration {
+                        pill { Text(verbatim: duration).vlText(.caption).monospacedDigit() }
+                            .environment(\.layoutDirection, .leftToRight)
+                            .padding(VL.Space.s2)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: VL.Radius.sm, style: .continuous))
             if let title {
                 Text(verbatim: title).vlText(.label).foregroundStyle(Color.vl.textPrimary).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if sensitive {
                 StateBadge(labelKey: "media.sensitive", tone: .warn, systemImage: "shield")
             }
             ThreeStateBadges(status: status)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    /// علامة الحسّاسة فوق مصغّرتها المموّهة، أو أيقونة النوع هادئةً حين لا معاينة بعد (قيد المعالجة)، فلا يبدو الفراغ خطأً.
+    @ViewBuilder private var placeholder: some View {
+        if sensitive {
+            ZStack {
+                if thumbnail != nil { Color.vl.bgSunken.opacity(0.6) }
+                VStack(spacing: VL.Space.s2) {
+                    Image(systemName: "shield")
+                    Text("media.sensitive.noCloud").vlText(.caption).multilineTextAlignment(.center)
+                    Text("media.sensitive.local").vlText(.caption).multilineTextAlignment(.center)
+                }
+                .foregroundStyle(thumbnail == nil ? Color.vl.textSecondary : Color.vl.textPrimary)
+                .padding(VL.Space.s3)
+            }
+        } else if thumbnail == nil {
+            Image(systemName: kind == .video ? "film" : "photo")
+                .font(.title3)
+                .foregroundStyle(Color.vl.textSecondary)
+        }
     }
 
     /// شارة صغيرة على الصورة بألوان وجه العرض الثابتة في الوضعين (`bg/store` و`text/on-store`) كي تُقرأ فوق أي صورة.

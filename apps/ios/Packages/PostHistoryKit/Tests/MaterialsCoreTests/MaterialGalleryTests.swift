@@ -68,6 +68,45 @@ final class MaterialGalleryTests: XCTestCase {
         XCTAssertEqual(sections[1].primaryType, .report)
     }
 
+    /// مع «الكل»: الأحدث، ثم العاجل، ثم القصص المصورة، فوق المجموعات (قرار المالك بعد بناء 19).
+    func testWithAllTheShelvesComeLatestThenBreakingThenPhotoStories() {
+        let urgentVideo = galleryMaterial("قصف", types: [.breaking], priority: .urgent, created: ago(days: 0, hours: 1))
+        let photoByFile = galleryMaterial("خيام", types: [.report], created: ago(days: 0, hours: 2), files: [mediaFile(.original, mime: "image/jpeg")])
+        let photoByType = galleryMaterial("سوق", types: [.photos], created: ago(days: 0, hours: 3))
+        let plain = galleryMaterial("مقابلة", types: [.interview], created: ago(days: 1))
+        let urgentOld = galleryMaterial("قديم", priority: .urgent, created: ago(days: 2))
+        let items = [plain, photoByType, urgentOld, photoByFile, urgentVideo]
+        let kind: (Material) -> MediaKind = { $0.id == photoByFile.id ? .photo : .video }
+        let shelves = MaterialGallery.shelves(items, kind: kind, now: now, calendar: calendar)
+        XCTAssertEqual(shelves.map(\.kind), [.latest, .breaking, .photoStories])
+        XCTAssertEqual(shelves[0].materials.map(\.id), [urgentVideo.id, photoByFile.id, photoByType.id, plain.id, urgentOld.id])
+        XCTAssertEqual(shelves[1].materials.map(\.id), [urgentVideo.id, urgentOld.id], "priority urgent, newest first")
+        XCTAssertEqual(shelves[2].materials.map(\.id), [photoByFile.id, photoByType.id], "photo media, or the «photos» type")
+        // والمجموعات تحتها كما هي.
+        XCTAssertEqual(MaterialGallery.sections(items, grouping: .type, kind: kind, now: now, calendar: calendar).count, 5)
+    }
+
+    func testTheLatestShelfHoldsTwelveAndEmptyShelvesAreHidden() {
+        let many = (0..<20).map { galleryMaterial("م\($0)", types: [.report], created: ago(days: 0, hours: Double($0))) }
+        let shelves = MaterialGallery.shelves(many, kind: { _ in .video }, now: now, calendar: calendar)
+        XCTAssertEqual(shelves.map(\.kind), [.latest], "no urgent and no photo material: those shelves are not shown")
+        XCTAssertEqual(shelves[0].materials.count, MaterialGallery.latestCount)
+        XCTAssertEqual(MaterialGallery.latestCount, 12)
+        XCTAssertEqual(shelves[0].materials.map(\.id), many.prefix(12).map(\.id))
+        XCTAssertTrue(MaterialGallery.shelves([], kind: { _ in .video }, now: now, calendar: calendar).isEmpty)
+    }
+
+    func testAnotherQuickFilterShowsNoShelvesAndTheSheetFiltersStillApply() {
+        let urgent = galleryMaterial("قصف", priority: .urgent, created: ago(days: 0, hours: 1))
+        let old = galleryMaterial("قديم", priority: .urgent, created: ago(days: 10))
+        for quick in [GalleryQuickFilter.video, .photo, .urgent] {
+            XCTAssertTrue(MaterialGallery.shelves([urgent, old], filter: GalleryFilter(quick: quick), kind: { _ in .video }, now: now, calendar: calendar).isEmpty,
+                          "\(quick): the gallery stays as it was")
+        }
+        let today = MaterialGallery.shelves([urgent, old], filter: GalleryFilter(dateRange: .today), kind: { _ in .video }, now: now, calendar: calendar)
+        XCTAssertEqual(today.first { $0.kind == .breaking }?.materials.map(\.id), [urgent.id])
+    }
+
     func testGroupingByTypeUsesTheFirstTypeInContractOrder() {
         let report = galleryMaterial("أ", types: [.report], created: ago(days: 2))
         let mixed = galleryMaterial("ب", types: [.photos, .breaking], created: ago(days: 0))
