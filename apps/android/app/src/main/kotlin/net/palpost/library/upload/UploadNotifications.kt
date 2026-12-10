@@ -52,6 +52,19 @@ object UploadNotifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
+    /** Android 10–13 under «Wi‑Fi only»: the service waits for Wi‑Fi to resume the queue by itself (ADR 0061). */
+    fun waitingForWifi(context: Context): Notification =
+        NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat_upload)
+            .setContentTitle(context.getString(R.string.notif_progress_title))
+            .setContentText(context.getString(R.string.notif_progress_wifi))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setContentIntent(openApp(context))
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+
     fun received(context: Context, taskId: String, receipt: String?) = post(
         context, taskId,
         NotificationCompat.Builder(context, CHANNEL_RESULTS)

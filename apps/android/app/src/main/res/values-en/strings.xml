@@ -85,6 +85,7 @@
     <string name="notif_progress_title">Uploading material</string>
     <string name="notif_progress_waiting">Waiting for the network…</string>
     <string name="notif_progress_plain">Uploading…</string>
+    <string name="notif_progress_wifi">Waiting for Wi‑Fi to finish uploading…</string>
     <string name="notif_progress_text">File %1$d of %2$d — %3$d%%</string>
     <string name="notif_received_title">Received</string>
     <string name="notif_received_text">Receipt %1$s</string>
