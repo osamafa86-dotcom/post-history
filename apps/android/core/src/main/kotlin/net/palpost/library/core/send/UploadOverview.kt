@@ -1,5 +1,6 @@
 package net.palpost.library.core.send
 
+import net.palpost.library.core.upload.RemainingTime
 import net.palpost.library.core.upload.UploadState
 
 /** A file on the upload screen as the app maps it from a queue row (05 in reporter-v2.md): size, what arrived and the state; no path, no name. */
@@ -84,6 +85,13 @@ object UploadOverview {
         }
         return minOf(1.0, done.toDouble() / total)
     }
+
+    /**
+     * The time left a row shows (ADR 0010, amendment (d) of 2026-12-10): only while its file is being sent, not paused, with the network
+     * usable, and an estimate with enough data behind it ([net.palpost.library.core.upload.TransferRateEstimator]).
+     */
+    fun remaining(item: UploadItem, estimate: RemainingTime?, online: Boolean): RemainingTime? =
+        if (online && item.state == UploadItem.State.TRANSFERRING && !item.paused) estimate else null
 
     /** [online]: the network is usable under the upload policy (Wi-Fi only when that is on). */
     fun ringState(items: List<UploadItem>, online: Boolean): RingState {

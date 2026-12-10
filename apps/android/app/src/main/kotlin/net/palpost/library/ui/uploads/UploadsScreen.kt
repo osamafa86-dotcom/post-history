@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +78,8 @@ import net.palpost.library.core.materials.LocalOriginal
 import net.palpost.library.core.materials.MediaKind
 import net.palpost.library.core.materials.PlaybackSourcePolicy
 import net.palpost.library.core.materials.PreviewSource
+import net.palpost.library.core.upload.RemainingTime
+import net.palpost.library.core.upload.TransferRateEstimator
 import net.palpost.library.core.upload.UploadAnnouncement
 import net.palpost.library.core.upload.UploadFailure
 import net.palpost.library.core.upload.UploadState
@@ -106,6 +110,14 @@ class UploadsViewModel(private val app: Application, private val container: AppC
     /** What left the phone for each row a run is sending (ADR 0010, amendment of 2026-12-10): shown, never stored. */
     val live: StateFlow<Map<String, Long>> = container.liveUploads.offsets
 
+    /**
+     * The time left for each row a run is sending (ADR 0010, amendment (d) of 2026-12-10), from the live offsets with a moving average
+     * over about 15 s; none before about 5 s of sending. A run that ends (paused, cut, finished) drops its estimate, so it starts over.
+     */
+    private val _remaining = MutableStateFlow<Map<String, RemainingTime>>(emptyMap())
+    val remaining: StateFlow<Map<String, RemainingTime>> = _remaining
+    private val estimators = HashMap<String, TransferRateEstimator>()
+
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online
     private val _paused = MutableStateFlow(container.settings.uploadsPaused)
@@ -125,6 +137,19 @@ class UploadsViewModel(private val app: Application, private val container: AppC
     init {
         _online.value = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } == true
         runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
+        viewModelScope.launch {
+            live.collect { offsets ->
+                val now = SystemClock.elapsedRealtime()
+                estimators.keys.retainAll(offsets.keys)
+                val sizes = tasks.value.associate { it.id to it.sizeBytes }
+                val next = offsets.mapNotNull { (id, offset) ->
+                    val estimator = estimators.getOrPut(id) { TransferRateEstimator() }
+                    estimator.record(offset, now)
+                    sizes[id]?.let { size -> estimator.remaining(size, offset) }?.let { id to it }
+                }.toMap()
+                if (next != _remaining.value) _remaining.value = next
+            }
+        }
     }
 
     override fun onCleared() { runCatching { connectivity?.unregisterNetworkCallback(callback) } }
@@ -190,6 +215,7 @@ fun UploadsScreen(container: AppContainer, onBack: () -> Unit, onReceipt: (Strin
     val paused by vm.paused.collectAsStateWithLifecycle()
     val wifiOnly by vm.wifiOnly.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
+    val remaining by vm.remaining.collectAsStateWithLifecycle()
     val last = vm.lastBatch()
     val materials by container.materials.state.collectAsStateWithLifecycle()
     val rows = UploadsViewModel.rowsInScope(tasks, last)
@@ -247,6 +273,7 @@ fun UploadsScreen(container: AppContainer, onBack: () -> Unit, onReceipt: (Strin
                 UploadRow(
                     container, t, concealed = PlaybackSourcePolicy.concealsUpload(material, container.sendBatches.batchContaining(t.materialId)?.sensitive),
                     online = online, paused = paused, fraction = UploadsViewModel.itemOf(t, paused, live[t.id]).shownFraction.toFloat(),
+                    remaining = UploadOverview.remaining(UploadsViewModel.itemOf(t, paused, live[t.id]), remaining[t.id], online),
                     onOpen = { if (t.state in UploadsViewModel.DONE) onReceipt(t.id) }, onRetry = { vm.retry(t) }, onPickFile = { onPickFileFor(t.materialId) },
                     onRemove = { pendingRemoveId = t.id },
                 )
@@ -269,7 +296,7 @@ fun UploadsScreen(container: AppContainer, onBack: () -> Unit, onReceipt: (Strin
  */
 @Composable
 private fun UploadRow(
-    container: AppContainer, t: UploadTaskEntity, concealed: Boolean, online: Boolean, paused: Boolean, fraction: Float,
+    container: AppContainer, t: UploadTaskEntity, concealed: Boolean, online: Boolean, paused: Boolean, fraction: Float, remaining: RemainingTime?,
     onOpen: () -> Unit, onRetry: () -> Unit, onPickFile: () -> Unit, onRemove: () -> Unit,
 ) {
     val state = UploadState.valueOf(t.state)
@@ -305,6 +332,8 @@ private fun UploadRow(
             Box(Modifier.fillMaxWidth().height(VlBorder.progress).clip(RoundedCornerShape(VlRadius.full)).background(c.borderLine)) {
                 Box(Modifier.fillMaxWidth(fraction).height(VlBorder.progress).clip(RoundedCornerShape(VlRadius.full)).background(if (online && !paused) c.actionPrimary else c.stateMuted))
             }
+            // «About 3 minutes left»: words, never seconds; not a live region, so it announces nothing (ADR 0010, amendment (d)).
+            if (remaining != null) Text(remainingWords(remaining), style = Vl.text.caption, color = c.textSecondary)
         }
         if (state == UploadState.FAILED) Text(failureLabel(t), style = Vl.text.body, color = c.textPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(VlSpace.s3), verticalAlignment = Alignment.CenterVertically) {
@@ -367,6 +396,14 @@ internal fun failureLabel(t: UploadTaskEntity): String = stringResource(
         UploadFailure.UNKNOWN, null -> R.string.upload_failure_unknown
     },
 )
+
+/** The time left in words, with the catalog's plural forms (six in Arabic). */
+@Composable
+internal fun remainingWords(r: RemainingTime): String = when (r) {
+    RemainingTime.UnderAMinute -> stringResource(R.string.upload_remaining_under_minute)
+    is RemainingTime.Minutes -> pluralStringResource(R.plurals.upload_remaining_minutes, r.count, r.count)
+    is RemainingTime.Hours -> pluralStringResource(R.plurals.upload_remaining_hours, r.count, r.count)
+}
 
 /** The row's state in a word, for lists elsewhere (home's recent sends). */
 @Composable

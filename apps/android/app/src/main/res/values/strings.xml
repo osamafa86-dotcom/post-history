@@ -460,6 +460,23 @@
     <string name="upload_stage_original">وصل الأصل وتحقّق</string>
     <string name="upload_pick_file">اختيار الملف</string>
     <string name="upload_show_receipt">الإيصال</string>
+    <string name="upload_remaining_under_minute">أقل من دقيقة متبقية</string>
+    <plurals name="upload_remaining_minutes">
+        <item quantity="zero">أقل من دقيقة متبقية</item>
+        <item quantity="one">نحو دقيقة متبقية</item>
+        <item quantity="two">نحو دقيقتين متبقيتين</item>
+        <item quantity="few">نحو %d دقائق متبقية</item>
+        <item quantity="many">نحو %d دقيقة متبقية</item>
+        <item quantity="other">نحو %d دقيقة متبقية</item>
+    </plurals>
+    <plurals name="upload_remaining_hours">
+        <item quantity="zero">أقل من ساعة متبقية</item>
+        <item quantity="one">نحو ساعة متبقية</item>
+        <item quantity="two">نحو ساعتين متبقيتين</item>
+        <item quantity="few">نحو %d ساعات متبقية</item>
+        <item quantity="many">نحو %d ساعة متبقية</item>
+        <item quantity="other">نحو %d ساعة متبقية</item>
+    </plurals>
     <string name="receipt_title">وصلت المواد</string>
     <string name="receipt_title_one">وصلت المادة</string>
     <string name="receipt_body">وصلت %1$s بعنوان «%2$s» إلى المكتبة وحُفظت. نخبرك حين يطّلع عليها المحرّر.</string>

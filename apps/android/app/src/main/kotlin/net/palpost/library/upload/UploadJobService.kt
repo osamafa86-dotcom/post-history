@@ -29,8 +29,8 @@ class UploadJobService : JobService() {
         setNotification(params, UploadNotifications.PROGRESS_ID, UploadNotifications.progress(this, 0, 0, null), JOB_END_NOTIFICATION_POLICY_DETACH)
         work = scope.launch {
             val remaining = try {
-                UploadRunner(this@UploadJobService, container).runAll(shouldStop = { !isActive }) { done, total, percent ->
-                    if (isActive) setNotification(params, UploadNotifications.PROGRESS_ID, UploadNotifications.progress(this@UploadJobService, done, total, percent), JOB_END_NOTIFICATION_POLICY_DETACH)
+                UploadRunner(this@UploadJobService, container).runAll(shouldStop = { !isActive }) { done, total, percent, timeLeft ->
+                    if (isActive) setNotification(params, UploadNotifications.PROGRESS_ID, UploadNotifications.progress(this@UploadJobService, done, total, percent, timeLeft), JOB_END_NOTIFICATION_POLICY_DETACH)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 return@launch

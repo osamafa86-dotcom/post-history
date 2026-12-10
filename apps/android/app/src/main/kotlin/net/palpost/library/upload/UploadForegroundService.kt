@@ -67,8 +67,8 @@ class UploadForegroundService : Service() {
             val nm = getSystemService(android.app.NotificationManager::class.java)
             do {
                 withContext(Dispatchers.Main) { again = false }
-                val remaining = UploadRunner(this@UploadForegroundService, container).runAll(shouldStop = { !isActive }) { done, total, percent ->
-                    if (isActive) nm.notify(UploadNotifications.PROGRESS_ID, UploadNotifications.progress(this@UploadForegroundService, done, total, percent))
+                val remaining = UploadRunner(this@UploadForegroundService, container).runAll(shouldStop = { !isActive }) { done, total, percent, timeLeft ->
+                    if (isActive) nm.notify(UploadNotifications.PROGRESS_ID, UploadNotifications.progress(this@UploadForegroundService, done, total, percent, timeLeft))
                 }
                 // On the main thread, as onStartCommand: either a start came and the run goes again, or the run ends here and the
                 // service waits for an unmetered network or stops, with no start in between (a later one finds no run and starts one).

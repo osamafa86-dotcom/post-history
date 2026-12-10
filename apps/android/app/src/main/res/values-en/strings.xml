@@ -445,6 +445,15 @@
     <string name="upload_stage_original">Original arrived and verified</string>
     <string name="upload_pick_file">Pick the file</string>
     <string name="upload_show_receipt">Receipt</string>
+    <string name="upload_remaining_under_minute">Less than a minute left</string>
+    <plurals name="upload_remaining_minutes">
+        <item quantity="one">About %d minute left</item>
+        <item quantity="other">About %d minutes left</item>
+    </plurals>
+    <plurals name="upload_remaining_hours">
+        <item quantity="one">About %d hour left</item>
+        <item quantity="other">About %d hours left</item>
+    </plurals>
     <string name="receipt_title">Delivered</string>
     <string name="receipt_title_one">Delivered</string>
     <string name="receipt_body">%1$s titled “%2$s” reached the library and are saved. We will tell you when an editor has seen them.</string>
