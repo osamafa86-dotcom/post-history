@@ -5,14 +5,14 @@ import { browserApi, dataOrThrow, RequestError } from "@/lib/browser-api";
 import { formatDate, messages, shortTime, type Locale } from "@/lib/i18n";
 import type { Material } from "@/lib/types";
 import { hasRole } from "@/lib/review";
-import { byteSize, cleanNote, exportRoles, isOpen, mediaDuration, nextStates, noteMax, producedReaders, rushes, taskReaders, validNote, type AssignmentTransition, type MaterialAssignment, type MaterialExport } from "@/lib/assignment-policy";
+import { byteSize, cleanNote, exportRoles, isOpen, mediaDuration, nextStates, noteMax, producedReaders, rushes, storedProduced, taskReaders, validNote, type AssignmentTransition, type MaterialAssignment, type MaterialExport, type UploadSessionView } from "@/lib/assignment-policy";
 import { startUpload, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
 import { isSensitive } from "@/lib/render-policy";
 import { useMutation } from "@/lib/use-mutation";
 import { useUser } from "./session-boundary";
 import { EmptyState, NoAccess } from "./empty-state";
 import { ActionStatus } from "./action-status";
-import { DueText, TaskState } from "./task-parts";
+import { DueText, ProducedDownload, TaskState } from "./task-parts";
 import { ConfirmDialog } from "./admin-parts";
 import { megabytes, uploadStage } from "./desktop-upload";
 import { fill } from "./render-dialog";
@@ -30,7 +30,7 @@ export function TaskDetail({ locale, id }: { locale: Locale; id: string }) {
   const m = messages[locale], t = m.task, me = useUser(), allowed = hasRole(me, ...taskReaders);
   const [task, setTask] = useState<MaterialAssignment | null>(null), [material, setMaterial] = useState<Material | null>(null), [error, setError] = useState(0), [materialFailed, setMaterialFailed] = useState(false);
   const [attempt, setAttempt] = useState(0), [now, setNow] = useState(() => Date.now()), [notice, setNotice] = useState("");
-  const [produced, setProduced] = useState<Produced | null>(null), control = useRef<UploadControl | null>(null);
+  const [produced, setProduced] = useState<Produced | null>(null), control = useRef<UploadControl | null>(null), [stored, setStored] = useState<UploadSessionView | null>(null);
   // مغادرة الصفحة توقف النقل وتبقي سجل الاستئناف؛ اختيار الملف نفسه بعدها يستأنف.
   useEffect(() => () => control.current?.stop(), []);
   useEffect(() => {
@@ -53,6 +53,17 @@ export function TaskDetail({ locale, id }: { locale: Locale; id: string }) {
       .catch(() => { if (!controller.signal.aborted) setMaterialFailed(true); });
     return () => controller.abort();
   }, [materialId]);
+  // النسخة المُنتَجة التي وصلت الخادم لهذه المهمة (جلسات المستدعي نفسه): تبقى بعد إعادة التحميل ويُسلَّم بها. تُقرأ ثانيةً حين تتحقّق نسخة رُفعت هنا.
+  const takesProduced = !!task && task.assignee_id === me.user_id && isOpen(task.state), taskCreatedAt = task?.created_at, arrived = producedFileId(produced);
+  useEffect(() => {
+    // مهمة أُغلقت لا تُسلَّم ثانية: ما قُرئ قبلها لا يُعرض ولا يُرسل (بطاقة الرفع والتسليم للمهمة المفتوحة وحدها)
+    if (!takesProduced || !materialId || !taskCreatedAt) return;
+    const controller = new AbortController();
+    void browserApi().GET("/uploads", { params: { query: { material_id: materialId, state: ["verified"], limit: 50 } }, signal: controller.signal }).then(dataOrThrow)
+      .then(page => { if (!controller.signal.aborted) setStored(storedProduced(page.items as UploadSessionView[], { material_id: materialId, created_at: taskCreatedAt })); })
+      .catch(() => { /* تعذّر القراءة: يبقى الرفع من جديد متاحًا، والتسليم بما رُفع في هذه الصفحة */ });
+    return () => controller.abort();
+  }, [takesProduced, materialId, taskCreatedAt, arrived]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 8000); return () => clearTimeout(timer); }, [notice]);
 
@@ -88,19 +99,20 @@ export function TaskDetail({ locale, id }: { locale: Locale; id: string }) {
         <Rushes locale={locale} material={material} failed={materialFailed} />
       </div>
       <div className="material-side">
-        <TaskActions locale={locale} task={task} produced={produced} onMoved={next => { if (next.state === "done") { control.current = null; setProduced(null); } setTask(next); setNotice(next.state === "done" ? (next.produced_file_id ? t.produced.deliveredWith : t.produced.deliveredWithout) : t.moved.replace("{state}", m.tasks.state[next.state])); }} onStale={() => { setNotice(t.changed); setAttempt(n => n + 1); }} />
-        {assignee && isOpen(task.state) && <ProducedUpload locale={locale} produced={produced} upload={upload} discard={discard} />}
+        <TaskActions locale={locale} task={task} produced={produced} stored={stored} onMoved={next => { if (next.state === "done") { control.current = null; setProduced(null); } setTask(next); setNotice(next.state === "done" ? (next.produced_file_id ? t.produced.deliveredWith : t.produced.deliveredWithout) : t.moved.replace("{state}", m.tasks.state[next.state])); }} onStale={() => { setNotice(t.changed); setAttempt(n => n + 1); }} />
+        {assignee && isOpen(task.state) && <ProducedUpload locale={locale} produced={produced} stored={stored} upload={upload} discard={discard} />}
       </div>
     </div>
   </>;
 }
 
 /** أفعال المهمة بجدول العقد لهذا المستخدم: المسنَد إليه يتقدّم بها ويعيدها، ومن يملك الإسناد يعيدها. الإعادة بسبب اختياري لا يدخل تنبيهًا. */
-function TaskActions({ locale, task, produced, onMoved, onStale }: { locale: Locale; task: MaterialAssignment; produced: Produced | null; onMoved: (task: MaterialAssignment) => void; onStale: () => void }) {
+function TaskActions({ locale, task, produced, stored, onMoved, onStale }: { locale: Locale; task: MaterialAssignment; produced: Produced | null; stored: UploadSessionView | null; onMoved: (task: MaterialAssignment) => void; onStale: () => void }) {
   const m = messages[locale], t = m.task, me = useUser(), mutation = useMutation(), [returning, setReturning] = useState(false), [reason, setReason] = useState("");
   const [delivering, setDelivering] = useState(false);
   const steps = nextStates(task, me), forward = steps.filter(step => step !== "returned"), trimmed = reason.trim(), reasonOk = !trimmed || validNote(trimmed);
-  const fileId = producedFileId(produced), pending = !!produced && !["done", "failed"].includes(produced.update.phase);
+  // ما رُفع في هذه الصفحة أولًا، وإلا ما وصل الخادم من قبل (بعد إعادة التحميل، أو حين لم يكتمل استبداله)
+  const pending = !!produced && !["done", "failed"].includes(produced.update.phase), local = producedFileId(produced), fileId = local ?? (pending ? null : stored?.file_id ?? null);
   async function move(to: AssignmentTransition["to"]) {
     const body: AssignmentTransition = { to, ...(to === "returned" && trimmed ? { note: trimmed } : {}), ...(to === "done" && fileId ? { produced_file_id: fileId } : {}) };
     let next: MaterialAssignment | undefined, code: unknown;
@@ -132,7 +144,7 @@ function TaskActions({ locale, task, produced, onMoved, onStale }: { locale: Loc
     <ActionStatus status={mutation.status === 200 ? 0 : mutation.status} locale={locale} />
     {delivering && <ConfirmDialog locale={locale} testId="confirm-done" title={t.act.done} confirm={t.act.done} busy={mutation.busy} status={0} onConfirm={() => void move("done")} onCancel={() => setDelivering(false)}>
       <p>{fileId ? t.produced.effectWithFile : t.produced.effectWithout}</p>
-      {fileId && produced && <p className="caption">{t.produced.fileLabel}: <bdi>{produced.name}</bdi></p>}
+      {fileId && <p className="caption">{t.produced.fileLabel}: {local && produced ? <bdi>{produced.name}</bdi> : stored && storedLine(stored, locale)}</p>}
     </ConfirmDialog>}
   </section>;
 }
@@ -140,18 +152,25 @@ function TaskActions({ locale, task, produced, onMoved, onStale }: { locale: Loc
 type Produced = { name: string; update: UploadUpdate; control: UploadControl };
 /** معرّف الملف حين تتحقّق بصمته وحدها؛ المكرّر ليس ملفًا جديدًا على المادة فلا يُسلَّم من هنا. */
 const producedFileId = (produced: Produced | null) => produced?.update.phase === "done" && produced.update.session?.state === "verified" && produced.update.session.file_id ? produced.update.session.file_id : null;
+/** سطر النسخة التي وصلت الخادم: وقت وصولها وحجمها، بلا اسم ملف (الـBFF لا يمرّره). */
+function storedLine(stored: UploadSessionView, locale: Locale) {
+  const size = byteSize(stored.size_bytes);
+  return <>{fill(messages[locale].task.produced.storedMeta, { time: formatDate(stored.created_at, locale) })}{size && <> · <bdi dir="ltr" className="file-size">{size}</bdi></>}</>;
+}
 
 /**
  * النسخة المُنتَجة (W6، ADR 0104، 0105): للمسنَد إليه في مهمة مفتوحة، بمسار tus نفسه ونوع `produced`؛ الخادم يحكم في المهمة.
  * الأصل لا يُمس، والنسخة ملف جديد على المادة، و«سلّمت المهمة» يحملها بعد التحقّق من بصمتها. اسم الملف لصاحبه وحده ولا يُرسل.
+ * ما وصل الخادم يبقى بعد إعادة التحميل (`stored`): يُعرض بوقته وحجمه جاهزًا للتسليم، ويُستبدل برفع آخر. ولا «إلغاء» لنسخة وصلت: هي على المادة.
  */
-function ProducedUpload({ locale, produced, upload, discard }: { locale: Locale; produced: Produced | null; upload: (file: File) => void; discard: () => void }) {
+function ProducedUpload({ locale, produced, stored, upload, discard }: { locale: Locale; produced: Produced | null; stored: UploadSessionView | null; upload: (file: File) => void; discard: () => void }) {
   const m = messages[locale], u = m.upload, t = m.task.produced, picker = useRef<HTMLInputElement>(null);
   const update = produced?.update, view = update ? uploadStage(update) : null, moving = !!update && ["hashing", "uploading", "paused"].includes(update.phase);
   const value = update ? (update.phase === "hashing" ? update.hashed : update.sent) : 0, pct = update?.total ? Math.floor((value / update.total) * 100) : 0;
   const line = !update || !view ? "" : view.stage === "uploading" ? u.stage.progress.replace("{sent}", megabytes(update.sent, locale)).replace("{total}", megabytes(update.total, locale)).replace("{pct}", String(pct))
     : view.stage === "paused" ? u.stage.pausedAt.replace("{pct}", String(pct)) : view.stage === "failed" ? u.failure[update.failure ?? "rejected"] : view.stage === "duplicate" ? t.duplicate : view.stage === "verified" ? t.ready : u.stage[view.stage];
-  return <section className="card produced-card" aria-labelledby="produced-title" data-testid="produced-upload" data-stage={view?.stage ?? "empty"}>
+  const kept = !produced && stored, arrived = !!producedFileId(produced);
+  return <section className="card produced-card" aria-labelledby="produced-title" data-testid="produced-upload" data-stage={view?.stage ?? (kept ? "verified" : "empty")}>
     <h2 id="produced-title">{t.title}</h2><p className="caption">{t.lead}</p>
     <input ref={picker} type="file" hidden aria-label={t.choose} data-testid="produced-input" onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) upload(file); }} />
     {produced && update && view && <div className={`upload-card ${update.phase}`}>
@@ -159,31 +178,18 @@ function ProducedUpload({ locale, produced, upload, discard }: { locale: Locale;
       {moving ? <progress max={update.total} value={value} aria-label={t.fileLabel} /> : <span className={`upload-bar ${view.tone}`} aria-hidden="true"><span style={{ inlineSize: update.phase === "failed" ? `${pct}%` : "100%" }} /></span>}
       <p className={`upload-stage ${view.tone}`} role="status"><Icon name={view.icon} size={16} /><span>{line}</span></p>
     </div>}
+    {kept && <div className="upload-card done" data-testid="produced-stored">
+      <div className="upload-card-head"><strong>{t.stored}</strong><small className="muted">{storedLine(kept, locale)}</small></div>
+      <span className="upload-bar ok" aria-hidden="true"><span style={{ inlineSize: "100%" }} /></span>
+      <p className="upload-stage ok" role="status"><Icon name="check" size={16} /><span>{t.ready}</span></p>
+    </div>}
     <div className="actions">
-      {!produced ? <button type="button" className="secondary" onClick={() => picker.current?.click()}><Icon name="upload" size={16} />{t.choose}</button>
+      {!produced ? <button type="button" className="secondary" onClick={() => picker.current?.click()}><Icon name="upload" size={16} />{kept ? t.replace : t.choose}</button>
         : update && ["done", "failed"].includes(update.phase) ? <button type="button" className="secondary" onClick={() => picker.current?.click()}>{update.phase === "failed" ? t.again : t.replace}</button>
         : <button type="button" className="secondary" onClick={discard}>{u.cancel}</button>}
-      {produced && update && ["done", "failed"].includes(update.phase) && <button type="button" className="quiet" onClick={discard}>{m.cancel}</button>}
+      {produced && update && ["done", "failed"].includes(update.phase) && !arrived && <button type="button" className="quiet" onClick={discard}>{m.cancel}</button>}
     </div>
   </section>;
-}
-
-/** تنزيل النسخة المُنتَجة لمن يراها: الرابط يُطلب عند النقر ولا يُخزَّن، والخادم يسجّل إصداره. */
-function ProducedDownload({ locale, materialId, fileId }: { locale: Locale; materialId: string; fileId: string }) {
-  const t = messages[locale].task.produced, [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
-  async function download() {
-    setBusy(true); setFailed(false);
-    try {
-      // مسار الـBFF وحده (كمسار `content`)؛ الخادم يُصدر الرابط من `GET /materials/{id}/files/{file_id}/download-url`.
-      const response = await fetch(`/api/bff/materials/${materialId}/files/${fileId}/produced-url`, { credentials: "same-origin", cache: "no-store" });
-      if (response.status === 401) window.dispatchEvent(new Event("session-revoked"));
-      const data = response.ok ? await response.json() as { url?: unknown } : null;
-      if (typeof data?.url === "string") { window.location.assign(data.url); return; }
-      setFailed(true);
-    } catch { setFailed(true); } finally { setBusy(false); }
-  }
-  return <><div className="actions"><button type="button" className="secondary" data-testid="produced-download" disabled={busy} onClick={() => void download()}><Icon name="download" size={16} />{t.download}</button></div>
-    {failed && <p className="notice error" role="alert">{t.downloadFailed}</p>}</>;
 }
 
 /**

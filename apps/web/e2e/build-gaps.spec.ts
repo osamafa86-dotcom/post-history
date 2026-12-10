@@ -110,6 +110,34 @@ test("W6: the producer uploads the produced file on the same tus path, «done» 
   await page.screenshot({ path: ".artifacts/w6-produced-phone.png", fullPage: true });
 });
 
+test("W6: the produced copy that reached the server is still there after a reload, «done» carries it, and the material lists it under «Files»", async ({ page, request }) => {
+  const t = ar.task.produced; await request.post(`${api}/__test/assignments`); await login(page, "reviewer");
+  await page.goto("/ar/tasks"); await page.getByTestId("task-card").nth(2).getByRole("link", { name: ar.tasks.open }).click();
+  const card = page.getByTestId("produced-upload");
+  await card.getByTestId("produced-input").setInputFiles({ name: "edit-final.mp4", mimeType: "video/mp4", buffer: randomBytes(55_000) });
+  await expect(card).toHaveAttribute("data-stage", "verified", { timeout: 20000 });
+  // لا «إلغاء» لنسخة وصلت الخادم: هي على المادة، وتُستبدل برفع آخر
+  await expect(card.getByRole("button", { name: ar.cancel, exact: true })).toHaveCount(0); await expect(card.getByRole("button", { name: t.replace })).toBeVisible();
+  const sessions = ((await (await request.get(`${api}/__test/state`)).json()).writes as Write[]).filter(w => w.path === "/v1/uploads"); expect(sessions.at(-1)!.body.kind).toBe("produced");
+  await page.reload();
+  // بعد إعادة التحميل: النسخة من الخادم، بوقتها وحجمها، جاهزة للتسليم
+  await expect(card).toHaveAttribute("data-stage", "verified"); const kept = card.getByTestId("produced-stored");
+  await expect(kept).toContainText(t.stored); await expect(kept).toContainText(t.ready); await expect(kept).toContainText("55 KB"); await expect(card).not.toContainText("edit-final.mp4");
+  await expect(card.getByRole("button", { name: t.replace })).toBeVisible();
+  const actions = page.getByTestId("task-actions"); await actions.getByTestId("act-done").click();
+  const dialog = page.getByTestId("confirm-done"); await expect(dialog).toContainText(t.effectWithFile); await expect(dialog).toContainText("55 KB");
+  await dialog.getByRole("button", { name: ar.task.act.done }).click(); await expect(actions.getByTestId("task-delivered")).toHaveText(t.deliveredWith);
+  const moves = ((await (await request.get(`${api}/__test/state`)).json()).writes as Write[]).filter(w => w.path.endsWith("/transitions"));
+  expect(moves).toHaveLength(1); expect(moves[0].body.to).toBe("done"); expect(String(moves[0].body.produced_file_id)).toMatch(key);
+  // صفحة المادة: النسخة المُنتَجة في «الملفات» بتنزيلها، ولو كانت نسخ القوالب مطفأة
+  await actions.getByRole("link", { name: ar.task.openMaterial }).click(); const files = page.getByTestId("material-files");
+  await expect(files.getByRole("heading", { name: ar.derivative.files.title })).toBeVisible(); await expect(files.getByTestId("produced-file")).toHaveCount(1);
+  await expect(files.getByTestId("produced-file")).toContainText(ar.derivative.files.produced); await expect(files.getByTestId("produced-file-download")).toBeVisible();
+  // المراسل لا تصله النسخة المُنتَجة (الخادم يحصرها)، فلا بطاقة له
+  const url = page.url(); await page.context().clearCookies(); await login(page, "reporter"); await page.goto(url);
+  await expect(page.getByRole("heading", { name: ar.shell.material.states, exact: true })).toBeVisible(); await expect(page.getByTestId("material-files")).toHaveCount(0);
+});
+
 test("W6: «done» without a file states that effect and sends no file id", async ({ page, request }) => {
   await request.post(`${api}/__test/assignments`); await login(page, "reviewer", "en");
   await page.goto("/en/tasks"); await page.getByTestId("task-card").nth(2).getByRole("link", { name: en.tasks.open }).click();

@@ -854,6 +854,10 @@ p.alert.urgent { display: block; padding: var(--v2-space-4); }
 .file-list .icon { flex: none; margin-block-start: 3px; color: var(--v2-c-text-secondary); }
 .file-list span, .render-row-text { display: grid; min-inline-size: 0; font-size: var(--v2-font-label-size); line-height: var(--v2-font-label-line); }
 .file-list small, .render-row-text small { color: var(--v2-c-text-secondary); font-size: var(--v2-font-caption-size); line-height: var(--v2-font-caption-line); }
+/* سطر النسخة المُنتَجة: النص يأخذ ما بقي، وزرّ التنزيل في آخر السطر. */
+.file-list .produced-file { flex-wrap: wrap; }
+.file-list .produced-file > span { flex: 1 1 12rem; }
+.file-size { white-space: nowrap; }
 .render-row-text small.danger-text { color: var(--v2-c-state-danger); }
 .render-group, .render-entry { display: grid; gap: var(--v2-space-3); padding-block-start: var(--v2-space-4); border-block-start: var(--v2-border-hairline) solid var(--v2-c-border-line); }
 .render-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--v2-space-3); }

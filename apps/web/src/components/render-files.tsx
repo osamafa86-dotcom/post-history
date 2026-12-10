@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import { browserApi, dataOrThrow, RequestError } from "@/lib/browser-api";
-import { humanDuration, messages, shortTime, type Locale } from "@/lib/i18n";
+import { formatDate, humanDuration, messages, shortTime, type Locale } from "@/lib/i18n";
 import type { Material, MaterialRender } from "@/lib/types";
 import { hasRole } from "@/lib/review";
 import { byTemplate, pollRenders, renderConditions, renderDetails, renderRoles, unfinished, type RenderCondition } from "@/lib/render-policy";
+import { byteSize, producedFiles, producedReaders } from "@/lib/assignment-policy";
+import { ProducedDownload } from "./task-parts";
 import { useUser } from "./session-boundary";
 import { Icon, type IconName } from "./icon";
 import { fill, RenderDialog, type RenderRefusal } from "./render-dialog";
@@ -18,9 +20,10 @@ const materialKey = (m: Material) => [m.version, m.row_version, m.updated_at, m.
 const ids = (items: MaterialRender[]) => unfinished(items).map(item => item.id).sort().join(",");
 
 /**
- * بطاقة «الملفات» (C1، C5–C7): الأصل والنسخة الخفيفة من `Material.files`، ونسخ قالبَي المتداول من `GET /materials/{id}/renders`
- * بحالاتها الأربع، مجموعةً بقالبها («مواد متداولة» ثم «الشاهد»، ADR 0110)، وزرّ الطلب في آخرها. تظهر لأدوار الطلب وحدها،
- * وتختفي كلها حين يردّ الخادم 404 (العلم مطفأ).
+ * بطاقة «الملفات» (C1، C5–C7): الأصل والنسخة الخفيفة والنسخ المُنتَجة من `Material.files`، ونسخ قالبَي المتداول من `GET /materials/{id}/renders`
+ * بحالاتها الأربع، مجموعةً بقالبها («مواد متداولة» ثم «الشاهد»، ADR 0110)، وزرّ الطلب في آخرها. نسخ القوالب لأدوار الطلب وحدها،
+ * وتختفي حين يردّ الخادم 404 (العلم مطفأ)؛ ويبقى منها حينئذ قائمة الملفات إن كان في المادة نسخة مُنتَجة يراها المتصل (الخادم يحصرها
+ * بأدوار الإنتاج، ADR 0104، ملحق ADR 0105 بتاريخ 2026-12-10).
  */
 export function RenderFiles({ locale, material }: { locale: Locale; material: Material }) {
   const m = messages[locale], d = m.derivative, me = useUser(), allowed = hasRole(me, ...renderRoles);
@@ -33,7 +36,20 @@ export function RenderFiles({ locale, material }: { locale: Locale; material: Ma
     return pollRenders(signal => browserApi().GET("/materials/{id}/renders", { params: { path: { id: material.id } }, signal }).then(result => { if (result.response.status === 204) throw new RequestError(404); return dataOrThrow(result); }).then(data => data.items),
       result => { if ("items" in result) { setItems(result.items); setStatus(0); } else setStatus(result.status); }, error => (error instanceof RequestError ? error.status : 503));
   }, [allowed, material.id, attempt]);
-  if (!allowed || [401, 403, 404].includes(status) || (items === null && !status)) return null;
+  // الخادم يحصر النسخة المُنتَجة بأدوار الإنتاج؛ والواجهة لا تعرضها لغيرها ولو وصلتها (كزرّ تنزيلها في صفحة المهمة)
+  const produced = hasRole(me, ...producedReaders) ? producedFiles(material) : [];
+  const fileList = (original: boolean, proxy: boolean) => (original || proxy || produced.length > 0) && <ul className="file-list">
+    {original && <li><Icon name="film" size={16} /><span><strong>{d.files.original}</strong><small>{d.files.originalSub}</small></span></li>}
+    {proxy && <li><Icon name="film" size={16} /><span><strong>{d.files.proxy}</strong><small>{d.files.proxySub}</small></span></li>}
+    {produced.map(file => { const size = byteSize(file.size_bytes); return <li key={file.id} className="produced-file" data-testid="produced-file"><Icon name="film" size={16} /><span><strong>{d.files.produced}</strong><small>{fill(d.files.producedSub, { time: formatDate(file.created_at, locale) })}{size && <> · <bdi dir="ltr" className="file-size">{size}</bdi></>}</small></span>
+      <ProducedDownload locale={locale} materialId={material.id} fileId={file.id} compact testId="produced-file-download" /></li>; })}
+  </ul>;
+  const verified = (kind: string) => material.files.some(f => f.kind === kind && f.state === "verified");
+  if (!allowed || [401, 403, 404].includes(status) || (items === null && !status)) {
+    // نسخ القوالب غير متاحة لهذا المتصل أو مطفأة: قائمة الملفات وحدها إن كان فيها نسخة مُنتَجة (وأثناء التحميل لا شيء، كي لا تتبدّل البطاقة)
+    if (!produced.length || (allowed && items === null && !status)) return null;
+    return <section className="card files-card" aria-labelledby="files-title" data-testid="material-files"><h2 id="files-title">{d.files.title}</h2>{fileList(verified("original"), verified("proxy"))}</section>;
+  }
 
   const list = items ?? [], key = materialKey(material);
   const notAllowed = refusal?.code === "render_not_allowed" && refusal.key === key ? refusal : null;
@@ -45,7 +61,7 @@ export function RenderFiles({ locale, material }: { locale: Locale; material: Ma
     if (condition === "rights_state") return d.blocked.rights_state;
     return <>{d.blocked.source}{max !== undefined && <> {fill(d.blocked.sourceDuration, { max: humanDuration(max, locale) })}</>}</>;
   }
-  const original = material.files.some(f => f.kind === "original" && f.state === "verified"), proxy = material.files.some(f => f.kind === "proxy" && f.state === "verified");
+  const original = verified("original"), proxy = verified("proxy");
 
   async function fetchLink(item: MaterialRender) {
     if (!item.file_id) return;
@@ -63,10 +79,7 @@ export function RenderFiles({ locale, material }: { locale: Locale; material: Ma
 
   return <section className="card files-card" aria-labelledby="files-title" data-testid="render-files">
     <h2 id="files-title">{d.files.title}</h2>
-    {(original || proxy) && <ul className="file-list">
-      {original && <li><Icon name="film" size={16} /><span><strong>{d.files.original}</strong><small>{d.files.originalSub}</small></span></li>}
-      {proxy && <li><Icon name="film" size={16} /><span><strong>{d.files.proxy}</strong><small>{d.files.proxySub}</small></span></li>}
-    </ul>}
+    {fileList(original, proxy)}
     <div className="render-group">
       <div className="render-group-head"><h3>{d.group.title}</h3><span className="badge state muted"><Icon name="clock" size={14} />{d.group.internalBadge}</span></div>
       <p className="caption">{d.group.inherit}</p>
