@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * دخول بكلمة المرور ثم رمز TOTP
-         * @description المصادقة الثنائية إلزامية لكل الطاقم بعد التفعيل؛ غياب `totp_code` لحساب مفعَّل يعيد `401 totp_required` (لا يُعاد إلا بعد التحقق من كلمة المرور وضمن حد المعدل). البريد غير الموجود وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. الجلسة تحمل رمز وصول قصير العمر ورمز تحديث. حدود المعدل (ADR 0117): بالعنوان (IPv6 مجمَّعًا على `/64`)، وبعدّادَي فشل لكل حساب مستقلين عن العنوان، واحد لكلمة المرور وآخر لرمز TOTP، بتأخير يتضاعف بعد عدد من المحاولات المجانية حتى سقف؛ والبريد غير الموجود يُعدّ ويُؤخَّر كالموجود فلا يُستدل بـ `429` على وجود حساب. رمز TOTP المقبول لا يُقبل ثانية في خطوته الزمنية لهذا الحساب (يُرفض كالخاطئ).
+         * @description المصادقة الثنائية إلزامية لكل الطاقم بعد التفعيل؛ غياب `totp_code` لحساب مفعَّل يعيد `401 totp_required` (لا يُعاد إلا بعد التحقق من كلمة المرور وضمن حد المعدل). البريد غير الموجود وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. كلمة المرور الصحيحة لحساب فاعل لم يكتمل تفعيله أو إعادة تعيينه («إعادة تعيين إلزامية»: رابطه لم يُكمَل حتى `/auth/totp/confirm`) تعيد `401 activation_incomplete`، فيعرف صاحبه أن يفتح رابطه نفسه مرة أخرى أو يطلب رابطًا جديدًا؛ لا يُعاد إلا بعد التحقق من كلمة المرور، ولا يُعدّ فشلًا، ولا يفتح جلسة. الجلسة تحمل رمز وصول قصير العمر ورمز تحديث. حدود المعدل (ADR 0117): بالعنوان (IPv6 مجمَّعًا على `/64`)، وبعدّادَي فشل لكل حساب مستقلين عن العنوان، واحد لكلمة المرور وآخر لرمز TOTP، بتأخير يتضاعف بعد عدد من المحاولات المجانية حتى سقف؛ والبريد غير الموجود يُعدّ ويُؤخَّر كالموجود فلا يُستدل بـ `429` على وجود حساب. رمز TOTP المقبول لا يُقبل ثانية في خطوته الزمنية لهذا الحساب (يُرفض كالخاطئ).
          */
         post: operations["login"];
         delete?: never;
@@ -197,10 +197,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * إكمال الاستعادة — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
-         * @description يستهلك رمز إعادة التعيين (مرة واحدة) ويضع كلمة المرور الجديدة ويولّد سر TOTP جديدًا، ويبطل السر القديم فورًا (فلا دخول عاديًا بعدها حتى `/auth/totp/confirm`). الجلسة الناتجة مقيّدة: المسموح فقط `/auth/totp/confirm` و`/auth/logout` و`/auth/me` و`/auth/refresh`، وكل مسار آخر يرد `403 credential_reset_required`. تحديث الجلسة المقيّدة مسموح حتى `reset_token_expires_at` للطلب ثم يُرفض `401`؛ ما بعد هذه المهلة دون تأكيد يستلزم استعادة جديدة من أولها. الرمز المستهلك أو المنتهي `401`. حد المعدل بمفتاح بصمة الرمز (لا بالعنوان وحده). الإكمال يُسجَّل في التدقيق (`recovery_request_id`، `approved_by`) ويُطلق حدث `auth.recovery_completed` الذي يُشعر القناة المسجّلة للحساب.
+         * إكمال الاستعادة أو التفعيل — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
+         * @description يضع كلمة المرور الجديدة ويولّد سر TOTP جديدًا معلّقًا، ويبطل السر القديم فورًا (فلا دخول عاديًا بعدها حتى `/auth/totp/confirm`). **الرمز لا يُستهلك هنا:** يبقى صالحًا بمدته نفسها (لا تمديد) حتى يُؤكَّد TOTP بنجاح، فمن أغلق الصفحة قبل التأكيد يفتح الرابط نفسه مرة أخرى. وكل إكمال قبل التأكيد يعيد الخطوة من أولها: كلمة مرور جديدة، وسر معلّق جديد يحل محل السابق، وإبطال الجلسة المقيّدة السابقة. يسري ذلك على كل رمز يسلك هذا المسار: رمز الاستعادة المعتمد، ورابط مدير النظام، ودعوة المؤسسة المشترية. الجلسة الناتجة مقيّدة: المسموح فقط `/auth/totp/confirm` و`/auth/logout` و`/auth/me` و`/auth/refresh`، وكل مسار آخر يرد `403 credential_reset_required`. تحديث الجلسة المقيّدة مسموح حتى `reset_token_expires_at` للطلب ثم يُرفض `401`؛ ما بعد هذه المهلة دون تأكيد يستلزم رابطًا جديدًا. الرمز المجهول أو المنتهي أو المستهلك بالتأكيد `401` واحد. حد المعدل بالعنوان وبمفتاح بصمة الرمز. كل إكمال يُسجَّل في التدقيق (`auth.recovery_password_set`: `recovery_request_id`)، والإكمال النهائي وحدثه عند التأكيد.
          */
         post: operations["completeRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/recovery/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * هل يصلح رمز الاستعادة أو التفعيل الآن (فحص بلا أثر)
+         * @description تفحص صفحة الرابط رمزه عند تحميلها، فلا تعرض نموذج كلمة المرور لرابط لا يصلح. `204` إن كان الرمز يُكمَل الآن بـ `/auth/recovery/complete` بشروطه نفسها، وإلا `401 unauthorized` واحد لا يميّز المجهول من المنتهي ومن المستهلك ومن حساب لم يعد فاعلًا. لا يعيد شيئًا عن الحساب (لا بريد ولا دور ولا مؤسسة)، ولا يغيّر شيئًا، ولا يُدقَّق. الفحص المرفوض يُعدّ في حدَّي المعدل نفسيهما لـ `/auth/recovery/complete` (بالعنوان وببصمة الرمز)، فلا يصير طريقًا لتجربة الرموز. لا `Idempotency-Key` (مسارات `/auth/*`).
+         */
+        post: operations["checkRecoveryToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -216,7 +236,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** تأكيد تسجيل المصادقة الثنائية الجديدة ورفع قيد الجلسة */
+        /**
+         * تأكيد تسجيل المصادقة الثنائية الجديدة ورفع قيد الجلسة
+         * @description يؤكد سر TOTP المعلّق برمز منه: يصير السر الفاعل، ويُرفع قيد «إعادة التعيين الإلزامية»، و**يُستهلك رمز الرابط** الذي بدأ الخطوة (الاستعادة تكتمل: لا يُكمَل الرمز بعدها ولا يُفحص صالحًا)، وتُبطل الجلسة المقيّدة وكل وصول آخر للحساب وتصدر جلسة كاملة جديدة. الإكمال يُسجَّل في التدقيق (`auth.recovery_completed`: `recovery_request_id`، `approved_by`) ويُطلق حدث `auth.recovery_completed` الذي يُشعر القناة المسجّلة للحساب. الرمز الخاطئ `401` ويُعدّ في حد المعدل لكل حساب؛ وخارج «إعادة التعيين الإلزامية» أو بلا سر معلّق `409 recovery_state_conflict`.
+         */
         post: operations["confirmTotp"];
         delete?: never;
         options?: never;
@@ -2735,7 +2758,7 @@ export interface components {
              * @description رمز ثابت يتفرّع عليه العميل؛ الرسالة للبشر فقط. قائمة مفتوحة؛ الرمز المجهول = خطأ عام
              * @enum {string}
              */
-            code: "bad_request" | "unauthorized" | "totp_required" | "forbidden_scope" | "not_found" | "rate_limited" | "validation_failed" | "dynamic_fields_invalid" | "shares_not_100" | "idempotency_key_reused" | "idempotency_in_progress" | "invalid_transition" | "already_reserved" | "upload_state_conflict" | "checksum_mismatch" | "form_version_conflict" | "sensitive_fields_not_supported_v0" | "recovery_state_conflict" | "email_taken" | "office_exists" | "precondition_failed" | "forbidden_role" | "admin_quorum_required" | "credential_reset_required" | "attestation_failed" | "challenge_expired" | "assertion_replay" | "attestation_key_conflict" | "attestation_unavailable" | "media_resource_gone" | "export_not_ready" | "rights_not_sellable" | "listing_exists" | "preview_not_ready" | "seats_exhausted" | "last_buyer_admin" | "listing_unavailable" | "exclusive_unavailable" | "mixed_currency" | "price_changed" | "order_state_conflict" | "license_not_active" | "delivery_not_ready" | "download_limit_reached" | "webhook_signature_invalid" | "already_refunded" | "commission_rule_exists" | "live_payments_disabled" | "payout_below_minimum" | "insufficient_available" | "payout_state_conflict" | "self_approval_forbidden" | "already_approved" | "payout_policy_exists" | "render_not_allowed" | "render_limit_reached" | "render_location_unusable" | "assignment_not_allowed" | "assignment_open" | "assignee_not_eligible" | "passkey_exists" | "passkey_limit_reached" | "listing_conditions_unmet" | "internal_error";
+            code: "bad_request" | "unauthorized" | "totp_required" | "activation_incomplete" | "forbidden_scope" | "not_found" | "rate_limited" | "validation_failed" | "dynamic_fields_invalid" | "shares_not_100" | "idempotency_key_reused" | "idempotency_in_progress" | "invalid_transition" | "already_reserved" | "upload_state_conflict" | "checksum_mismatch" | "form_version_conflict" | "sensitive_fields_not_supported_v0" | "recovery_state_conflict" | "email_taken" | "office_exists" | "precondition_failed" | "forbidden_role" | "admin_quorum_required" | "credential_reset_required" | "attestation_failed" | "challenge_expired" | "assertion_replay" | "attestation_key_conflict" | "attestation_unavailable" | "media_resource_gone" | "export_not_ready" | "rights_not_sellable" | "listing_exists" | "preview_not_ready" | "seats_exhausted" | "last_buyer_admin" | "listing_unavailable" | "exclusive_unavailable" | "mixed_currency" | "price_changed" | "order_state_conflict" | "license_not_active" | "delivery_not_ready" | "download_limit_reached" | "webhook_signature_invalid" | "already_refunded" | "commission_rule_exists" | "live_payments_disabled" | "payout_below_minimum" | "insufficient_available" | "payout_state_conflict" | "self_approval_forbidden" | "already_approved" | "payout_policy_exists" | "render_not_allowed" | "render_limit_reached" | "render_location_unusable" | "assignment_not_allowed" | "assignment_open" | "assignee_not_eligible" | "passkey_exists" | "passkey_limit_reached" | "listing_conditions_unmet" | "internal_error";
             message: string;
             /** @description لتتبع الطلب في السجلات */
             request_id: string;
@@ -4623,6 +4646,8 @@ export interface components {
             totp_enabled: boolean;
             /** Format: date-time */
             created_at: string;
+            /** @description بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): للحساب رابط دعوة أو إعادة تعيين لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). `false` للدعوة المتعارضة التي لا حساب لها بعد */
+            activation_pending?: boolean;
         };
         /**
          * @description `pending_payment` ينتظر الدفع حتى `expires_at`؛ `paid` أكده الإشعار الموقّع وصدرت تراخيصه؛ `cancelled` ألغاه المشتري أو أُلغي لضياع الحصرية أو تغيّر الحقوق قبل التأكيد؛ `expired` فات مهلته بلا دفع؛ `refunded` استُرد كاملًا (الجزء 5).
@@ -5189,6 +5214,8 @@ export interface components {
              * @description آخر دخول أو تجديد جلسة؛ `null` لحساب لم يدخل بعد
              */
             last_active_at: string | null;
+            /** @description بانتظار إكمال التفعيل (أُضيف بعد v0.3، ملحق ADR 0107 بتاريخ 2026-12-10، فقد يغيب ويُقرأ غيابه `false`): الحساب في «إعادة تعيين إلزامية»، صدر له رابط تفعيل أو إعادة تعيين ولم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (بدأه أو لم يبدأه). لا يدخل حتى يُكمله بالرابط نفسه ما دام صالحًا، أو برابط جديد */
+            activation_pending?: boolean;
         };
         StaffUserPage: {
             items: components["schemas"]["StaffUser"][];
@@ -5599,7 +5626,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description لا جلسة صالحة، أو رمز TOTP مطلوب أو خاطئ */
+        /** @description لا جلسة صالحة، أو رمز TOTP مطلوب أو خاطئ. `activation_incomplete` في الدخول وحده: كلمة مرور صحيحة لحساب لم يكتمل تفعيله أو إعادة تعيينه */
         Unauthorized: {
             headers: {
                 [name: string]: unknown;
@@ -6003,6 +6030,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RecoveryCompletion"];
                 };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    checkRecoveryToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reset_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description الرمز صالح الآن */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["UnprocessableEntity"];

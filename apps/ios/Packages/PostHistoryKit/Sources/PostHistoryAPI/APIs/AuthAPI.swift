@@ -55,7 +55,44 @@ open class AuthAPI {
     }
 
     /**
-     إكمال الاستعادة — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
+     هل يصلح رمز الاستعادة أو التفعيل الآن (فحص بلا أثر)
+     
+     - parameter checkRecoveryTokenRequest: (body)  
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: Void
+     */
+    open class func checkRecoveryToken(checkRecoveryTokenRequest: CheckRecoveryTokenRequest, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) async throws(ErrorResponse) {
+        return try await checkRecoveryTokenWithRequestBuilder(checkRecoveryTokenRequest: checkRecoveryTokenRequest, apiConfiguration: apiConfiguration).execute().body
+    }
+
+    /**
+     هل يصلح رمز الاستعادة أو التفعيل الآن (فحص بلا أثر)
+     - POST /auth/recovery/check
+     - تفحص صفحة الرابط رمزه عند تحميلها، فلا تعرض نموذج كلمة المرور لرابط لا يصلح. `204` إن كان الرمز يُكمَل الآن بـ `/auth/recovery/complete` بشروطه نفسها، وإلا `401 unauthorized` واحد لا يميّز المجهول من المنتهي ومن المستهلك ومن حساب لم يعد فاعلًا. لا يعيد شيئًا عن الحساب (لا بريد ولا دور ولا مؤسسة)، ولا يغيّر شيئًا، ولا يُدقَّق. الفحص المرفوض يُعدّ في حدَّي المعدل نفسيهما لـ `/auth/recovery/complete` (بالعنوان وببصمة الرمز)، فلا يصير طريقًا لتجربة الرموز. لا `Idempotency-Key` (مسارات `/auth/_*`).
+     - parameter checkRecoveryTokenRequest: (body)  
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: RequestBuilder<Void> 
+     */
+    open class func checkRecoveryTokenWithRequestBuilder(checkRecoveryTokenRequest: CheckRecoveryTokenRequest, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) -> RequestBuilder<Void> {
+        let localVariablePath = "/auth/recovery/check"
+        let localVariableURLString = apiConfiguration.basePath + localVariablePath
+        let localVariableParameters = JSONEncodingHelper.encodingParameters(forEncodableObject: checkRecoveryTokenRequest, codableHelper: apiConfiguration.codableHelper)
+
+        let localVariableUrlComponents = URLComponents(string: localVariableURLString)
+
+        let localVariableNillableHeaders: [String: (any Sendable)?] = [
+            "Content-Type": "application/json",
+        ]
+
+        let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
+
+        let localVariableRequestBuilder: RequestBuilder<Void>.Type = apiConfiguration.requestBuilderFactory.getNonDecodableBuilder()
+
+        return localVariableRequestBuilder.init(method: "POST", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: false, apiConfiguration: apiConfiguration)
+    }
+
+    /**
+     إكمال الاستعادة أو التفعيل — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
      
      - parameter completeRecoveryRequest: (body)  
      - parameter apiConfiguration: The configuration for the http request.
@@ -66,9 +103,9 @@ open class AuthAPI {
     }
 
     /**
-     إكمال الاستعادة — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
+     إكمال الاستعادة أو التفعيل — كلمة مرور جديدة وبدء تسجيل مصادقة ثنائية جديدة
      - POST /auth/recovery/complete
-     - يستهلك رمز إعادة التعيين (مرة واحدة) ويضع كلمة المرور الجديدة ويولّد سر TOTP جديدًا، ويبطل السر القديم فورًا (فلا دخول عاديًا بعدها حتى `/auth/totp/confirm`). الجلسة الناتجة مقيّدة: المسموح فقط `/auth/totp/confirm` و`/auth/logout` و`/auth/me` و`/auth/refresh`، وكل مسار آخر يرد `403 credential_reset_required`. تحديث الجلسة المقيّدة مسموح حتى `reset_token_expires_at` للطلب ثم يُرفض `401`؛ ما بعد هذه المهلة دون تأكيد يستلزم استعادة جديدة من أولها. الرمز المستهلك أو المنتهي `401`. حد المعدل بمفتاح بصمة الرمز (لا بالعنوان وحده). الإكمال يُسجَّل في التدقيق (`recovery_request_id`، `approved_by`) ويُطلق حدث `auth.recovery_completed` الذي يُشعر القناة المسجّلة للحساب.
+     - يضع كلمة المرور الجديدة ويولّد سر TOTP جديدًا معلّقًا، ويبطل السر القديم فورًا (فلا دخول عاديًا بعدها حتى `/auth/totp/confirm`). **الرمز لا يُستهلك هنا:** يبقى صالحًا بمدته نفسها (لا تمديد) حتى يُؤكَّد TOTP بنجاح، فمن أغلق الصفحة قبل التأكيد يفتح الرابط نفسه مرة أخرى. وكل إكمال قبل التأكيد يعيد الخطوة من أولها: كلمة مرور جديدة، وسر معلّق جديد يحل محل السابق، وإبطال الجلسة المقيّدة السابقة. يسري ذلك على كل رمز يسلك هذا المسار: رمز الاستعادة المعتمد، ورابط مدير النظام، ودعوة المؤسسة المشترية. الجلسة الناتجة مقيّدة: المسموح فقط `/auth/totp/confirm` و`/auth/logout` و`/auth/me` و`/auth/refresh`، وكل مسار آخر يرد `403 credential_reset_required`. تحديث الجلسة المقيّدة مسموح حتى `reset_token_expires_at` للطلب ثم يُرفض `401`؛ ما بعد هذه المهلة دون تأكيد يستلزم رابطًا جديدًا. الرمز المجهول أو المنتهي أو المستهلك بالتأكيد `401` واحد. حد المعدل بالعنوان وبمفتاح بصمة الرمز. كل إكمال يُسجَّل في التدقيق (`auth.recovery_password_set`: `recovery_request_id`)، والإكمال النهائي وحدثه عند التأكيد.
      - parameter completeRecoveryRequest: (body)  
      - parameter apiConfiguration: The configuration for the http request.
      - returns: RequestBuilder<RecoveryCompletion> 
@@ -105,6 +142,7 @@ open class AuthAPI {
     /**
      تأكيد تسجيل المصادقة الثنائية الجديدة ورفع قيد الجلسة
      - POST /auth/totp/confirm
+     - يؤكد سر TOTP المعلّق برمز منه: يصير السر الفاعل، ويُرفع قيد «إعادة التعيين الإلزامية»، و**يُستهلك رمز الرابط** الذي بدأ الخطوة (الاستعادة تكتمل: لا يُكمَل الرمز بعدها ولا يُفحص صالحًا)، وتُبطل الجلسة المقيّدة وكل وصول آخر للحساب وتصدر جلسة كاملة جديدة. الإكمال يُسجَّل في التدقيق (`auth.recovery_completed`: `recovery_request_id`، `approved_by`) ويُطلق حدث `auth.recovery_completed` الذي يُشعر القناة المسجّلة للحساب. الرمز الخاطئ `401` ويُعدّ في حد المعدل لكل حساب؛ وخارج «إعادة التعيين الإلزامية» أو بلا سر معلّق `409 recovery_state_conflict`.
      - Bearer Token:
        - type: http
        - name: bearerAuth
@@ -558,7 +596,7 @@ open class AuthAPI {
     /**
      دخول بكلمة المرور ثم رمز TOTP
      - POST /auth/login
-     - المصادقة الثنائية إلزامية لكل الطاقم بعد التفعيل؛ غياب `totp_code` لحساب مفعَّل يعيد `401 totp_required` (لا يُعاد إلا بعد التحقق من كلمة المرور وضمن حد المعدل). البريد غير الموجود وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. الجلسة تحمل رمز وصول قصير العمر ورمز تحديث. حدود المعدل (ADR 0117): بالعنوان (IPv6 مجمَّعًا على `/64`)، وبعدّادَي فشل لكل حساب مستقلين عن العنوان، واحد لكلمة المرور وآخر لرمز TOTP، بتأخير يتضاعف بعد عدد من المحاولات المجانية حتى سقف؛ والبريد غير الموجود يُعدّ ويُؤخَّر كالموجود فلا يُستدل بـ `429` على وجود حساب. رمز TOTP المقبول لا يُقبل ثانية في خطوته الزمنية لهذا الحساب (يُرفض كالخاطئ).
+     - المصادقة الثنائية إلزامية لكل الطاقم بعد التفعيل؛ غياب `totp_code` لحساب مفعَّل يعيد `401 totp_required` (لا يُعاد إلا بعد التحقق من كلمة المرور وضمن حد المعدل). البريد غير الموجود وكلمة المرور الخاطئة يعيدان `401 unauthorized` نفسه بالرسالة نفسها. كلمة المرور الصحيحة لحساب فاعل لم يكتمل تفعيله أو إعادة تعيينه («إعادة تعيين إلزامية»: رابطه لم يُكمَل حتى `/auth/totp/confirm`) تعيد `401 activation_incomplete`، فيعرف صاحبه أن يفتح رابطه نفسه مرة أخرى أو يطلب رابطًا جديدًا؛ لا يُعاد إلا بعد التحقق من كلمة المرور، ولا يُعدّ فشلًا، ولا يفتح جلسة. الجلسة تحمل رمز وصول قصير العمر ورمز تحديث. حدود المعدل (ADR 0117): بالعنوان (IPv6 مجمَّعًا على `/64`)، وبعدّادَي فشل لكل حساب مستقلين عن العنوان، واحد لكلمة المرور وآخر لرمز TOTP، بتأخير يتضاعف بعد عدد من المحاولات المجانية حتى سقف؛ والبريد غير الموجود يُعدّ ويُؤخَّر كالموجود فلا يُستدل بـ `429` على وجود حساب. رمز TOTP المقبول لا يُقبل ثانية في خطوته الزمنية لهذا الحساب (يُرفض كالخاطئ).
      - parameter loginRequest: (body)  
      - parameter apiConfiguration: The configuration for the http request.
      - returns: RequestBuilder<Session> 
