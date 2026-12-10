@@ -95,6 +95,18 @@ describe('ingest gateway: web ingest tokens and the session check', () => {
     await status(revoked.id).expect(403);
   });
 
+  // رمز الرفع يلزم لبدء الرفع وحده (ملحق 2026-12-10 على ADR 0005): انتهاؤه لا يوقف رفعًا جاريًا ما دامت جلسته حية
+  it('an expired upload token refuses a session not started yet, not one in progress whose session is still alive', async () => {
+    const started = await seedUploadSession(h, reporter.id, { state: 'in_progress', expiresInSeconds: 3600, tokenExpiresInSeconds: -60 });
+    await status(started.id).expect(204);
+    await status(started.id, authSession(reporter)).expect(204);
+    const notStarted = await seedUploadSession(h, reporter.id, { state: 'created', expiresInSeconds: 3600, tokenExpiresInSeconds: -60 });
+    await status(notStarted.id).expect(403);
+    // والجارية بعد انتهاء جلستها مرفوضة كما كانت
+    const lapsed = await seedUploadSession(h, reporter.id, { state: 'in_progress', expiresInSeconds: -60 });
+    await status(lapsed.id).expect(403);
+  });
+
   it('logging out of all sessions refuses device tokens too (no ses)', async () => {
     const leaving = await loginAs(h, [{ role: 'reporter' }]);
     const mine = await seedUploadSession(h, leaving.id);

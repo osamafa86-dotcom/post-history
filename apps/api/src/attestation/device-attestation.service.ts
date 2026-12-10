@@ -177,7 +177,9 @@ export class DeviceAttestationService implements ReplayRehydrator {
 
   /**
    * فحص البوابة قبل كل PATCH (GET /internal/ingest/session-status): الجلسة تقبل رفعًا الآن وصاحبها فاعل، وجلسة الدخول
-   * (لرمز الويب) لم تُبطل. أي شيء آخر رفض، فيسقط الرفع خلال ثوانٍ من الإبطال لا عند انتهاء الرمز.
+   * (لرمز الويب) لم تُبطل. أي شيء آخر رفض، فيسقط الرفع خلال ثوانٍ من الإبطال لا عند انتهاء الرمز. رمز الرفع يلزم لبدء الرفع
+   * وحده لا لاستئنافه: انتهاؤه يُرفض به ما لم يبدأ (`created`)، والجارية حتى انتهاء الجلسة الذي يمدّه التقدّم (ملحق 2026-12-10
+   * على ADR 0005). إبطاله (رمز مصفَّر) يُسقط الجارية أيضًا.
    */
   async sessionAccepts(sid: string, ses: string | undefined, owner?: string): Promise<boolean> {
     if (!UUID.test(sid) || (ses !== undefined && !UUID.test(ses))) return false;
@@ -189,7 +191,7 @@ export class DeviceAttestationService implements ReplayRehydrator {
       s.uploadPath !== 'tusd' ||
       !s.uploadTokenHash ||
       new Date(s.expiresAt) <= now ||
-      (s.uploadTokenExpiresAt !== null && new Date(s.uploadTokenExpiresAt) <= now)
+      (s.state === 'created' && s.uploadTokenExpiresAt !== null && new Date(s.uploadTokenExpiresAt) <= now)
     ) {
       return false;
     }
