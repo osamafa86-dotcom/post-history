@@ -99,25 +99,30 @@ describe('upload reconciliation (in_progress sessions whose post-finish was lost
     for (let i = 0; i < 20 && (await removedAt(id)) === null; i++) if ((await reconciler.retryRemovals(500)) === 0) break;
   };
 
-  it('a removal that succeeds is confirmed (storage_removed_at); a failed session not yet confirmed is retried until storage answers', async () => {
-    const expired = await stale({ expiresInSeconds: -10 });
-    await drain();
-    expect(await removedAt(expired.id)).not.toBeNull();
-
+  /** جلسة فشلت بالسبب المعطى منذ secondsAgo ولم يُؤكَّد حذفها: محفّز updated_at يُتجاوز في هذه المعاملة وحدها. */
+  const failedAgo = async (reason: string, secondsAgo: number) => {
     const s = await stale();
-    // جلسة فشلت منذ ما يتجاوز مهلة الركود ولم يُؤكَّد حذفها: محفّز updated_at يُتجاوز في هذه المعاملة وحدها
     const client = await h.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query(`SET LOCAL session_replication_role = replica`);
       await client.query(
-        `UPDATE upload_sessions SET state = 'failed', failure_reason = 'storage_error', updated_at = now() - make_interval(secs => $2) WHERE id = $1`,
-        [s.id, h.config.UPLOAD_RECONCILE_STALE_SECONDS + 60],
+        `UPDATE upload_sessions SET state = 'failed', failure_reason = $2, updated_at = now() - make_interval(secs => $3) WHERE id = $1`,
+        [s.id, reason, secondsAgo],
       );
       await client.query('COMMIT');
     } finally {
       client.release();
     }
+    return s;
+  };
+
+  it('a removal that succeeds is confirmed (storage_removed_at); a failed session not yet confirmed is retried until storage answers', async () => {
+    const expired = await stale({ expiresInSeconds: -10 });
+    await drain();
+    expect(await removedAt(expired.id)).not.toBeNull();
+
+    const s = await failedAgo('checksum_mismatch', h.config.UPLOAD_RECONCILE_STALE_SECONDS + 60);
     storage.removeFails = true;
     await reconciler.retryRemovals(500);
     expect(await removedAt(s.id)).toBeNull();
@@ -125,6 +130,24 @@ describe('upload reconciliation (in_progress sessions whose post-finish was lost
     await retryUntil(s.id);
     expect(await removedAt(s.id)).not.toBeNull();
     expect(storage.removed).toContain(`tus/${s.id}`);
+  });
+
+  // ملحق 2026-12-10 على ADR 0006: الحذف لما يدل على ملف غير صالح أو متروك وحده؛ storage_error لا يدل على أيهما
+  it('keeps the object of a session failed on storage_error for the grace period; invalid or abandoned ones go after the stale delay', async () => {
+    expect(h.config.UPLOAD_STORAGE_ERROR_GRACE_SECONDS).toBe(7 * 24 * 3600);
+    const staleSeconds = h.config.UPLOAD_RECONCILE_STALE_SECONDS + 60;
+    const withinGrace = await failedAgo('storage_error', staleSeconds);
+    const pastGrace = await failedAgo('storage_error', h.config.UPLOAD_STORAGE_ERROR_GRACE_SECONDS + 60);
+    const others = await Promise.all(['aborted', 'expired', 'checksum_mismatch', 'invalid_file'].map((reason) => failedAgo(reason, staleSeconds)));
+    for (const s of [pastGrace, ...others]) await retryUntil(s.id);
+    for (const s of [pastGrace, ...others]) {
+      expect(await removedAt(s.id)).not.toBeNull();
+      expect(storage.removed).toContain(`tus/${s.id}`);
+    }
+    await reconciler.retryRemovals(500);
+    expect(await removedAt(withinGrace.id)).toBeNull();
+    expect(storage.removed).not.toContain(`tus/${withinGrace.id}`);
+    expect(await session(withinGrace.id)).toMatchObject({ state: 'failed', failure_reason: 'storage_error' });
   });
 
   it('a failed removal of the expired upload is logged only: the session still fails as expired', async () => {
