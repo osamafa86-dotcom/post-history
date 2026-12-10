@@ -2365,6 +2365,23 @@
         }
       }
     },
+    "material.file.tooLarge %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا الملف أكبر من %lld GiB، الحد للملف الواحد، فلم يُضَف. قسّم المقطع إلى أجزاء أصغر أو صدّره بجودة أقل من محرر الفيديو، ثم اختره من جديد."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is larger than %lld GiB, the limit for one file, so it was not added. Split the clip into smaller parts or export it at a lower quality in a video editor, then pick it again."
+          }
+        }
+      }
+    },
     "material.error.create": {
       "extractionState": "manual",
       "localizations": {
@@ -6082,19 +6099,36 @@
         }
       }
     },
-    "send.files.empty": {
+    "send.files.empty %lld": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اختر الصور والمقاطع من الحدث نفسه، حتى 20 ملفًا. لكل ملف مادته بالبيانات نفسها."
+            "value": "اختر الصور والمقاطع من الحدث نفسه، حتى 20 ملفًا، وحتى %lld GiB للملف الواحد. لكل ملف مادته بالبيانات نفسها."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pick photos and clips from the same event, up to 20 files. Each file becomes its own item with the same details."
+            "value": "Pick photos and clips from the same event, up to 20 files, each up to %lld GiB. Each file becomes its own item with the same details."
+          }
+        }
+      }
+    },
+    "send.files.tooLarge %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الحد %1$lld GiB للملف الواحد؛ لم يُضَف %2$lld من الملفات المختارة لأنها أكبر منه. قسّم المقطع إلى أجزاء أصغر أو صدّره بجودة أقل من محرر الفيديو، ثم اختره من جديد."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One file can be at most %1$lld GiB; %2$lld of the picked files were not added because they are larger. Split the clip into smaller parts or export it at a lower quality in a video editor, then pick it again."
           }
         }
       }

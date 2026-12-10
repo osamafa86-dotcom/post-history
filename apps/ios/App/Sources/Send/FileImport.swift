@@ -9,9 +9,18 @@ import UniformTypeIdentifiers
 /// استيراد ملف مختار إلى مجلد الرفع كما هو (لا إعادة ترميز ولا تجريد؛ «الأصل لا يُمس»)، وقراءة حقائقه للعرض والطلب:
 /// النوع والحجم والمدة ووقت التصوير. لا يُقرأ من الملف موقع ولا معرّف جهاز.
 enum FileImport {
+    /// الملف أكبر من حدّ جلسة الرفع الواحدة (`UploadSizeLimit`): لا يبقى منه شيء في التطبيق، ولا تُنشأ له مادة.
+    struct TooLarge: Error {}
+
     static func importFile(_ url: URL) async throws -> MaterialDraft.PickedFile {
+        // الحجم قبل النسخ حين يذكره النظام، فلا يُنسخ ملف سيُرفض؛ وبعده لملف لم يُذكر حجمه.
+        if let known = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, UploadSizeLimit.exceeds(Int64(known)) { throw TooLarge() }
         let name = PickedTempFiles.originalName(url.lastPathComponent)
         let (path, size) = try UploadServices.shared.importFile(from: url, preferredName: name)
+        if UploadSizeLimit.exceeds(size) {
+            UploadServices.shared.deleteLocalCopy(relativePath: path)
+            throw TooLarge()
+        }
         let type = UTType(filenameExtension: url.pathExtension)
         let isVideo = type?.conforms(to: .movie) ?? false
         let copy = UploadServices.shared.documentsDirectory.appendingPathComponent(path)
