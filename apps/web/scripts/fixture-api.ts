@@ -5,7 +5,7 @@ import { form, material, me, tokens } from "../tests/fixtures";
 import assets from "../tests/media-fixture.json";
 import { assignmentRead, assignmentWrite, resetAssignments, seedAssignments } from "./fixture-assignments";
 import { createdAccounts, adminRead, adminWrite, bumpAdmin, resetAdmin } from "./fixture-admin";
-import { authPublic, authRead, authState, authWrite, consumeResetToken, recoveryRequestId, resetAuth, resetTokenKnown, resetTokenPrefix, setPasskeysOff } from "./fixture-auth";
+import { authPublic, authRead, authState, authWrite, consumeResetToken, mintResetToken, recoveryRequestId, resetAuth, resetTokenKnown, resetTokenPrefix, setPasskeysOff } from "./fixture-auth";
 import type { Form, Me, Material, Notification, TransitionRecord, PermissionHistoryEntry, ReporterIdentitySetting, ReporterIdentitySettingUpdate, Permission } from "../src/lib/types";
 const materials: Material[] = [], notifications: Notification[] = [], history = new Map<string, TransitionRecord[]>();
 const writes: { path: string; method: string; key: string; body: Record<string, unknown> }[] = [];
@@ -15,6 +15,10 @@ let dropNextWrite = false, extraUploadsInProgress = 0;
 // عنوان واحد يحلّ محل كل عنوان في الردود حتى الإعادة (`/__test/titles`): لاختبار أسوأ نص حرّ يكتبه المراسل، كعنوان بلا مسافات.
 let titleOverride: string | null = null;
 const consumedInvites = new Set<string>();
+// رمز الرابط يبقى صالحًا حتى تأكيد TOTP (ملحق ADR 0107): الجلسة المقيّدة ← الرمز الذي فتحها، فيُستهلك عند التأكيد وتُبطل الجلسة السابقة عند إعادة الفتح
+const linkSessions = new Map<string, string>();
+// حساب الرابط في الإكمال (`/__test/link-profile`): مراجع افتراضيًا، أو دور آخر لاختبار الهبوط على صفحة الدور
+let linkProfile = "reviewer@example.test";
 let identitySetting: ReporterIdentitySetting, historyUnavailable = false, auditSequence = 21;
 const permissionAudit: { target: string | null; entry: PermissionHistoryEntry }[] = [];
 function reset() {
@@ -217,10 +221,12 @@ const server = createServer(async (req, res) => {
     return send({ ok: true });
   }
   if (url.pathname === "/__test/uploads") return send([...uploads.values()].map(u => ({ state: u.session.state, receipt: u.session.receipt_number, ingest_tokens: [...ingestTokens.values()].filter(t => t.sid === u.session.id).length, ...(u.tus ? (({ length, offset, patches, resent, cuts }) => ({ length, offset, patches, resent, cuts }))(tusFiles.get(u.tus) ?? { length: 0, offset: 0, patches: 0, resent: 0, cuts: 0 }) : {}) })));
-  if (url.pathname === "/__test/reset" && req.method === "POST") { loginThrottle = 0; Object.assign(authFaults, { accessTtl: 0, refreshStatus: 503, refreshFails: 0 }); consumedInvites.clear(); rules.clear(); listings.clear(); seedOrders(); seedLicenses(); seedTemplates(); seedOrganizations(); seedCommission(); seedConflicts(); seedEarnings(); reset(); resetUploads(); resetAssignments(); resetAdmin(); resetAuth(profile("reviewer@example.test")); return send({ ok: true }); }
+  if (url.pathname === "/__test/reset" && req.method === "POST") { loginThrottle = 0; Object.assign(authFaults, { accessTtl: 0, refreshStatus: 503, refreshFails: 0 }); consumedInvites.clear(); linkSessions.clear(); linkProfile = "reviewer@example.test"; rules.clear(); listings.clear(); seedOrders(); seedLicenses(); seedTemplates(); seedOrganizations(); seedCommission(); seedConflicts(); seedEarnings(); reset(); resetUploads(); resetAssignments(); resetAdmin(); resetAuth(profile("reviewer@example.test")); return send({ ok: true }); }
   // الاستعادة ومفاتيح المرور (ADR 0108): حالة للتحقق، وإيقاف المفاتيح على الخادم، وتنبيه طلب استعادة ينتظر المشرف.
   if (url.pathname === "/__test/access-ttl" && req.method === "POST") { authFaults.accessTtl = Number(url.searchParams.get("seconds") ?? 0); return send({ ok: true }); }
   if (url.pathname === "/__test/refresh-fault" && req.method === "POST") { Object.assign(authFaults, { refreshStatus: Number(url.searchParams.get("status") ?? 503), refreshFails: Number(url.searchParams.get("count") ?? 1) }); return send({ ok: true }); }
+  if (url.pathname === "/__test/reset-token" && req.method === "POST") return send({ token: mintResetToken() });
+  if (url.pathname === "/__test/link-profile" && req.method === "POST") { linkProfile = String(url.searchParams.get("email") ?? "reviewer@example.test"); return send({ ok: true }); }
   if (url.pathname === "/__test/login-throttle" && req.method === "POST") { loginThrottle = Number(url.searchParams.get("seconds") ?? 30); return send({ ok: true }); }
   if (url.pathname === "/__test/auth") return send(authState());
   if (url.pathname === "/__test/passkeys-off" && req.method === "POST") { setPasskeysOff(true); return send({ ok: true }); }
@@ -373,6 +379,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/v1/auth/login" && req.method === "POST") {
     // حدّ المعدّل (`/__test/login-throttle`): الدخول التالي يُردّ 429 بمهلته، بكلمة مرور صحيحة أو خاطئة.
     if (loginThrottle) { res.setHeader("Retry-After", String(loginThrottle)); loginThrottle = 0; return send({ code: "rate_limited" }, 429); }
+    // كلمة مرور عيّنها صاحبها بخطوة الرابط ولم يؤكد المصادقة الثنائية (ملحق ADR 0107)
+    if (body.password === "synthetic-unfinished-activation") return send({ code: "activation_incomplete" }, 401);
     if (body.password !== "synthetic-password") return send({ code: "unauthorized" }, 401);
     if (body.totp_code !== "123456") return send({ code: "totp_required" }, 401);
     return send(session(profile(String(body.email))));
@@ -390,22 +398,21 @@ const server = createServer(async (req, res) => {
     if (!found) return send({ code: "not_found" }, 404);
     return send({ license_number: found.license_number, status: found.status, license_type: "editorial_single", title: found.title, usage_media: ["web"], territory: { kind: "worldwide" }, valid_from: "2026-10-21T10:00:00Z", valid_until: found.valid_until ?? null, exclusive_until: null, organization: "never-display-canary" });
   }
-  // قبول الدعوة (S5): رمز الدعوة يُستهلك مرة واحدة، والجلسة الناتجة مقيّدة حتى تأكيد TOTP. أي رمز آخر 401 بلا تفريق.
-  if (url.pathname === "/v1/auth/recovery/complete" && req.method === "POST" && !String(body.reset_token ?? "").startsWith(resetTokenPrefix)) {
+  // رمز الرابط (الدعوة S5 ورابط إعادة التعيين ADR 0108) صالح حتى تأكيد TOTP (ملحق ADR 0107): الإكمال لا يستهلكه، وإعادة فتحه تبطل الجلسة المقيّدة
+  // السابقة، والتأكيد يستهلكه. أي رمز آخر 401 بلا تفريق، والفحص (`/auth/recovery/check`) بالشرط نفسه.
+  const linkUsable = (reset: string) => reset.startsWith(resetTokenPrefix) ? resetTokenKnown(reset) : reset.startsWith("synthetic-invite-token-") && !consumedInvites.has(reset);
+  if (url.pathname === "/v1/auth/recovery/check" && req.method === "POST") return linkUsable(String(body.reset_token ?? "")) ? send(null, 204) : send({ code: "unauthorized" }, 401);
+  if (url.pathname === "/v1/auth/recovery/complete" && req.method === "POST") {
     const reset = String(body.reset_token ?? "");
-    if (!reset.startsWith("synthetic-invite-token-") || consumedInvites.has(reset)) return send({ code: "unauthorized" }, 401);
+    if (!linkUsable(reset)) return send({ code: "unauthorized" }, 401);
     if (String(body.new_password ?? "").length < 12) return send({ code: "validation_failed" }, 422);
-    consumedInvites.add(reset);
-    const invited = { ...me, user_id: randomUUID(), organization_id: buyerOrg, roles: [{ name: "buyer_member" as const, scopes: [] }], permissions: [], totp_enabled: false, credential_reset_required: true };
-    return send({ session: session(invited), totp_enrollment: { secret_base32: "AAAABBBBCCCCDDDDEEEEFFFF", otpauth_uri: "otpauth://totp/Synthetic:member-0001?secret=AAAABBBBCCCCDDDDEEEEFFFF&issuer=Synthetic" } });
-  }
-  // رابط إعادة التعيين (ADR 0108): رمز صادر يُستهلك مرة، والجلسة الناتجة مقيّدة حتى تأكيد TOTP كالدعوة.
-  if (url.pathname === "/v1/auth/recovery/complete" && req.method === "POST" && String(body.reset_token ?? "").startsWith(resetTokenPrefix)) {
-    const reset = String(body.reset_token);
-    if (!resetTokenKnown(reset)) return send({ code: "unauthorized" }, 401);
-    if (String(body.new_password ?? "").length < 12) return send({ code: "validation_failed" }, 422);
-    consumeResetToken(reset);
-    return send({ session: session({ ...profile("reviewer@example.test"), totp_enabled: false, credential_reset_required: true }), totp_enrollment: { secret_base32: "AAAABBBBCCCCDDDDEEEEFFFF", otpauth_uri: "otpauth://totp/Synthetic:staff-0002?secret=AAAABBBBCCCCDDDDEEEEFFFF&issuer=Synthetic" } });
+    for (const [held, token] of linkSessions) if (token === reset) { access.delete(held); linkSessions.delete(held); }
+    const invite = !reset.startsWith(resetTokenPrefix);
+    const owner = invite
+      ? { ...me, user_id: randomUUID(), organization_id: buyerOrg, roles: [{ name: "buyer_member" as const, scopes: [] }], permissions: [], totp_enabled: false, credential_reset_required: true }
+      : { ...profile(linkProfile), totp_enabled: false, credential_reset_required: true };
+    const opened = session(owner); linkSessions.set(opened.access_token, reset);
+    return send({ session: opened, totp_enrollment: { secret_base32: "AAAABBBBCCCCDDDDEEEEFFFF", otpauth_uri: `otpauth://totp/Synthetic:${invite ? "member-0001" : "staff-0002"}?secret=AAAABBBBCCCCDDDDEEEEFFFF&issuer=Synthetic` } });
   }
   const publicAuth = authPublic(url.pathname, req.method ?? "", body, owner => session(owner));
   if (publicAuth) return send(publicAuth.value, publicAuth.status);
@@ -416,6 +423,8 @@ const server = createServer(async (req, res) => {
   if (restricted.credential_reset_required) {
     if (url.pathname === "/v1/auth/totp/confirm" && req.method === "POST") {
       if (body.totp_code !== "123456") return send({ code: "unauthorized" }, 401);
+      const link = linkSessions.get(token);
+      if (link) { linkSessions.delete(token); if (link.startsWith(resetTokenPrefix)) consumeResetToken(link); else consumedInvites.add(link); }
       access.delete(token); return send(session({ ...restricted, credential_reset_required: false, totp_enabled: true }));
     }
     if (!["/v1/auth/me", "/v1/auth/logout"].includes(url.pathname)) return send({ code: "credential_reset_required" }, 403);

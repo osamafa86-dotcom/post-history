@@ -20,6 +20,8 @@ test("A1 lists staff from the contract without email, filters by role and status
   await login(page); await page.getByRole("link", { name: ar.admin.nav, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: ar.admin.title })).toBeVisible();
   await expect(page.getByTestId("staff-row")).toHaveCount(12);
+  // الحساب الذي لم يُكمل رابطه يقول ذلك، وحده
+  await expect(page.getByTestId("staff-row").getByTestId("activation-pending")).toHaveCount(1); await expect(page.getByTestId("activation-pending")).toHaveText(ar.admin.activationPending);
   await expect(page.getByTestId("staff-summary")).toContainText("12 مستخدمًا"); await expect(page.getByTestId("staff-summary")).toContainText("6 مراسلين");
   await expect(page.getByRole("button", { name: /دعوة|invite/i })).toHaveCount(0);
   const body = await (await page.request.get("/api/bff/users")).text(); expect(body).not.toContain("@"); expect(body).not.toContain("never-display-canary");

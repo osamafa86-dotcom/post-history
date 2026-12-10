@@ -59,7 +59,10 @@ describe("staff accounts (A1, ADR 0099)", () => {
   });
   it("drops email, legal name and devices even when a wrong server sends them, and a governorate with hidden marks", () => {
     const row = { id: randomUUID(), work_name: "مراسل تجريبي ١", roles: ["reporter", "owner"], governorate: `محافظة${hidden.rlm}`, status: "active", last_active_at: null, email: "x@example.test", reporter_legal_name: "canary" };
-    expect(safeStaffUser(row as never)).toEqual({ id: row.id, work_name: "مراسل تجريبي ١", roles: ["reporter"], governorate: null, status: "active", last_active_at: null });
+    expect(safeStaffUser(row as never)).toEqual({ id: row.id, work_name: "مراسل تجريبي ١", roles: ["reporter"], governorate: null, status: "active", last_active_at: null, activation_pending: false });
+    // بانتظار إكمال التفعيل منطقي وحده
+    expect(safeStaffUser({ ...row, activation_pending: true } as never)?.activation_pending).toBe(true);
+    expect(safeStaffUser({ ...row, activation_pending: "yes" } as never)?.activation_pending).toBe(false);
     const page = safeStaffPage({ items: [row as never, { ...row, id: "bad" } as never], next_cursor: null, summary: { total: 2, suspended: 0, roles: [{ role: "reporter", count: 2 }] } });
     expect(page.items).toHaveLength(1); expect(JSON.stringify(page)).not.toContain("@");
   });

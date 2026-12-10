@@ -40,7 +40,8 @@ export function resetAdmin() {
     row(6, "مراسل تجريبي ٤", ["reporter"], "محافظة تجريبية ١", "active", null),
     row(7, "مونتير تجريبي ١", ["producer"], null, "active", 600000),
     row(8, "رئيس تحرير تجريبي", ["editor_in_chief"], null, "active", 7200000),
-    row(9, null, ["finance"], null, "recovery", 3 * 86400000),
+    // صدر له رابط لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (ملحق ADR 0107)
+    { ...row(9, null, ["finance"], null, "recovery", 3 * 86400000), activation_pending: true },
     row(10, "مسؤول حقوق تجريبي", ["rights_officer", "supervisor"], null, "active", 900000),
     row(11, "مراسل تجريبي ٥", ["reporter"], "محافظة تجريبية ٢", "active", 1800000),
     row(12, "مراسل تجريبي ٦", ["reporter"], "محافظة تجريبية ٣", "active", 5400000),

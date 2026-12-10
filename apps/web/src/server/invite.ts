@@ -1,10 +1,10 @@
-import type { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import type { components } from "@/generated/schema";
 import { assertSession, clientAddress, upstream, withSession } from "./auth";
 import type { WebConfig } from "./config";
 import { WebError } from "./errors";
 import { validSessionId, type SessionStore } from "./sessions";
-import { inviteInput, safeEnrollment, totpInput } from "@/lib/invite-policy";
+import { checkInput, inviteInput, safeEnrollment, totpInput } from "@/lib/invite-policy";
 
 type Reply = (value: unknown, status?: number) => NextResponse;
 type SetCookie = (response: NextResponse, value: string) => void;
@@ -30,6 +30,20 @@ export async function completeInvite(request: Request, body: Record<string, unkn
   if (validSessionId(currentId)) await store.locked(currentId, () => store.remove(currentId));
   const response = reply({ totp_enrollment: enrollment });
   setCookie(response, id); return response;
+}
+
+/**
+ * فحص الرمز عند فتح صفحة الرابط (ملحق ADR 0107): `204` إن كان يُكمَل الآن، و`401 invite_invalid` واحد لغيره كما في الإكمال، بلا جسم من الخادم ولا
+ * أثر. حدّ المعدّل وتعذّر الخادم (ومنه خادم قبل هذه العملية يردّ `404`) لا يُقال عنهما «غير صالح»: الصفحة تعرض النموذج كما كانت.
+ */
+export async function checkInvite(request: Request, body: Record<string, unknown>, config: WebConfig, transport?: typeof fetch) {
+  const input = checkInput(body);
+  if (!input) throw new WebError(422, "request_failed");
+  const result = await upstream(config, undefined, transport, clientAddress(request, config)).POST("/auth/recovery/check", { body: input });
+  if (result.response.status === 204) return new NextResponse(null, { status: 204, headers: { "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache" } });
+  if (result.response.status === 401) throw new WebError(401, "invite_invalid");
+  if (result.response.status === 429) throw new WebError(429, "request_failed");
+  throw new WebError(503, "temporarily_unavailable");
 }
 
 /**

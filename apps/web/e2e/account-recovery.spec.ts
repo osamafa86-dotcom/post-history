@@ -166,8 +166,9 @@ test("A1 issues a one-time reset link after a confirmation with its effect, show
   await holder.getByLabel(en.recovery.reset.code).fill("123456"); await holder.getByRole("button", { name: en.recovery.reset.confirm }).click();
   await expect(holder).toHaveURL(/\/en\/inbox/); await holder.close();
 
-  const again = await browser.newPage(); await again.goto(link); await again.getByLabel(en.recovery.reset.newPassword, { exact: true }).fill("a-new-synthetic-pass"); await again.getByLabel(en.recovery.reset.repeatPassword, { exact: true }).fill("a-new-synthetic-pass");
-  await again.getByRole("button", { name: en.recovery.reset.submit }).click(); await expect(again.getByTestId("reset-invalid")).toContainText(en.recovery.reset.invalidTitle);
+  // الرابط استُهلك بالتأكيد: صفحته تقول ذلك عند فتحها، بلا نموذج كلمة مرور
+  const again = await browser.newPage(); await again.goto(link); await expect(again.getByTestId("reset-invalid")).toContainText(en.recovery.reset.invalidTitle);
+  await expect(again.getByLabel(en.recovery.reset.newPassword, { exact: true })).toHaveCount(0);
   await again.setViewportSize({ width: 375, height: 812 }); await noSideScroll(again); await again.screenshot({ path: ".artifacts/reset-invalid-en-375.png", fullPage: true }); await again.close();
 });
 
@@ -203,4 +204,33 @@ test("A supervisor sees which account a request belongs to, approves it with a n
 test("A reporter cannot open the approval page", async ({ page }) => {
   await login(page, "reporter"); await page.goto("/ar/recovery-requests/70000000-0000-4000-8000-000000000001");
   await expect(page.getByTestId("no-access")).toContainText(ar.recovery.approve.denied); await expect(page.getByTestId("approve-recovery")).toHaveCount(0);
+});
+
+test("A link closed before the two-factor step opens again and starts over, the login says so meanwhile, and confirming lands on the role's page", async ({ browser, request }) => {
+  const t = en.recovery.reset, token = ((await (await request.post(`${api}/__test/reset-token`)).json()) as { token: string }).token;
+  await request.post(`${api}/__test/link-profile?email=finance@example.test`);
+  const first = await browser.newPage(); await first.goto(`/en/reset-password#token=${token}`);
+  await first.getByLabel(t.newPassword, { exact: true }).fill("a-new-synthetic-pass"); await first.getByLabel(t.repeatPassword, { exact: true }).fill("a-new-synthetic-pass");
+  await first.getByRole("button", { name: t.submit }).click(); await expect(first.getByRole("heading", { level: 1, name: t.totpTitle })).toBeVisible();
+  await expect(first.getByTestId("keep-open")).toContainText(t.keepOpen); await first.close();
+
+  // بينهما: الدخول بكلمة المرور التي عُيّنت يقول إن التفعيل لم يكتمل وما العمل، لا «تحقق من البيانات»
+  const signIn = await browser.newPage(); await signIn.goto("/en/login");
+  await signIn.getByLabel(en.email).fill("finance@example.test"); await signIn.getByLabel(en.password, { exact: true }).fill("synthetic-unfinished-activation");
+  await signIn.getByRole("button", { name: en.signIn, exact: true }).click(); await expect(signIn.locator(".login-card").getByRole("alert")).toHaveText(en.loginActivationIncomplete); await signIn.close();
+
+  // الرابط نفسه ما زال صالحًا: الخطوتان من أولهما، ثم صفحة دور المالية (الصرف) لا الوارد
+  const again = await browser.newPage(); await again.goto(`/en/reset-password#token=${token}`);
+  await again.getByLabel(t.newPassword, { exact: true }).fill("another-synthetic-pass"); await again.getByLabel(t.repeatPassword, { exact: true }).fill("another-synthetic-pass");
+  await again.getByRole("button", { name: t.submit }).click(); await expect(again.getByRole("heading", { level: 1, name: t.totpTitle })).toBeVisible();
+  await again.getByLabel(t.code).fill("123456"); await again.getByRole("button", { name: t.confirm }).click();
+  await expect(again).toHaveURL(/\/en\/payouts$/); await expect(again.getByTestId("no-access")).toHaveCount(0); await again.close();
+
+  // والمراسل على «موادي»
+  const reporterToken = ((await (await request.post(`${api}/__test/reset-token`)).json()) as { token: string }).token;
+  await request.post(`${api}/__test/link-profile?email=reporter@example.test`);
+  const reporter = await browser.newPage(); await reporter.goto(`/ar/reset-password#token=${reporterToken}`);
+  await reporter.getByLabel(ar.recovery.reset.newPassword, { exact: true }).fill("a-new-synthetic-pass"); await reporter.getByLabel(ar.recovery.reset.repeatPassword, { exact: true }).fill("a-new-synthetic-pass");
+  await reporter.getByRole("button", { name: ar.recovery.reset.submit }).click(); await reporter.getByLabel(ar.recovery.reset.code).fill("123456");
+  await reporter.getByRole("button", { name: ar.recovery.reset.confirm }).click(); await expect(reporter).toHaveURL(/\/ar\/my-materials$/); await reporter.close();
 });

@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { browserApi } from "@/lib/browser-api";
+import { homePage, type HomePage } from "@/lib/home-page";
 import { messages, type Locale } from "@/lib/i18n";
 import { cleanToken, groupSecret, passwordMin, tokenFromHash, validPassword, validToken } from "@/lib/invite-policy";
 import { PublicFrame } from "../public-frame";
@@ -15,7 +17,7 @@ function linkToken() {
   return captured;
 }
 const still = () => () => {};
-async function post(path: "recovery/complete" | "totp/confirm", body: unknown) {
+async function post(path: "recovery/check" | "recovery/complete" | "totp/confirm", body: unknown) {
   const response = await fetch(`/api/bff/auth/${path}`, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error", headers: { "Content-Type": "application/json", "X-Requested-With": "post-history-web" }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json().catch(() => ({})) as { code?: string; totp_enrollment?: Enrollment } };
 }
@@ -25,18 +27,32 @@ async function post(path: "recovery/complete" | "totp/confirm", body: unknown) {
  * تطبيق المصادقة (TOTP) وهو إلزامي. الرمز من جزء الرابط بعد `#` ويُمحى من شريط العنوان، أو يُلصق في حقله؛ ولا يُحفظ في أي تخزين.
  * اسم المؤسسة والدور والبريد لا تُعرض: قراءة الدعوة برمزها ليست في العقد (فجوة، ADR 0103)، فالصفحة «عيّن كلمة المرور» وحدها.
  * `kind="reset"` صفحة إعادة التعيين (ADR 0107، 0108) بالخطوتين نفسيهما ونقطتيهما: رابط مدير النظام أو المشرف رمزٌ كرمز الدعوة، على الوجه
- * الفاتح، وبعدها إلى الوارد (والمشتري يُحال منه إلى المتجر).
+ * الفاتح. بعد التأكيد إلى صفحة الدور (`homePage`، كالدخول): «موادي» للمراسل، والصرف للمالية، والمتجر للمشتري.
+ * الرابط يبقى صالحًا حتى التأكيد (ملحق ADR 0107): رمز الرابط يُفحص عند الفتح فلا يُعرض نموذج كلمة المرور لرابط لا يصلح، وإعادة فتحه قبل
+ * التأكيد تبدأ الخطوتين من أولهما بسرّ جديد.
  */
 export function InviteAccept({ locale, kind = "invite" }: { locale: Locale; kind?: "invite" | "reset" }) {
   const m = messages[locale], t: typeof m.store.invite = kind === "reset" ? m.recovery.reset : m.store.invite, other = locale === "ar" ? "en" : "ar", reset = kind === "reset";
   const fromLink = useSyncExternalStore(still, linkToken, () => null), [typed, setTyped] = useState(""), [spent, setSpent] = useState(false);
   const linked = !!fromLink && !spent, token = linked ? fromLink! : typed, setToken = (value: string) => { setTyped(value); if (!value) setSpent(true); };
   const [step, setStep] = useState<Step>("password"), [password, setPassword] = useState(""), [repeat, setRepeat] = useState("");
+  const [probe, setProbe] = useState<"pending" | "done">("pending");
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null), [code, setCode] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [checked, setChecked] = useState(false);
   // الرمز وبيانات الربط في ذاكرة الصفحة وحدها؛ تُنسى عند المغادرة.
   useEffect(() => () => { captured = undefined; }, []);
-  // خطوة الربط: السرّ يُعرض مرة واحدة والرابط استُهلك، فمغادرة الصفحة قبل التأكيد تقفل الحساب حتى رابط جديد. المتصفح يسأل قبل الإغلاق
-  // أو إعادة التحميل؛ والانتقال بعد التأكيد الناجح لا يسأل.
+  // رمز الرابط يُفحص عند الفتح: الرابط الذي لا يصلح يُقال له ذلك قبل أن يُكتب شيء. حدّ المعدّل وتعذّر الخادم لا يُقال عنهما «غير صالح»،
+  // فيُعرض النموذج كما كان ويحكم الإكمال. الرمز المكتوب يدويًا يُفحص عند الإرسال.
+  useEffect(() => {
+    if (!fromLink) return;
+    let live = true;
+    void post("recovery/check", { reset_token: fromLink }).then(result => {
+      if (!live) return;
+      if (result.status === 401) { setSpent(true); setStep(current => current === "password" ? "invalid" : current); }
+    }).catch(() => {}).finally(() => { if (live) setProbe("done"); });
+    return () => { live = false; };
+  }, [fromLink]);
+  // خطوة الربط: السرّ يُعرض مرة واحدة. مغادرة الصفحة قبل التأكيد لا تقفل الحساب (الرابط نفسه يعيد الخطوتين بسرّ جديد)، لكنها تضيّع
+  // ما أُضيف إلى تطبيق المصادقة، فالمتصفح يسأل قبل الإغلاق أو إعادة التحميل؛ والانتقال بعد التأكيد الناجح لا يسأل.
   const confirmed = useRef(false), linking = step === "totp" && !!enrollment;
   useEffect(() => {
     if (!linking) return;
@@ -65,14 +81,17 @@ export function InviteAccept({ locale, kind = "invite" }: { locale: Locale; kind
       if (result.status === 200) {
         confirmed.current = true; setEnrollment(null);
         if ("BroadcastChannel" in window) { const channel = new BroadcastChannel("web-session"); channel.postMessage("signed-in"); channel.close(); }
-        window.location.replace(`/${locale}/${reset ? "inbox" : "store"}`); return;
+        // صفحة الدور كما بعد الدخول (homePage)، وتعذّر القراءة يعيد إلى ما كان
+        let page: HomePage = reset ? "inbox" : "store";
+        try { const me = await browserApi().GET("/auth/me"); if (me.response.ok && me.data) page = homePage(me.data); } catch { /* ما كان */ }
+        window.location.replace(`/${locale}/${page}`); return;
       }
       setCode("");
       if (result.status === 401 && result.body.code === "session_revoked") { setEnrollment(null); setStep("expired"); return; }
       setError(result.status === 401 ? t.codeWrong : result.status === 429 ? t.tooMany : m.error);
     } catch { setError(m.error); } finally { setBusy(false); }
   }
-  const lost = step === "invalid" || step === "expired";
+  const lost = step === "invalid" || step === "expired", checking = linked && probe === "pending" && step === "password";
   return <PublicFrame locale={locale} switchHref={`/${other}/${reset ? "reset-password" : "invite"}`} label={`${m.brand} · ${m.product}`} mode={reset ? undefined : "dark"}>
     <main className="public-main invite-main" dir={locale === "ar" ? "rtl" : "ltr"} lang={locale}>
       <section className="card invite-card" aria-labelledby="invite-title" data-testid={kind} data-step={step}>
@@ -81,7 +100,7 @@ export function InviteAccept({ locale, kind = "invite" }: { locale: Locale; kind
           <h1 id="invite-title">{step === "invalid" ? t.invalidTitle : t.expiredTitle}</h1>
           <p className="muted">{step === "invalid" ? t.invalidBody : t.expiredBody}</p>
           <Link prefetch={false} className="button secondary" href={`/${locale}/login`}>{t.signIn}</Link>
-        </div> : <>
+        </div> : checking ? <p className="muted" role="status" data-testid={`${kind}-checking`}>{t.checking}</p> : <>
           <p className="invite-badge"><Icon name={reset ? "key" : "store"} size={14} />{t.badge}</p>
           <h1 id="invite-title">{step === "password" ? t.title : t.totpTitle}</h1>
           <p className="muted">{step === "password" ? t.lead : t.totpLead}</p>
