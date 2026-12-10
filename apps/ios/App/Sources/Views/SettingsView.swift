@@ -23,6 +23,11 @@ struct SettingsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: VL.Space.s6) {
                 section("settings.account") {
+                    // حساب بلا دور مراسل: سطر صغير هنا بدل الملاحظة الكبيرة التي كانت في الرئيسية (ADR 0125).
+                    if !app.canSend {
+                        Label { Text(key: SendAccess.notReporterKey) } icon: { Image(systemName: "info.circle") }
+                            .vlText(.caption).foregroundStyle(Color.vl.textSecondary)
+                    }
                     VStack(alignment: .leading, spacing: VL.Space.s3) {
                         row("material.displayName") {
                             Picker(selection: displayMode) {

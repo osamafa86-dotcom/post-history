@@ -9,6 +9,8 @@ import UploadCore
 /// الزمني. لا إحداثيات ولا اسم مصدر، ولا مشاركة ولا تصدير.
 struct MaterialDetailView: View {
     let materialId: UUID
+    /// فُتحت من بطاقة في المكتبة (ADR 0125): الفيديو يعمل فورًا بالصوت لأن المستخدم لمس، إلا الحسّاسة وما لا ملف له (`LibraryTap`).
+    var autoplay = false
 
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var model: MyMaterialsModel
@@ -29,6 +31,8 @@ struct MaterialDetailView: View {
     @State private var trackFilter: MaterialStatus.Track?
     /// آخر نسخة معروفة: تحديث المعرض يعيد القائمة إلى صفحتها الأولى، فلا تختفي مادة من صفحة أبعد وهي مفتوحة.
     @State private var snapshot: PostHistoryAPI.Material?
+    /// قرار التشغيل الفوري يُتخذ مرة واحدة حين تُعرف المادة: مشتق يجهز بعد ذلك لا يبدأ وحده.
+    @State private var autoplayDecided = false
 
     private var material: PostHistoryAPI.Material? { model.items.first { $0.id == materialId } ?? snapshot }
 
@@ -96,7 +100,10 @@ struct MaterialDetailView: View {
                 await load()
             }
         }
-        .onChange(of: playbackRequest, initial: true) { _, request in configurePlayer(request) }
+        .onChange(of: playbackRequest, initial: true) { _, request in
+            configurePlayer(request)
+            startIfOpenedToPlay()
+        }
         .onChange(of: localDuration) { _, _ in configurePlayer(playbackRequest) }
         .onChange(of: scenePhase) { _, phase in if phase != .active { player.pause() } }
         // ملء الشاشة غطاء فوق التفاصيل: لا يوقف التشغيل؛ مغادرة التفاصيل توقفه وتمحو الرابط.
@@ -111,6 +118,15 @@ struct MaterialDetailView: View {
         if let fresh = await model.reload(materialId) { snapshot = fresh }
         loadFailed = material == nil
         await model.loadTimeline(materialId)
+    }
+
+    /// من المكتبة: يبدأ الفيديو فورًا مرة واحدة حين تُعرف المادة ومصدرها. الحسّاسة تبقى تحت غطائها حتى «تشغيل» صريح، وما لا ملف
+    /// له تبقى تفاصيله كما هي، والصورة تظهر وحدها في أعلى التفاصيل.
+    private func startIfOpenedToPlay() {
+        guard autoplay, !autoplayDecided, let m = material else { return }
+        autoplayDecided = true
+        let kind = MaterialMedia.kind(of: m, localMimeType: local?.mimeType)
+        if LibraryTap.autoplays(m, kind: kind, source: playbackSource) { player.play() }
     }
 
     private func configurePlayer(_ request: PlaybackRequest) {

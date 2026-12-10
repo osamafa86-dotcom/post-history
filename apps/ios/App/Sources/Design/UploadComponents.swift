@@ -423,13 +423,17 @@ struct MediaCard: View {
     let status: MaterialStatus
     var sensitive = false
     var title: String?
+    /// العرض ÷ الارتفاع: 9:16 في الشبكات، و4:5 في صفوف الرئيسية وشبكة «الكل» (ADR 0125).
+    var aspect: CGFloat = 9 / 16
+    /// الحالات الثلاث سطرًا لكلٍّ بلا التفاف (صفوف الرئيسية)، وتبقى ثلاث شارات مستقلة.
+    var compactStates = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: VL.Space.s2) {
             // الإطار 9:16 بعرض العمود يحدّد المقاس، والصورة فوقه تملؤه ثم تُقصّ عليه: صورة `scaledToFill` داخل `ZStack` كانت تكبّر
             // الإطار نفسه فوق عرض العمود، فتغطي البطاقة جارتها ويخرج الصف عن الشاشة (بناء 19).
             Color.vl.bgSunken
-                .aspectRatio(9 / 16, contentMode: .fit)
+                .aspectRatio(aspect, contentMode: .fit)
                 .overlay {
                     if let thumbnail {
                         // الحسّاسة مموّهة تحت علامتها (07c) ولو كانت من الهاتف؛ تُكشف في التفاصيل بلمسة المراسل وحدها.
@@ -461,6 +465,7 @@ struct MediaCard: View {
                 StateBadge(labelKey: "media.sensitive", tone: .warn, systemImage: "shield")
             }
             ThreeStateBadges(status: status)
+                .lineLimit(compactStates ? 1 : nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
