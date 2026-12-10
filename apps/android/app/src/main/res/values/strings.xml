@@ -94,6 +94,7 @@
     <string name="notif_progress_title">رفع المواد</string>
     <string name="notif_progress_waiting">بانتظار الشبكة…</string>
     <string name="notif_progress_plain">جارٍ الرفع…</string>
+    <string name="notif_progress_wifi">بانتظار Wi‑Fi لإكمال الرفع…</string>
     <string name="notif_progress_text">الملف %1$d من %2$d — %3$d٪</string>
     <string name="notif_received_title">تم الاستلام بنجاح</string>
     <string name="notif_received_text">رقم الإيصال %1$s</string>
