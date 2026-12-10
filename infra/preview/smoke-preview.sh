@@ -14,6 +14,8 @@
 # ثم مادة مقبولة تحريريًا بمقطعها الاصطناعي ونسختها الخفيفة: حارس القرص لكل نسخة (حجم الأصل + 1 GiB فوق الحد الأدنى)، ونسخة
 # عمودية بالوسم وبلا مكان تصير ready ويُقرأ ملفها برابط موقّع عبر الحافة video/mp4 بمقاس 1080×1920 وBT.709 بلا الوسوم المزروعة
 # ولا العنوان، وسطر لا يتّسع يصير failed بـ title_overflow، وسجل media-render بلا عنوان ولا مكان.
+# ومزوّد الدفع التجريبي (ADR 0032، ملحق ADR 0023 بتاريخ 2026-12-10): .env جديد بلا مزوّد (none)، و--add-payments يضيف المزوّد وسره
+# وحدهما، والخادم يقلع بالمزوّد الذي في .env، والحافة تمرر /sandbox/checkout/ إليه (مرجع مجهول 404 منه) ولا تمرر إشعار الدفع.
 # ومع --media-json: ذروة ذاكرة العامل وزمن المعالج والزمن الكلي والقرص لمقطع اصطناعي 60 ث لكل ملف تعريف (ملف قياس لكل منها)،
 # ومثلها لـ media-render على نسخة عمودية من المقطع نفسه، وللنسختين على المقطع القصير.
 set -euo pipefail
@@ -98,6 +100,25 @@ if [ "$created_env" = 1 ]; then
   openssl x509 -in "$HERE/tls/media.crt" -noout -checkhost "$DOMAIN" | grep -q "does match" || fail "the edge certificate is not for the preview's own name"
   [ ! -e "$HERE/tls/ca.key" ] && [ -z "$(find "$HERE/tls" -mindepth 1 ! -name ca.crt ! -name 'api.*' ! -name 'media.*')" ] || fail "an authority key or a work file is left in tls/"
   echo "gen-env.sh --add-media-tls: issues the edge certificate for the preview's own name on an older tls/, keeps the API's chain, leaves no authority key, and is repeatable: ok"
+  # The sandbox payment provider is opt-in (ADR 0032; addendum to ADR 0023, 2026-12-10): a fresh .env names no provider and the API
+  # gets none; --add-payments adds the provider and its signing secret alone. The rest of this run is on the sandbox provider.
+  # Output captured, then matched: the option prints two lines, and grep -q leaving at the first would break the pipe (pipefail).
+  PAY_KEYS='^(PAYMENT_PROVIDER|SANDBOX_WEBHOOK_SECRET)='
+  if grep -qE "$PAY_KEYS" "$HERE/.env"; then fail "a fresh .env names a payment provider (the default must stay none)"; fi
+  api_provider() { "${C[@]}" config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["api"]["environment"]["PAYMENT_PROVIDER"])'; }
+  [ "$(api_provider)" = none ] || fail "with no provider in .env the API is not given PAYMENT_PROVIDER=none"
+  kept="$(sha256sum < "$HERE/.env")"
+  pay_out="$("$HERE/gen-env.sh" --add-payments)" || fail "gen-env.sh --add-payments failed"
+  grep -q "2 added" <<<"$pay_out" || fail "gen-env.sh --add-payments did not add the two payment keys"
+  pay_again="$("$HERE/gen-env.sh" --add-payments)" || fail "gen-env.sh --add-payments failed the second time"
+  grep -q "0 added" <<<"$pay_again" || fail "gen-env.sh --add-payments is not repeatable"
+  [ "$(grep -vE "$PAY_KEYS" "$HERE/.env" | sha256sum)" = "$kept" ] || fail "gen-env.sh --add-payments changed a key it does not own"
+  pay_secret="$(val SANDBOX_WEBHOOK_SECRET)"
+  [ "${#pay_secret}" -ge 32 ] && [ "${#pay_secret}" -le 128 ] || fail "gen-env.sh --add-payments wrote a signing secret outside 32..128 characters"
+  if grep -qF "$pay_secret" <<<"$pay_out$pay_again"; then fail "gen-env.sh --add-payments printed the signing secret"; fi
+  [ "$(api_provider)" = sandbox ] || fail "after --add-payments the API is not given PAYMENT_PROVIDER=sandbox"
+  [ "$(stat -c %a "$HERE/.env")" = 600 ] || fail ".env is not 0600 after --add-payments"
+  echo "gen-env.sh --add-payments: a fresh .env names no provider (none), the option adds the sandbox provider and its secret alone, does not print the secret, and is repeatable: ok"
 fi
 
 # Synthetic media only (CLAUDE.md §5): a short clip carrying planted location, device and title tags (a coordinate built at
@@ -296,7 +317,7 @@ echo "public /v1 reaches the API over a network of its own, from an address that
 
 # A probe on deploy_default, as the server's Caddy: the API image's node, no other image.
 probe() { docker run --rm -i --network deploy_default -v "$work:/clip:ro" -e DOMAIN -e EMAIL -e PASSWORD -e MARK -e GPS -e MATERIAL \
-  -e CLIP -e CLIP_MIME --entrypoint node post-history-preview-api:latest --input-type=module -; }
+  -e CLIP -e CLIP_MIME -e PAY_REF --entrypoint node post-history-preview-api:latest --input-type=module -; }
 "${C[@]}" exec -T api node -e "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))" \
   || fail "API /health is not 200"
 echo "API /health 200: ok"
@@ -504,6 +525,62 @@ echo "the edge reaches its own upstreams, not same-named containers on deploy_de
 MATERIAL="$(sed -n 's/^MATERIAL=//p' <<<"$out")"
 [ -n "$MATERIAL" ] || fail "the first upload printed no material"
 export MATERIAL
+
+# ---- Sandbox payment provider (ADR 0032; addendum to ADR 0023, 2026-12-10) ----
+# The API runs the provider .env names (none when it names nothing), and under NODE_ENV=production it accepts the sandbox one by
+# the two stage flags fixed in compose alone. With it, the checkout page, the way back to the order and the one origin the web
+# may send a buyer to are all the preview's own origin.
+pay_provider="$(val PAYMENT_PROVIDER)"; pay_provider="${pay_provider:-none}"
+case "$pay_provider" in none|sandbox) ;; *) fail "PAYMENT_PROVIDER in .env is neither none nor sandbox (a real provider needs its ADR first)" ;; esac
+aenv="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$api_id")"
+grep -qx "PAYMENT_PROVIDER=$pay_provider" <<<"$aenv" || fail "the API does not run the payment provider .env names ($pay_provider)"
+grep -qx 'DEPLOY_STAGE=trial' <<<"$aenv" && grep -qx 'PAYMENT_SANDBOX_ALLOWED=1' <<<"$aenv" && grep -qx 'NODE_ENV=production' <<<"$aenv" \
+  || fail "the API does not run with the stage flags fixed in compose"
+if [ "$pay_provider" = sandbox ]; then
+  grep -qxF "SANDBOX_CHECKOUT_BASE_URL=https://$DOMAIN" <<<"$aenv" || fail "the API's checkout links are not on the preview's own origin"
+  grep -qxF "SANDBOX_RETURN_URL=https://$DOMAIN/{locale}/store/orders/{order_id}?returned=1" <<<"$aenv" \
+    || fail "the API does not return the buyer to the order in their locale"
+  wenv="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${C[@]}" ps -q web-app)")"
+  grep -qxF "WEB_CHECKOUT_ORIGINS=https://$DOMAIN" <<<"$wenv" || fail "the web does not allow the checkout page on the preview's own origin"
+fi
+unset aenv wenv
+# The edge sends /sandbox/checkout/ to the API and nothing else of the provider's: an unknown reference (a random one) is the API's
+# own 404 for the page and for a result button, as JSON with no page banner, and the API logs both. The signed notification
+# never leaves the API, so its path and the refund confirmation's are not routed: the web application answers them, and the API
+# logs neither.
+PAY_REF="unknown-$(openssl rand -hex 6)"
+out="$(DOMAIN="$DOMAIN" PAY_REF="$PAY_REF" probe <<'JS'
+import http from "node:http";
+const host = process.env.DOMAIN, ref = process.env.PAY_REF;
+const say = (m) => console.log(m), die = (m) => { console.log(`FAIL ${m}`); process.exit(1); };
+const req = (method, path) => new Promise((resolve) => {
+  const q = http.request({ host: "lib-web", port: 8080, path, method, timeout: 15000, headers: { host, "content-length": 0 } }, (r) => {
+    let d = ""; r.on("data", (c) => (d += c)); r.on("end", () => resolve({ status: r.statusCode, headers: r.headers, body: d }));
+  });
+  q.on("error", (e) => resolve({ status: 0, headers: {}, body: String(e) }));
+  q.end();
+});
+const fromApi = (r) => r.status === 404 && /json/.test(r.headers["content-type"] ?? "") && r.body.trimStart().startsWith("{") && !r.body.includes("ph-preview-note");
+for (const [method, path] of [["GET", `/sandbox/checkout/${ref}`], ["POST", `/sandbox/checkout/${ref}/succeeded?return=1`]]) {
+  const r = await req(method, path);
+  if (!fromApi(r)) die(`${method} ${path.split("?")[0]} through the edge: ${r.status} ${r.headers["content-type"] ?? ""} (want the API's own 404)`);
+  if (!/noindex/.test(r.headers["x-robots-tag"] ?? "")) die(`no X-Robots-Tag on ${method} /sandbox/checkout/`);
+}
+say("the edge sends /sandbox/checkout/ to the API (an unknown reference is the API's own 404, page and result button): ok");
+for (const path of [`/payments/webhooks/${ref}`, `/sandbox/refunds/${ref}/succeeded`]) {
+  const r = await req("POST", path);
+  if (r.status === 0 || /json/.test(r.headers["content-type"] ?? "")) die(`POST ${path} through the edge: ${r.status} ${r.headers["content-type"] ?? ""} (want the web application's answer, not the API's)`);
+}
+JS
+)" || { echo "$out"; fail "the sandbox checkout page through the edge"; }
+echo "$out"
+api_log="$("${C[@]}" logs --no-color api 2>&1)"
+for path in "/sandbox/checkout/$PAY_REF" "/sandbox/checkout/$PAY_REF/succeeded"; do
+  grep -qF "\"path\":\"$path\"" <<<"$api_log" || fail "the API did not log ${path/$PAY_REF/<ref>} sent through the edge"
+done
+if grep -qF -e "/payments/webhooks/$PAY_REF" -e "/sandbox/refunds/$PAY_REF" <<<"$api_log"; then fail "the edge routes the payment webhook or the refund confirmation to the API"; fi
+unset api_log
+echo "payment provider '$pay_provider' as .env names it, the stage flags fixed in compose, and the webhook and refund paths not routed at the edge: ok"
 
 # ---- Media worker (ADR 0092) ----
 rid="$("${C[@]}" ps -q redis)"
@@ -1095,6 +1172,9 @@ for k in POSTGRES_PASSWORD REDIS_PASSWORD S3_SECRET_KEY JWT_SECRET PREVIEW_REPOR
          MEDIA_WORKER_TOKEN S3_MEDIA_SECRET_KEY S3_RENDER_SECRET_KEY S3_TUSD_SECRET_KEY S3_API_SECRET_KEY; do
   if grep -qF "$(val "$k")" <<<"$logs"; then fail "$k appears in a container log"; fi
 done
+# The sandbox provider's signing secret, when .env has one (it is empty with no provider).
+pay_secret="$(val SANDBOX_WEBHOOK_SECRET)"
+if [ -n "$pay_secret" ] && grep -qF "$pay_secret" <<<"$logs"; then fail "SANDBOX_WEBHOOK_SECRET appears in a container log"; fi
 echo "no secret in the logs: ok"
 
 if [ -n "$JSON" ]; then

@@ -5,7 +5,8 @@
 #   ./gen-env.sh            # مرة: .env بأسرار عشوائية وشهادة داخلية في tls/، لا يطبع شيئًا سريًا
 #                           # (.env قائم: --add-upload لمفاتيح الرفع، و--add-media لمفاتيح عامل الوسائط، و--add-render
 #                           # لمستخدم media-render في MinIO وعنوانه، و--add-storage لمستخدمي tusd والخادم في MinIO،
-#                           # و--add-media-tls لشهادة الحافة باسم المعاينة نفسه: tls/ قائم من قبل معاينات الويب)
+#                           # و--add-media-tls لشهادة الحافة باسم المعاينة نفسه: tls/ قائم من قبل معاينات الويب،
+#                           # و--add-payments اختياري: المزوّد التجريبي للدفع، بلاه يبقى الخادم على none ولا شراء)
 #   ./fetch-images.sh       # الصور الأربع من الإصدار preview-latest (تُتحقق ببصمة sha256 أولًا) ثم docker load
 #   docker compose -f docker-compose.preview.yml up -d --wait
 #   ./seed-preview.sh       # مرة: حسابات تجريبية ومواد اصطناعية؛ كلمات السر في .env لا في المخرج
@@ -219,6 +220,17 @@ services:
       # Web passkeys (ADR 0107, 0108) for the preview's own origin alone; the domain comes from .env, never the repository.
       WEBAUTHN_RP_ID: ${PREVIEW_DOMAIN}
       WEBAUTHN_ORIGINS: https://${PREVIEW_DOMAIN}
+      # مزوّد الدفع التجريبي (ADR 0032؛ ملحق ADR 0023 بتاريخ 2026-12-10): المعاينة NODE_ENV=production، والخادم لا يقبل sandbox فيها
+      # إلا بالعلمين الثابتين هنا وحدهما (لا من .env). trial هي قيمة الإعداد لمرحلة منشورة غير الإنتاج، ولا تجعل المعاينة تجربة
+      # ميدانية. PAYMENT_PROVIDER من .env: none افتراضيًا (لا شراء)، أو sandbox مع سر التوقيع (gen-env.sh --add-payments). لا مال
+      # حقيقي، ومزوّد آخر لا يقلع به الخادم هنا (مفاتيحه لا تُمرَّر).
+      DEPLOY_STAGE: trial
+      PAYMENT_SANDBOX_ALLOWED: "1"
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-none}
+      SANDBOX_WEBHOOK_SECRET: ${SANDBOX_WEBHOOK_SECRET:-}
+      # صفحة الدفع على أصل المعاينة نفسه: الحافة تمرر /sandbox/checkout/ إلى الخادم (edge/edge.conf.in)، والإشعار الموقّع يمر
+      # داخل الخادم. ثابت هنا من PREVIEW_DOMAIN، لا من .env.
+      SANDBOX_CHECKOUT_BASE_URL: https://${PREVIEW_DOMAIN}
       # العودة من صفحة الدفع إلى طلب المشتري بلغته (ADR 0032، ملحق 2026-11-03) حين يُفعَّل مزوّد دفع؛ بلا مزوّد لا أثر له.
       SANDBOX_RETURN_URL: https://${PREVIEW_DOMAIN}/{locale}/store/orders/{order_id}?returned=1
     healthcheck:
@@ -262,6 +274,9 @@ services:
       # Derived files in the workspace (addendum to ADR 0092): the BFF reads the link the API signed for the preview's own
       # origin, and that name resolves here to the edge's listener on the internal network (alias on "web"), not to the internet.
       WEB_MEDIA_ORIGINS: https://${PREVIEW_DOMAIN}
+      # صفحة الدفع المستضافة (ADR 0032؛ ملحق ADR 0023 بتاريخ 2026-12-10): الـBFF لا يسلّم المتصفح رابط دفع خارج هذا الأصل (502)،
+      # وهو أصل المعاينة نفسه حيث تمرر الحافة صفحة المزوّد التجريبي. ثابت هنا؛ بلا مزوّد لا يصدر الخادم رابطًا فلا أثر له.
+      WEB_CHECKOUT_ORIGINS: https://${PREVIEW_DOMAIN}
       # Privacy-policy contact email: read at request time, set in .env only (never in the repository); empty keeps the page banner.
       PRIVACY_CONTACT_EMAIL: ${PRIVACY_CONTACT_EMAIL:-}
     volumes:
