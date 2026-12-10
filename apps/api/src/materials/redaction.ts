@@ -28,3 +28,17 @@ export function redactDynamicFields(
   if (!form) return { fields: {}, redacted: Object.keys(values), disclosed: [] };
   return { fields, redacted, disclosed };
 }
+
+/**
+ * مفاتيح الحقول المحجوبة عن صاحب هذه الصلاحيات بالقاعدة نفسها أعلاه. في التعديل تُحمل قيمها من المخزن كما هي ولا تُقبل من المستدعي
+ * (ملحق ADR SEC-03 بتاريخ 2026-12-10): من لا يقرأ الحقل لا يمحوه ولا يكتبه. بلا نسخة النموذج يُعدّ كل مفتاح مخزن محجوبًا كما في القراءة.
+ */
+export function hiddenFieldKeys(form: UploadForm | undefined, stored: Record<string, unknown>, permissions: ReadonlySet<Permission>): string[] {
+  if (!form) return Object.keys(stored);
+  return form.fields
+    .filter((f) => {
+      const needed: Permission | undefined = f.type === 'location' ? 'sensitive_location:read' : f.sensitive ? 'protected_source:read' : undefined;
+      return needed !== undefined && !permissions.has(needed);
+    })
+    .map((f) => f.key);
+}
