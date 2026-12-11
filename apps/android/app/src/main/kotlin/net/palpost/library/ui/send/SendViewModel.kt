@@ -95,8 +95,8 @@ data class SendUiState(
     val places: PlaceDirectory? = null,
     val priority: Priority = Priority.normal,
     /**
-     * A draft saved before ADR 0126 with all three answers given: the reporter's own statement, sent as it was. Never shown or
-     * asked; null for every new send, whose request leaves `sensitivity` out («not stated»).
+     * A draft saved before ADR 0126 that holds the reporter's answer: sent as stated («yes» with its flags, «no» as all false;
+     * coordinator's decision 2026-12-11). Never shown or asked; null for every new send, whose request leaves `sensitivity` out.
      */
     val statedSensitivity: Sensitivity? = null,
     val displayMode: DisplayName.Mode = DisplayName.Mode.real_name,
@@ -214,7 +214,7 @@ class SendViewModel(
                 editingPlace = s.places == null || PlaceRules.check(s.places, d.governorate, d.city) != null,
                 typingArea = d.city.isNotBlank() && s.places?.isListedArea(d.governorate, d.city) != true,
                 priority = Priority.entries.firstOrNull { it.value == d.priority } ?: Priority.normal,
-                statedSensitivity = MaterialRequests.statedFromDraft(d.minors, d.injured, d.graphic),
+                statedSensitivity = MaterialRequests.statedFromDraft(d.gate, d.minors, d.injured, d.graphic),
                 displayMode = DisplayName.Mode.entries.firstOrNull { it.value == d.displayMode } ?: DisplayName.Mode.real_name, pseudonym = d.pseudonym,
                 values = d.values, originals = PickedFiles.stampKeys(d.files, materialIdempotencyKey, IdempotencyKey::generate),
             )
@@ -393,10 +393,10 @@ class SendViewModel(
         val attachmentKeys = s.form?.fields?.filter { it.type == UploadFormField.Type.attachment }?.map { it.key }?.toSet().orEmpty()
         val d = MaterialDraft(
             title = s.title, types = s.types.map { it.value }, governorate = s.governorate, city = s.city, priority = s.priority.value,
-            // Only an old draft's complete statement is kept; a new draft has none.
+            // Only an old draft's recorded answer is kept, as it will be sent; a new draft has none.
             minors = s.statedSensitivity?.minors, injured = s.statedSensitivity?.injured, graphic = s.statedSensitivity?.graphic,
             displayMode = s.displayMode.value, pseudonym = s.pseudonym, values = s.values.filterKeys { it !in attachmentKeys }, files = s.originals,
-            tags = s.tags,
+            tags = s.tags, gate = MaterialRequests.gateOf(s.statedSensitivity),
         )
         val sealed = sealedGps?.let { runCatching { container.sealer.sealString(it.encode()) }.getOrNull() }
         container.database.drafts().upsert(DraftEntity(id, s.title, d.toJson(), System.currentTimeMillis(), sealedGps = sealed, ownerAccount = container.scope.value.current))
@@ -451,7 +451,7 @@ class SendViewModel(
             createMaterial = { f ->
                 container.materialsApi.createMaterial(
                     f.materialKey!!,
-                    // No `sensitivity` («not stated», ADR 0126) unless an old draft carries the reporter's complete statement.
+                    // No `sensitivity` («not stated», ADR 0126) unless an old draft holds the reporter's recorded answer.
                     MaterialRequests.create(
                         title = titleOf(f), types = s.types, governorate = s.governorate, area = s.city, priority = s.priority,
                         displayName = DisplayName(mode = s.displayMode, pseudonym = s.pseudonym.trim().takeIf { s.displayMode == DisplayName.Mode.pseudonym }),
