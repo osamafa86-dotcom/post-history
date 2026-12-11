@@ -1,7 +1,6 @@
 package net.palpost.library.ui.material
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -91,41 +90,44 @@ class MaterialDraftTest {
     }
 
     @Test
-    fun `a v4 draft keeps its tags and each file's filming time, and asks nothing about sensitivity`() {
+    fun `a v4 draft keeps its tags and each file's filming time, and a new draft records no sensitivity answer`() {
         val d = MaterialDraft(
             title = "sample title", types = listOf("report"), governorate = "G", city = "C",
             files = listOf(PickedOriginal("content://media/picker/0/7", "a.mp4", 10, "video/mp4", materialKey = "k", capturedAtEpochMs = 1_793_000_000_000)),
             tags = listOf("\u0648\u0633\u0645", "tag"),
         )
-        val json = d.toJson()
-        val back = MaterialDraft.fromJson(json)!!
+        val back = MaterialDraft.fromJson(d.toJson())!!
         assertEquals(d, back)
         assertEquals(1_793_000_000_000, back.files.single().capturedAtEpochMs)
-        assertFalse("no gate is written any more", json.contains("\"gate\""))
+        assertNull(back.gate)
         assertNull(back.minors)
     }
 
     @Test
-    fun `a v3 draft saved with the old question still opens, keeping the reporter's answers`() {
+    fun `a v3 draft saved with the old question still opens with the reporter's answer, which a re-save keeps`() {
         val v3 = """{"v":3,"title":"t","tags":["tag"],"gate":"yes","types":["report"],"governorate":"G","city":"C","priority":"normal",
             "minors":true,"injured":false,"graphic":false,"displayMode":"real_name","pseudonym":"","values":{},
             "files":[{"uri":"content://x/1","name":"n","size":1,"mime":null,"shotAt":5}],"step":1}"""
         val d = MaterialDraft.fromJson(v3)!!
         assertEquals("t", d.title)
         assertEquals(listOf("tag"), d.tags)
+        assertEquals("yes", d.gate)
         assertEquals(Triple(true, false, false), Triple(d.minors, d.injured, d.graphic))
         assertEquals(5L, d.files.single().capturedAtEpochMs)
-        // Saved again as v4, the answers stay (they are the reporter's) and the gate goes.
         assertEquals(d, MaterialDraft.fromJson(d.toJson()))
+        val no = MaterialDraft.fromJson("""{"v":3,"gate":"no","minors":false,"injured":false,"graphic":false}""")!!
+        assertEquals("no", no.gate)
+        assertNull(MaterialDraft.fromJson("""{"v":3,"gate":"maybe"}""")!!.gate)
     }
 
     @Test
-    fun `a v2 draft opens with no tags`() {
+    fun `a v2 draft opens with no tags and its answers as given`() {
         val v2 = """{"v":2,"title":"t","types":["report"],"governorate":"G","city":"C","priority":"normal","minors":false,"injured":true,"graphic":null,
             "displayMode":"real_name","pseudonym":"","values":{},"files":[{"uri":"content://x/1","name":"n","size":1,"mime":null}],"step":2}"""
         val d = MaterialDraft.fromJson(v2)!!
         assertEquals(emptyList<String>(), d.tags)
-        assertNull(d.graphic)
+        assertNull(d.gate)
+        assertEquals(Triple(false, true, null), Triple(d.minors, d.injured, d.graphic))
         assertNull(d.files.single().capturedAtEpochMs)
     }
 }
