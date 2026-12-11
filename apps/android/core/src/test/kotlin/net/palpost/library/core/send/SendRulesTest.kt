@@ -5,6 +5,7 @@ import net.palpost.library.api.models.UploadForm
 import net.palpost.library.api.models.UploadFormField
 import net.palpost.library.api.models.FieldValidation
 import net.palpost.library.api.models.LocalizedText
+import net.palpost.library.core.places.PlaceDirectory
 import net.palpost.library.core.send.SendReadiness.Reason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,29 +14,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SendRulesTest {
+    private val places = PlaceDirectory.bundled()
+    private val jenin = "\u062c\u0646\u064a\u0646" // جنين
     private val ready = SendReadiness.Snapshot(
-        fileCount = 3, title = "A field title", titleMax = 74, typeCount = 1, tags = listOf("tag"), governorate = "G", city = "C",
-        sensitivity = SensitivityAnswers().answer(SensitivityGate.NO), form = FormState.READY,
+        fileCount = 3, title = "A field title", titleMax = 74, typeCount = 1, tags = listOf("tag"), governorate = jenin, city = "C",
+        places = places, form = FormState.READY,
     )
 
     @Test
-    fun `nothing missing means no reason`() {
+    fun `nothing missing means no reason, and there is no sensitivity question to answer`() {
         assertNull(SendReadiness.firstReason(ready))
+        assertFalse(Reason.entries.any { it.name.contains("SENSITIV") || it.name == "FOLLOWUPS" })
     }
 
     @Test
     fun `reasons follow the screen order`() {
-        val empty = SendReadiness.Snapshot(0, "", 74, typeCount = 0, tags = emptyList(), governorate = "", city = "", sensitivity = SensitivityAnswers(), form = FormState.LOADING)
+        val empty = SendReadiness.Snapshot(0, "", 74, typeCount = 0, tags = emptyList(), governorate = "", city = "", places = places, form = FormState.LOADING)
         assertEquals(
-            listOf(Reason.FILES, Reason.TITLE, Reason.TYPE, Reason.TAGS, Reason.PLACE, Reason.SENSITIVITY, Reason.FORM_LOADING),
+            listOf(Reason.FILES, Reason.TITLE, Reason.TYPE, Reason.TAGS, Reason.PLACE, Reason.FORM_LOADING),
             SendReadiness.reasons(empty),
         )
-        assertEquals(Reason.SENSITIVITY, SendReadiness.firstReason(ready.copy(sensitivity = SensitivityAnswers())))
-        assertEquals(Reason.FOLLOWUPS, SendReadiness.firstReason(ready.copy(sensitivity = SensitivityAnswers().answer(SensitivityGate.YES))))
         assertEquals(Reason.FORM_FIELDS, SendReadiness.firstReason(ready.copy(form = FormState.MISSING_FIELDS)))
         assertEquals(Reason.FORM_INVALID, SendReadiness.firstReason(ready.copy(form = FormState.INVALID_FIELDS)))
         assertEquals(Reason.FORM_UNAVAILABLE, SendReadiness.firstReason(ready.copy(form = FormState.UNAVAILABLE)))
         assertEquals(Reason.PSEUDONYM, SendReadiness.firstReason(ready.copy(pseudonymMissing = true)))
+    }
+
+    @Test
+    fun `the place must be a listed governorate with an area, typed or picked`() {
+        // A governorate typed before the list, or in English, stops the send until one of the sixteen is picked.
+        assertEquals(Reason.PLACE, SendReadiness.firstReason(ready.copy(governorate = "\u0631\u0627\u0645 \u0627\u0644\u0644\u0647"))) // رام الله
+        assertEquals(Reason.PLACE, SendReadiness.firstReason(ready.copy(governorate = "Jenin")))
+        assertEquals(Reason.PLACE, SendReadiness.firstReason(ready.copy(city = "  ")))
+        assertEquals(Reason.PLACE, SendReadiness.firstReason(ready.copy(city = "x".repeat(65))))
+        // An area the list misses, typed as free text, sends.
+        assertNull(SendReadiness.firstReason(ready.copy(city = "\u062e\u0631\u0628\u0629")))
+        assertNull(SendReadiness.firstReason(ready.copy(governorate = " $jenin ")))
+        assertEquals("the list is still loading", Reason.PLACE, SendReadiness.firstReason(ready.copy(places = null)))
     }
 
     @Test
@@ -53,35 +68,6 @@ class SendRulesTest {
         assertEquals(listOf(Reason.PENDING_TAG, Reason.TAGS), SendReadiness.reasons(ready.copy(tags = emptyList(), pendingTag = "x".repeat(41))))
         assertEquals(Reason.TAGS, SendReadiness.firstReason(ready.copy(tags = emptyList())))
         assertEquals(Reason.TAGS, SendReadiness.firstReason(ready.copy(tags = listOf("a", "a"))))
-    }
-
-    @Test
-    fun `no means all three false, yes asks the three with no preset answer`() {
-        val no = SensitivityAnswers().answer(SensitivityGate.NO)
-        assertEquals(SensitivityAnswers(SensitivityGate.NO, false, false, false), no)
-        assertEquals(false, no.sensitive)
-        val yes = no.answer(SensitivityGate.YES)
-        assertEquals(SensitivityAnswers(SensitivityGate.YES, null, null, null), yes)
-        assertTrue(yes.followupsShown)
-        assertNull(yes.sensitive)
-        val answered = yes.answer(SensitivityAnswers.Question.MINORS, true).answer(SensitivityAnswers.Question.INJURED, false).answer(SensitivityAnswers.Question.GRAPHIC, false)
-        assertTrue(answered.complete)
-        assertEquals(true, answered.sensitive)
-    }
-
-    @Test
-    fun `tapping the selected answer changes nothing, and a follow-up pins yes`() {
-        val partial = SensitivityAnswers().answer(SensitivityGate.YES).answer(SensitivityAnswers.Question.MINORS, false)
-        assertEquals(partial, partial.answer(SensitivityGate.YES))
-        // A four-step draft with partial answers stays «Yes» with its answers, never collapses to «No».
-        val legacy = SensitivityAnswers(null, false, null, null)
-        assertEquals(SensitivityGate.YES, legacy.effectiveGate)
-        assertEquals(legacy.copy(gate = SensitivityGate.YES), legacy.answer(SensitivityGate.YES))
-        assertEquals(SensitivityGate.NO, SensitivityAnswers(null, false, false, false).effectiveGate)
-        assertNull(SensitivityAnswers().effectiveGate)
-        val pinned = SensitivityAnswers(SensitivityGate.YES, false, false, null).answer(SensitivityAnswers.Question.GRAPHIC, false)
-        assertEquals(SensitivityGate.YES, pinned.effectiveGate)
-        assertEquals(false, pinned.sensitive)
     }
 
     private fun field(key: String, required: Boolean, validation: FieldValidation? = null) =

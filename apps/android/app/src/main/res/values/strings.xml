@@ -117,7 +117,7 @@
 
     <!-- مادة جديدة -->
     <string name="material_governorate">المحافظة</string>
-    <string name="material_city">المدينة أو البلدة</string>
+    <string name="material_city">المنطقة</string>
     <string name="material_pseudonym">الاسم المستعار</string>
 
     <!-- قائمة الرفع -->
@@ -421,13 +421,26 @@
     <string name="send_tag_limit">يكفي 12 وسمًا للإرسالة.</string>
     <string name="send_tag_duplicate">هذا الوسم مضاف من قبل.</string>
     <string name="send_place_remembered">من آخر إرسال</string>
-    <string name="send_place_empty">أضف المحافظة والمدينة</string>
+    <string name="send_place_empty">أضف المحافظة والمنطقة</string>
     <string name="send_place_edit">تعديل المكان</string>
+    <string name="place_governorate_choose">اختر المحافظة</string>
+    <string name="place_area_choose">اختر المنطقة</string>
+    <string name="place_area_needs_governorate">اختر المحافظة أولًا</string>
+    <string name="place_area_in">مناطق محافظة %1$s</string>
+    <string name="place_area_search">ابحث عن مدينة أو بلدة أو قرية أو مخيم</string>
+    <string name="place_area_none">لا نتيجة في قائمة هذه المحافظة</string>
+    <string name="place_area_other">غير موجودة في القائمة؟ اكتبها</string>
+    <string name="place_area_typed">اسم المنطقة</string>
+    <string name="place_area_typed_value">مكتوبة باليد</string>
+    <string name="place_area_too_long">اسم المنطقة أطول من %1$d حرفًا</string>
+    <string name="place_pick_again">المحافظة المحفوظة ليست من القائمة: اخترها من جديد</string>
+    <string name="place_region_west_bank">الضفة الغربية</string>
+    <string name="place_region_gaza_strip">قطاع غزة</string>
+    <string name="place_kind_city">مدينة</string>
+    <string name="place_kind_town">بلدة</string>
+    <string name="place_kind_village">قرية</string>
+    <string name="place_kind_camp">مخيم</string>
     <string name="send_urgent">عاجل</string>
-    <string name="send_sensitivity_q">هل تتضمن المواد قاصرين أو مصابين أو مشاهد صادمة؟</string>
-    <string name="send_sensitivity_minors">هل يظهر فيها قاصرون؟</string>
-    <string name="send_sensitivity_injured">هل يظهر فيها مصابون؟</string>
-    <string name="send_sensitivity_graphic">هل فيها مشاهد صادمة؟</string>
     <string name="send_form_required">حقول المكتب المطلوبة</string>
     <string name="send_more">المزيد</string>
     <string name="send_important">مهم</string>
@@ -438,9 +451,7 @@
     <string name="send_need_type">اختر نوع التغطية</string>
     <string name="send_need_pending_tag">الوسم المكتوب لا يُضاف: عدّله أو امسحه</string>
     <string name="send_need_tags">أضف وسمًا واحدًا على الأقل</string>
-    <string name="send_need_place">أضف المحافظة والمدينة</string>
-    <string name="send_need_sensitivity">أجب عن سؤال الحساسية</string>
-    <string name="send_need_followups">أجب عن الأسئلة الثلاثة</string>
+    <string name="send_need_place">اختر المحافظة والمنطقة</string>
     <string name="send_need_pseudonym">اكتب الاسم المستعار</string>
     <string name="send_need_form_fields">املأ حقول المكتب المطلوبة</string>
     <string name="send_need_form_invalid">صحّح القيمة المعلَّمة في حقول المكتب</string>
@@ -449,7 +460,7 @@
     <string name="replace_send">ارفع اللقطة البديلة</string>
     <string name="location_title">نحفظ موقع التصوير بأمان</string>
     <string name="location_body">يُرسل الموقع الدقيق مشفّرًا للأرشيف وحده، ولا يظهر لأحد في أي معاينة أو إشعار. يمكنك الرفض والإرسال بدونه.</string>
-    <string name="location_point_place">المحرّرون يرون المحافظة والمدينة فقط</string>
+    <string name="location_point_place">المحرّرون يرون المحافظة والمنطقة فقط</string>
     <string name="location_point_hidden">الإحداثيات لا تخرج في المعاينات ولا الإشعارات ولا المتجر</string>
     <string name="location_point_settings">يمكنك تغيير القرار من إعدادات الهاتف في أي وقت</string>
     <string name="location_allow">اسمح بالموقع</string>

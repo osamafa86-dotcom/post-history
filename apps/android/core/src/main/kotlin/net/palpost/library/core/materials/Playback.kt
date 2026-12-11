@@ -3,6 +3,7 @@ package net.palpost.library.core.materials
 import net.palpost.library.api.models.FileDownloadUrl
 import net.palpost.library.api.models.Material
 import net.palpost.library.api.models.MaterialFile
+import net.palpost.library.api.models.Sensitivity
 import net.palpost.library.core.upload.UploadState
 import java.net.URI
 
@@ -110,10 +111,13 @@ sealed interface PreviewSource {
 }
 
 /**
- * The material carries a «yes» to any of the three questions: no cloud preview in the gallery (07c, CLAUDE.md §5).
- * «Not stated» (`null`, ADR 0126) is no flag, so it is not veiled.
+ * A stated «yes» to any of the three flags. `null` is «not stated» (ADR 0126: the send screen no longer asks, the newsroom states it
+ * afterwards) and is not flagged: only flagged materials are veiled, or every new material in the library would be.
  */
-val Material.isSensitive: Boolean get() = sensitivity?.let { it.minors || it.injured || it.graphic } ?: false
+val Sensitivity?.flagged: Boolean get() = this != null && (minors || injured || graphic)
+
+/** The material is flagged sensitive: veiled, no autoplay, no cloud preview in the gallery (07c, CLAUDE.md §5). */
+val Material.isSensitive: Boolean get() = sensitivity.flagged
 
 object PlaybackSourcePolicy {
     /** The derivatives the contract gives a link for (`getMaterialFileDownloadUrl`); the original and the voice note are not. */
@@ -139,8 +143,9 @@ object PlaybackSourcePolicy {
     fun conceals(m: Material, revealed: Boolean): Boolean = m.isSensitive && !revealed
 
     /**
-     * An upload row on the phone: by [conceals] when the material is known from the server, else by the send's answer recorded at
-     * «Send», else concealed (a replacement shot or an earlier release's row before My materials loads): hiding is safer.
+     * An upload row on the phone: by [conceals] when the material is known from the server, else by what the send recorded at «Send»
+     * (`false` for a send without a stated «yes», ADR 0126), else concealed (a replacement shot or an earlier release's row before My
+     * materials loads): hiding is safer.
      */
     fun concealsUpload(material: Material?, batchSensitive: Boolean?): Boolean =
         if (material != null) conceals(material, revealed = false) else batchSensitive ?: true

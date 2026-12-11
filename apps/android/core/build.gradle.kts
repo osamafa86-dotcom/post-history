@@ -12,6 +12,17 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+// قائمة الأماكن (ADR 0126) تُضمَّن من ملف العقد نفسه وقت البناء، موردًا في هذه الوحدة يقرؤه التطبيق واختبارات JVM معًا
+// (`PlaceDirectory.bundled()`)، فيعمل الإرسال الأول دون اتصال؛ ثم يتجدّد من `GET /places` (`PlacesStore`). لا نسخة في المستودع.
+val bundlePlaces by tasks.registering(Sync::class) {
+    description = "Copies contracts/places/palestine.json into the module's resources: the app's offline places snapshot."
+    val snapshot = rootProject.layout.projectDirectory.file("../../contracts/places/palestine.json").asFile
+    from(snapshot) { into("net/palpost/library/core/places") }
+    into(layout.buildDirectory.dir("generated/places"))
+    doFirst { check(snapshot.isFile) { "The places snapshot needs contracts/places/palestine.json (missing: $snapshot)." } }
+}
+sourceSets.main { resources.srcDir(bundlePlaces) }
+
 dependencies {
     api(project(":api"))
     implementation(libs.tus.java.client)

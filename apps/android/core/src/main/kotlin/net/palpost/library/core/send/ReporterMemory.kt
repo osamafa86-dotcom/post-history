@@ -2,10 +2,11 @@ package net.palpost.library.core.send
 
 import com.squareup.moshi.Types
 import net.palpost.library.api.infrastructure.Serializer
+import net.palpost.library.core.places.PlaceDirectory
 
 /**
  * What the app remembers for the reporter between sends (reporter-v2.md «الإرسال»), as on iOS (`ReporterMemory`): the
- * governorate and city of the last send, the display name chosen in the settings (`real_name` by default), and the reporter's
+ * governorate and area (`city` on the wire) of the last send, the display name chosen in the settings (`real_name` by default), and the reporter's
  * earlier tags as suggestions (never copied into the next send). Tags are free text that may hold sensitive names (ADR 0086):
  * the file stays on the phone, out of backups, and the emergency wipe, sign-out and revocation erase it. Never coordinates.
  */
@@ -34,6 +35,16 @@ data class ReporterMemory(
         return copy(governorate = if (g.isNotEmpty() && c.isNotEmpty()) g else this.governorate, city = if (g.isNotEmpty() && c.isNotEmpty()) c else this.city, recentTags = merged)
     }
 
+    /**
+     * The place a new send starts with (ADR 0126): the remembered one when its governorate is one of the list's sixteen; a governorate
+     * typed before the list (or renamed since) is not carried over, and the reporter is asked to pick it again from the list.
+     */
+    fun recall(places: PlaceDirectory): PlaceRecall = when {
+        !hasPlace -> PlaceRecall.None
+        places.isGovernorate(governorate) -> PlaceRecall.Remembered(governorate, city)
+        else -> PlaceRecall.PickAgain
+    }
+
     /** The place on the send screen is the one remembered from the last send («From your last send» under the chip). */
     fun isRemembered(governorate: String, city: String): Boolean = hasPlace && governorate == this.governorate && city == this.city
 
@@ -59,4 +70,13 @@ data class ReporterMemory(
             )
         }.getOrDefault(ReporterMemory())
     }
+}
+
+/** What [ReporterMemory.recall] gives a new send. */
+sealed interface PlaceRecall {
+    data class Remembered(val governorate: String, val area: String) : PlaceRecall
+    /** Nothing remembered yet: the editor opens empty. */
+    data object None : PlaceRecall
+    /** The remembered governorate is not in the list: the editor opens empty and says why. */
+    data object PickAgain : PlaceRecall
 }

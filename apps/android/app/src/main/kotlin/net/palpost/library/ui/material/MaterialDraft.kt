@@ -10,8 +10,9 @@ import net.palpost.library.api.infrastructure.Serializer
  *
  * v1 kept one original (`originalUri` and its siblings); v2 keeps a list (`files`), each entry with the per-file
  * material key, the id of its material once created, and its numbering (see [PickedOriginal]); those four read as
- * null when absent. v3 (the one send screen, ADR 0088) adds [tags] and the one sensitivity answer [gate] (`no`/`yes`), and each
- * file's filming time; a v2 draft reads with no tags and the answer its three replies imply. [fromJson] reads every version, so a draft saved before multi-pick opens with its one file (and,
+ * null when absent. v3 (the one send screen, ADR 0088) added [tags], the one sensitivity answer `gate` and each file's filming time.
+ * v4 (ADR 0126) asks no sensitivity question: `gate` is no longer read or written, and [minors], [injured] and [graphic] are kept only
+ * as an older draft wrote them (the reporter's own answers, sent when all three are given). [fromJson] reads every version, so a draft saved before multi-pick opens with its one file (and,
  * with no key of its own, takes the draft-level key: [PickedFiles.stampKeys]). No Room migration is needed: the
  * table holds JSON text.
  */
@@ -30,12 +31,10 @@ data class MaterialDraft(
     val files: List<PickedOriginal> = emptyList(),
     val step: Int = 1,
     val tags: List<String> = emptyList(),
-    /** The one sensitivity question as answered on the send screen: `no`, `yes`, or null. */
-    val gate: String? = null,
 ) {
     fun toJson(): String = adapter.toJson(
         mapOf(
-            "v" to 3, "title" to title, "tags" to tags, "gate" to gate, "types" to types, "governorate" to governorate, "city" to city, "priority" to priority,
+            "v" to 4, "title" to title, "tags" to tags, "types" to types, "governorate" to governorate, "city" to city, "priority" to priority,
             "minors" to minors, "injured" to injured, "graphic" to graphic, "displayMode" to displayMode, "pseudonym" to pseudonym,
             "values" to values, "files" to files.map { f ->
                 mapOf("uri" to f.uri, "name" to f.name, "size" to f.sizeBytes, "mime" to f.mimeType, "materialKey" to f.materialKey, "materialId" to f.createdMaterialId, "pos" to f.position, "of" to f.total, "shotAt" to f.capturedAtEpochMs)
@@ -63,7 +62,6 @@ data class MaterialDraft(
                 files = readFiles(m),
                 step = (m["step"] as? Number)?.toInt()?.coerceIn(1, 4) ?: 1,
                 tags = (m["tags"] as? List<*>)?.filterIsInstance<String>().orEmpty(),
-                gate = (m["gate"] as? String)?.takeIf { it == "no" || it == "yes" },
             )
         }.getOrNull()
 

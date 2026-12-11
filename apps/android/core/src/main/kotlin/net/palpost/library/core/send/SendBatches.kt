@@ -16,7 +16,11 @@ data class SendBatch(
     val materialIds: List<String> = emptyList(),
     val createdAtEpochMs: Long,
     val receiptShown: Boolean = false,
-    /** The send's sensitivity answer («Yes» in any of the three): its thumbnails stay concealed until the material is known. */
+    /**
+     * Whether the send's thumbnails stay concealed until its materials are known: a stated «Yes» in any of the three. Since ADR 0126 the
+     * screen asks nothing, so a send records `false` (not stated is not veiled) unless an old draft carried a stated answer; `null` is
+     * an entry from before this field, which stays concealed.
+     */
     val sensitive: Boolean? = null,
     /** The opaque local id of the account that sent it (ADR 0093); null for a file an earlier build wrote. */
     val owner: String? = null,

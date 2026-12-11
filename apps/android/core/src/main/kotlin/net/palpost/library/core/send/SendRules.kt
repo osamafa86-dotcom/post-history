@@ -5,65 +5,8 @@ import net.palpost.library.api.models.UploadForm
 import net.palpost.library.core.forms.ErrorCode
 import net.palpost.library.core.forms.FieldError
 import net.palpost.library.core.forms.FormValidator
-
-/** The answer to the one sensitivity question «Does it include minors, injured people or graphic scenes?» (reporter-v2.md). */
-enum class SensitivityGate { NO, YES }
-
-/**
- * The one question and its three follow-ups, with no answer by default (spec 04, 04b, 04c). «No» means the three are
- * `false`, because the question names them; «Yes» opens the three, each with an explicit answer before sending.
- * Fixed here as the iOS review asked (ADR 0088 deferred notes): tapping the selected answer changes nothing, and answering a
- * follow-up pins the gate at «Yes», so a draft with partial answers never collapses to «No».
- */
-data class SensitivityAnswers(
-    val gate: SensitivityGate? = null,
-    val minors: Boolean? = null,
-    val injured: Boolean? = null,
-    val graphic: Boolean? = null,
-) {
-    enum class Question { MINORS, INJURED, GRAPHIC }
-
-    /** The answer as the screen shows it: the recorded one, else the one a four-step draft's three answers imply. */
-    val effectiveGate: SensitivityGate? get() = gate ?: derivedGate(minors, injured, graphic)
-
-    /** The three follow-ups are shown. */
-    val followupsShown: Boolean get() = effectiveGate == SensitivityGate.YES
-
-    val complete: Boolean get() = minors != null && injured != null && graphic != null
-
-    /** True when any of the three is «Yes»; null while unanswered. */
-    val sensitive: Boolean? get() = if (complete) minors == true || injured == true || graphic == true else null
-
-    fun answer(g: SensitivityGate): SensitivityAnswers {
-        if (g == effectiveGate) return copy(gate = g)
-        return when (g) {
-            SensitivityGate.NO -> SensitivityAnswers(SensitivityGate.NO, minors = false, injured = false, graphic = false)
-            SensitivityGate.YES -> SensitivityAnswers(SensitivityGate.YES, null, null, null)
-        }
-    }
-
-    fun answer(q: Question, value: Boolean): SensitivityAnswers = when (q) {
-        Question.MINORS -> copy(gate = SensitivityGate.YES, minors = value)
-        Question.INJURED -> copy(gate = SensitivityGate.YES, injured = value)
-        Question.GRAPHIC -> copy(gate = SensitivityGate.YES, graphic = value)
-    }
-
-    fun valueOf(q: Question): Boolean? = when (q) {
-        Question.MINORS -> minors
-        Question.INJURED -> injured
-        Question.GRAPHIC -> graphic
-    }
-
-    companion object {
-        /** No answer, or the three «No», else «Yes» with what was answered. */
-        fun derivedGate(minors: Boolean?, injured: Boolean?, graphic: Boolean?): SensitivityGate? {
-            val answers = listOf(minors, injured, graphic)
-            if (answers.all { it == null }) return null
-            if (answers.all { it == false }) return SensitivityGate.NO
-            return SensitivityGate.YES
-        }
-    }
-}
+import net.palpost.library.core.places.PlaceDirectory
+import net.palpost.library.core.places.PlaceRules
 
 /** What the screen knows of the office form (`SendFormCheck.state` once it has loaded). */
 enum class FormState { READY, MISSING_FIELDS, INVALID_FIELDS, LOADING, UNAVAILABLE }
@@ -71,14 +14,18 @@ enum class FormState { READY, MISSING_FIELDS, INVALID_FIELDS, LOADING, UNAVAILAB
 /**
  * What is missing before «Send N items», in the screen's order (reporter-v2.md «الإرسال»): the button stays disabled and says the
  * first reason. The same order and reasons as iOS (`SendReadiness`), without the display-name reason: on Android the display
- * name always has a value (the remembered one, `real_name` by default).
+ * name always has a value (the remembered one, `real_name` by default). No sensitivity question since ADR 0126: the reporter is
+ * not asked, the request leaves `sensitivity` out («not stated»), and the newsroom states it afterwards.
  */
 object SendReadiness {
     enum class Reason {
         FILES, TITLE, TITLE_TOO_LONG_FOR_SET, TYPE,
         /** A tag typed in the field that cannot be added (longer than 40, or over 12): never lost silently on «Send». */
         PENDING_TAG,
-        TAGS, PLACE, SENSITIVITY, FOLLOWUPS, PSEUDONYM,
+        TAGS,
+        /** The governorate is not one of the list's sixteen, or the area is empty or longer than the contract allows (ADR 0126). */
+        PLACE,
+        PSEUDONYM,
         /** A required office-form field is empty. */
         FORM_FIELDS,
         /** A value in an office-form field (required or under «More») breaks its rule. */
@@ -103,8 +50,10 @@ object SendReadiness {
         val tags: List<String>,
         val pendingTag: String = "",
         val governorate: String,
+        /** «Area» (`city` on the wire): a name from the governorate's list or free text. */
         val city: String,
-        val sensitivity: SensitivityAnswers,
+        /** The places list the governorate is checked against (the bundled snapshot or the last `GET /places`); null while it loads. */
+        val places: PlaceDirectory?,
         val pseudonymMissing: Boolean = false,
         val form: FormState,
     )
@@ -119,12 +68,7 @@ object SendReadiness {
         val tags = s.tags.toMutableList()
         if (!MaterialTagRules.commitPending(s.pendingTag, tags)) out.add(Reason.PENDING_TAG)
         if (tags.isEmpty() || !MaterialTagRules.isValidSet(tags)) out.add(Reason.TAGS)
-        if (s.governorate.isBlank() || s.city.isBlank()) out.add(Reason.PLACE)
-        when (s.sensitivity.effectiveGate) {
-            null -> out.add(Reason.SENSITIVITY)
-            SensitivityGate.YES -> if (!s.sensitivity.complete) out.add(Reason.FOLLOWUPS)
-            SensitivityGate.NO -> Unit
-        }
+        if (s.places == null || PlaceRules.check(s.places, s.governorate, s.city) != null) out.add(Reason.PLACE)
         if (s.pseudonymMissing) out.add(Reason.PSEUDONYM)
         when (s.form) {
             FormState.READY -> Unit

@@ -8,6 +8,7 @@ import net.palpost.library.api.apis.AuthApi
 import net.palpost.library.api.apis.FormsApi
 import net.palpost.library.api.apis.MaterialsApi
 import net.palpost.library.api.apis.NotificationsApi
+import net.palpost.library.api.apis.ReferenceApi
 import net.palpost.library.api.apis.UploadsApi
 import net.palpost.library.auth.KeystoreSealer
 import net.palpost.library.auth.KeystoreTokenStore
@@ -21,6 +22,9 @@ import net.palpost.library.core.upload.TransferHalt
 import net.palpost.library.data.RoomAbortStore
 import net.palpost.library.data.RoomUploadStore
 import net.palpost.library.data.FileSendBatchStore
+import net.palpost.library.data.FilePlacesCache
+import net.palpost.library.core.places.PlaceDirectory
+import net.palpost.library.core.places.PlacesStore
 import net.palpost.library.data.ReporterMemoryStore
 import net.palpost.library.data.LocalAccountsStore
 import net.palpost.library.core.auth.AuthState
@@ -61,6 +65,7 @@ class AppContainer(context: Context) {
     val materialsApi: MaterialsApi by lazy { MaterialsApi(baseUrl, auth.authenticatedClient) }
     val notificationsApi: NotificationsApi by lazy { NotificationsApi(baseUrl, auth.authenticatedClient) }
     val uploadsApi: UploadsApi by lazy { UploadsApi(baseUrl, auth.authenticatedClient) }
+    val referenceApi: ReferenceApi by lazy { ReferenceApi(baseUrl, auth.authenticatedClient) }
 
     // Re-openable: a wipe closes and deletes the database; the next sign-in gets a fresh one without restarting.
     @Volatile private var db: UploadDatabase? = null
@@ -89,6 +94,14 @@ class AppContainer(context: Context) {
 
     /** The reporter's last place, display name and earlier tags (never coordinates); erased on sign-out, revocation and wipe. */
     val reporterMemory: ReporterMemoryStore by lazy { ReporterMemoryStore(java.io.File(app.noBackupFilesDir, "reporter-memory.json")) }
+
+    /**
+     * The places list (ADR 0126): the snapshot built into the app from `contracts/places/palestine.json`, then the last `GET /places`
+     * kept with its `ETag`. Public reference data, nothing about the reporter; the emergency wipe erases the file with the folder.
+     */
+    val places: PlacesStore by lazy {
+        PlacesStore(PlaceDirectory::bundledJson, FilePlacesCache(java.io.File(app.noBackupFilesDir, "places-cache.json")), PlacesStore.fetcher { referenceApi })
+    }
 
     /** The sends of the send screen and their one receipt each (ADR 0088); erased on sign-out, revocation and wipe. */
     val sendBatches: SendBatchLedger by lazy { SendBatchLedger(FileSendBatchStore(java.io.File(app.noBackupFilesDir, "send-batches.json"))) }

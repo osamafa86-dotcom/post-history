@@ -32,6 +32,9 @@ plugins {
  *     request can be built. The client fills the members of one variant; Moshi omits the null rest.
  *  5. تعداد رقمي يبقى رقمًا: مولّد Kotlin يصدر enum بوسوم Json نصية يرفض Moshi قراءتها من JSON رقمي صحيح.
  *     نحذف enum الرقمي من منظور العميل وحده، وتبقى قيمه المسموحة شرطًا في عقد الخادم.
+ *  6. في ملفات المخططات المستقلة (`contracts/schemas`) وحدها: خاصية إلزامية نوعها يقبل `null` (مثل `PlaceArea.code`، ADR 0126) تخرج من `required`.
+ *     المولّد يعطيها هناك نوعًا غير قابل للفراغ فيرفض Moshi الوثيقة كلها عند أول `null`؛ وخارج `required` تصير `String? = null`.
+ *     لا نطبّقه على `openapi.yaml` حيث يولّدها المولّد قابلة للفراغ أصلًا، فلا يتغيّر ترتيب معاملات نماذجه.
  */
 abstract class PrepareContractView : DefaultTask() {
     @get:InputFile abstract val openapi: RegularFileProperty
@@ -48,7 +51,7 @@ abstract class PrepareContractView : DefaultTask() {
         File(out, "openapi.json").writeText(emit(flattenOneOf(relax(spec))), Charsets.UTF_8)
         schemas.get().asFile.listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }.forEach { src ->
             val doc = src.reader(Charsets.UTF_8).use { yaml.load<Any?>(it) }
-            File(out, "schemas/${src.name}").writeText(emit(relax(doc)), Charsets.UTF_8)
+            File(out, "schemas/${src.name}").writeText(emit(nullableNotRequired(relax(doc))), Charsets.UTF_8)
         }
     }
 
@@ -76,6 +79,22 @@ abstract class PrepareContractView : DefaultTask() {
             schemas[name] = flat
         }
         return spec
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun nullableNotRequired(node: Any?): Any? = when (node) {
+        is Map<*, *> -> {
+            val m = LinkedHashMap(node as Map<String, Any?>)
+            val props = m["properties"] as? Map<String, Any?>
+            val required = m["required"] as? List<*>
+            if (props != null && required != null) {
+                val nullable = props.filterValues { ((it as? Map<*, *>)?.get("type") as? List<*>)?.contains("null") == true }.keys
+                m["required"] = required.filterNot { it in nullable }
+            }
+            m.mapValuesTo(LinkedHashMap()) { nullableNotRequired(it.value) }
+        }
+        is List<*> -> node.map { nullableNotRequired(it) }
+        else -> node
     }
 
     @Suppress("UNCHECKED_CAST")
