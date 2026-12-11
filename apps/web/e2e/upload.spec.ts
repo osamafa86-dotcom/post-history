@@ -15,16 +15,21 @@ async function login(page: Page) {
   await expect(page.getByRole("heading", { name: ar.upload.title })).toBeVisible();
 }
 function camera(size: number, name = "A001C003_261021.MOV") { const buffer = randomBytes(size); return { file: { name, mimeType: "video/quicktime", buffer }, sha: createHash("sha256").update(buffer).digest("hex") }; }
-const question = (page: Page, name = ar.upload.sensitivityQuestion) => page.getByRole("group", { name, exact: true });
+/** المحافظة من القائمة ثم المنطقة من مناطقها (ADR 0126): الاختيار بالنقر على سطرها في القائمة. */
+async function place(page: Page, governorate: string, area: string) {
+  await page.getByLabel(ar.places.governorate, { exact: true }).selectOption(governorate);
+  await page.getByLabel(ar.places.area, { exact: true }).fill(area);
+  await page.getByRole("listbox", { name: ar.places.areaSearch }).getByRole("option", { name: new RegExp(`^${area}`) }).first().click();
+}
 /** سجلات الاستئناف في IndexedDB كما هي (بلا رمز ولا اسم ملف). */
 const records = (page: Page) => page.evaluate(() => new Promise<{ material_id: string; session_id?: string; create: { client_sha256: string }; done?: { receipt: string | null } }[]>(resolve => {
   const open = indexedDB.open("post-history-uploads", 1);
   open.onupgradeneeded = () => { open.result.createObjectStore("pending", { keyPath: "key" }); };
   open.onsuccess = () => { const all = open.result.transaction("pending").objectStore("pending").getAll(); all.onsuccess = () => { resolve(all.result); open.result.close(); }; };
 }));
-/** كل ما في النموذج عدا النوع والوسوم وجواب الحساسية. */
+/** كل ما في النموذج عدا النوع والوسوم (لا سؤال حساسية، ADR 0126). */
 async function fields(page: Page) {
-  await page.getByLabel(ar.upload.titleLabel).fill("لقطات من بطاقة الكاميرا"); await page.getByLabel(ar.governorate, { exact: true }).fill("غزة"); await page.getByLabel(ar.upload.city).fill("دير البلح");
+  await page.getByLabel(ar.upload.titleLabel).fill("لقطات من بطاقة الكاميرا"); await place(page, "دير البلح", "دير البلح");
   await page.getByLabel("العنوان", { exact: false }).and(page.locator("#field-headline")).fill("لقطات خام");
   await page.locator("#field-category").selectOption("news"); await page.locator("#field-consent").selectOption("true");
 }
@@ -32,7 +37,6 @@ async function tag(page: Page, text: string) { await page.getByLabel(ar.shell.ma
 async function describe(page: Page) {
   await page.getByRole("group", { name: ar.upload.types }).getByRole("button", { name: ar.types.raw_footage, exact: true }).click();
   await fields(page); await tag(page, "كاميرا");
-  await question(page).getByLabel(ar.no, { exact: true }).check();
   await page.getByRole("button", { name: ar.upload.start }).click();
 }
 
@@ -253,7 +257,7 @@ test("a passing failure to renew the sign-in keeps the session: the request can 
   const path = info.outputPath("A016C001.MOV"); writeFileSync(path, randomBytes(2 * 1048576 + 1));
   await page.getByLabel(ar.upload.choose).setInputFiles(path);
   await page.getByRole("group", { name: ar.upload.types }).getByRole("button", { name: ar.types.raw_footage, exact: true }).click();
-  await fields(page); await tag(page, "كاميرا"); await question(page).getByLabel(ar.no, { exact: true }).check();
+  await fields(page); await tag(page, "كاميرا");
   const start = page.getByRole("button", { name: ar.upload.start });
   for (const status of [503, 429]) {
     // كل تدوير يفشل في أثناء المحاولة، أيًّا كان الطلب الذي يسبق إنشاء المادة
@@ -285,31 +289,56 @@ test("signing out while uploading still cancels the upload and clears its record
   await request.post(`${api}/__test/tus`);
 });
 
-test("no material is created until the sensitivity question is answered: nothing is assumed, and «yes» asks each of the three", async ({ page, request }) => {
+test("no sensitivity question: the material is created once its type and tags are chosen, and is sent without sensitivity (not stated, ADR 0126)", async ({ page, request }) => {
   const created = async () => ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string; body: Record<string, unknown> }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
   await login(page); await page.getByLabel(ar.upload.choose).setInputFiles(camera(70000).file); await fields(page);
   const start = page.getByRole("button", { name: ar.upload.start }), need = page.getByTestId("upload-need"), types = page.getByRole("group", { name: ar.upload.types });
-  // لا نوع ولا جواب مسبق
-  await expect(types.locator("[aria-pressed='true']")).toHaveCount(0); await expect(question(page).getByRole("radio", { checked: true })).toHaveCount(0);
+  // لا نوع مسبق، ولا سؤال حساسية ولا أسئلته الثلاثة
+  await expect(types.locator("[aria-pressed='true']")).toHaveCount(0);
+  await expect(page.getByRole("radio")).toHaveCount(0); await expect(page.getByText("قاصرين")).toHaveCount(0);
   await expect(start).toBeDisabled(); await expect(need).toHaveText(ar.upload.need.type);
   // حقل المقابلة في نموذج المكتب يظهر حين تُختار نوعًا ثانيًا، وما كُتب في النموذج قبل اختيار النوع باقٍ
   await types.getByRole("button", { name: ar.types.report, exact: true }).click(); await expect(page.locator("#field-interview_guest")).toHaveCount(0);
   await types.getByRole("button", { name: ar.types.interview, exact: true }).click(); await page.locator("#field-interview_guest").fill("ضيف اصطناعي");
   await expect(page.locator("#field-headline")).toHaveValue("لقطات خام");
-  await expect(need).toHaveText(ar.upload.need.tags); await tag(page, "مؤتمر");
-  await expect(start).toBeDisabled(); await expect(need).toHaveText(ar.upload.need.sensitivity);
+  await expect(need).toHaveText(ar.upload.need.tags);
   // Enter في حقل لا يرسل النموذج من وراء الزر المعطّل
   await page.getByLabel(ar.upload.titleLabel).press("Enter"); expect(await created()).toHaveLength(0);
-  await question(page).getByLabel(ar.yes, { exact: true }).check();
-  await expect(start).toBeDisabled(); await expect(need).toHaveText(ar.upload.need.followups);
-  for (const flag of ["minors", "injured", "graphic"] as const) await expect(question(page, ar.upload.followups[flag]).getByRole("radio", { checked: true })).toHaveCount(0);
-  await question(page, ar.upload.followups.minors).getByLabel(ar.yes, { exact: true }).check(); await question(page, ar.upload.followups.injured).getByLabel(ar.no, { exact: true }).check();
-  await expect(start).toBeDisabled();
-  await question(page, ar.upload.followups.graphic).getByLabel(ar.no, { exact: true }).check();
+  await tag(page, "مؤتمر");
   await expect(need).toHaveCount(0); await start.click();
   await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "done", { timeout: 20000 });
   const [material, ...more] = await created(); expect(more).toHaveLength(0);
-  expect(material.body).toMatchObject({ sensitivity: { minors: true, injured: false, graphic: false }, material_types: ["report", "interview"], tags: ["مؤتمر"] });
+  expect(material.body).toMatchObject({ governorate: "دير البلح", city: "دير البلح", material_types: ["report", "interview"], tags: ["مؤتمر"] });
+  expect(Object.hasOwn(material.body, "sensitivity")).toBe(false);
+});
+
+test("the area is searched within the chosen governorate, and a place missing from the list is written instead (ADR 0126)", async ({ page, request }) => {
+  const created = async () => ((await (await request.get(`${api}/__test/state`)).json()).writes as { path: string; method: string; body: Record<string, unknown> }[]).filter(w => w.path === "/v1/materials" && w.method === "POST");
+  await login(page); await page.getByLabel(ar.upload.choose).setInputFiles(camera(70000).file);
+  const governorate = page.getByLabel(ar.places.governorate, { exact: true }), area = page.getByLabel(ar.places.area, { exact: true });
+  // المحافظات الست عشرة، والمنطقة تنتظر المحافظة
+  await expect(governorate.locator("option:not([value=''])")).toHaveCount(16);
+  await expect(area).toBeDisabled();
+  await governorate.selectOption("شمال غزة"); await area.fill("جباليا");
+  const list = page.getByRole("listbox", { name: ar.places.areaSearch }); await expect(list).toBeVisible();
+  await expect(list.getByRole("option", { name: /^جباليا/ })).toBeVisible();
+  // مناطق محافظة أخرى لا تظهر، وفي آخر القائمة سطر الكتابة الحرة
+  await area.fill("الشاطى"); await expect(list.getByRole("option").first()).toHaveText(ar.places.areaFree);
+  await page.getByTestId("area-free").click();
+  await expect(page.getByTestId("place-area")).toHaveAttribute("data-mode", "free");
+  const written = page.getByLabel(ar.places.areaWritten, { exact: true });
+  await written.fill("تجمع صغير على الساحل");
+  await page.getByRole("group", { name: ar.upload.types }).getByRole("button", { name: ar.types.raw_footage, exact: true }).click();
+  await page.getByLabel(ar.upload.titleLabel).fill("لقطات من بطاقة الكاميرا");
+  await page.locator("#field-headline").fill("لقطات خام"); await page.locator("#field-category").selectOption("news"); await page.locator("#field-consent").selectOption("true");
+  await tag(page, "كاميرا");
+  await page.getByRole("button", { name: ar.upload.start }).click();
+  await expect(page.getByTestId("upload-row")).toHaveAttribute("data-phase", "done", { timeout: 20000 });
+  const [material] = await created();
+  expect(material.body).toMatchObject({ governorate: "شمال غزة", city: "تجمع صغير على الساحل" });
+  // «من آخر إرسال»: المحافظة والمنطقة المكتوبة تبقيان للمادة التالية
+  await page.getByLabel(ar.upload.choose).setInputFiles(camera(1024, "A002C001_261021.MOV").file);
+  await expect(governorate).toHaveValue("شمال غزة"); await expect(page.getByLabel(ar.places.areaWritten, { exact: true })).toHaveValue("تجمع صغير على الساحل");
 });
 
 test("resumes from the server offset after the tab is closed and the same file is chosen again", async ({ page, request, context }, info) => {
@@ -427,7 +456,7 @@ test("one attempt marks every wrong field with its own message and moves focus t
   await login(page);
   await page.getByLabel(ar.upload.choose).setInputFiles(camera(2048).file);
   await page.getByRole("group", { name: ar.upload.types }).getByRole("button", { name: ar.types.raw_footage, exact: true }).click();
-  await tag(page, "كاميرا"); await question(page).getByLabel(ar.no, { exact: true }).check();
+  await tag(page, "كاميرا");
   const title = page.getByLabel(ar.upload.titleLabel), city = page.getByLabel(ar.upload.city);
   await title.fill("abcd"); await page.getByLabel(ar.upload.displayName).selectOption("pseudonym");
   await page.getByRole("button", { name: ar.upload.start }).click();
@@ -441,9 +470,9 @@ test("one attempt marks every wrong field with its own message and moves focus t
   // التصحيح يزيل رسالة الحقل وحده، والمحاولة التالية تنقل التركيز إلى أول ما بقي
   await title.fill("لقطات من بطاقة الكاميرا"); await expect(title).toHaveAttribute("aria-invalid", "false"); await expect(page.getByText(ar.upload.errors.title)).toHaveCount(0);
   await page.getByRole("button", { name: ar.upload.start }).click();
-  await expect(page.getByLabel(ar.governorate, { exact: true })).toBeFocused();
-  // المحافظة باقتراح من جدول المحافظات، ووقت التصوير لا يقبل المستقبل
-  await expect(page.locator("#upload-governorates option")).toHaveCount(Object.keys(ar.governorates).length);
+  await expect(page.getByLabel(ar.places.governorate, { exact: true })).toBeFocused();
+  // المحافظة من القائمة المرجعية (ADR 0126)، ووقت التصوير لا يقبل المستقبل
+  await expect(page.getByLabel(ar.places.governorate, { exact: true }).locator("option:not([value=''])")).toHaveCount(16);
   expect(await page.getByLabel(ar.upload.shotAt).getAttribute("max")).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 });
 
@@ -496,8 +525,8 @@ test("the form survives a revoked session for its owner, and an explicit sign-ou
   await login(page);
   await page.getByLabel(ar.upload.choose).setInputFiles(camera(2048).file);
   await page.getByRole("group", { name: ar.upload.types }).getByRole("button", { name: ar.types.raw_footage, exact: true }).click();
-  await page.getByLabel(ar.upload.titleLabel).fill("مسودة قبل انقطاع الجلسة"); await page.getByLabel(ar.governorate, { exact: true }).fill("غزة"); await page.getByLabel(ar.upload.city).fill("رفح");
-  await tag(page, "كاميرا"); await question(page).getByLabel(ar.no, { exact: true }).check();
+  await page.getByLabel(ar.upload.titleLabel).fill("مسودة قبل انقطاع الجلسة"); await place(page, "رفح", "رفح");
+  await tag(page, "كاميرا");
   await page.locator("#field-headline").fill("لقطات خام"); await page.locator("#field-category").selectOption("news"); await page.locator("#field-consent").selectOption("true");
   // الجلسة تُبطَل عند الخادم؛ الإرسال يعيد إلى الدخول
   await request.post(`${api}/__test/revoke`);
@@ -509,11 +538,10 @@ test("the form survives a revoked session for its owner, and an explicit sign-ou
   await page.getByRole("button", { name: ar.signIn, exact: true }).click(); await expect(page).toHaveURL(/\/ar\/upload$/);
   await expect(page.getByTestId("upload-draft")).toHaveText(ar.upload.draftRestored);
   await page.getByLabel(ar.upload.choose).setInputFiles(camera(2048).file);
-  await expect(page.getByLabel(ar.upload.titleLabel)).toHaveValue("مسودة قبل انقطاع الجلسة"); await expect(page.getByLabel(ar.upload.city)).toHaveValue("رفح");
+  await expect(page.getByLabel(ar.upload.titleLabel)).toHaveValue("مسودة قبل انقطاع الجلسة");
+  await expect(page.getByLabel(ar.places.governorate, { exact: true })).toHaveValue("رفح"); await expect(page.getByLabel(ar.places.area, { exact: true })).toHaveValue("رفح");
   await expect(page.getByRole("group", { name: ar.upload.types }).getByRole("button", { name: ar.types.raw_footage, exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("كاميرا", { exact: true })).toBeVisible();
-  // جواب الحساسية لا يُحفظ: يُسأل من جديد
-  await expect(question(page).getByLabel(ar.yes, { exact: true })).not.toBeChecked(); await expect(question(page).getByLabel(ar.no, { exact: true })).not.toBeChecked();
   // الخروج الصريح يمحو المسودة
   await page.getByTestId("topbar").getByRole("button", { name: new RegExp(ar.topbar.account) }).click();
   await page.getByRole("button", { name: ar.logout, exact: true }).click();

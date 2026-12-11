@@ -1,6 +1,7 @@
 // رموز الرفض التي تمرّ من الـBFF إلى الواجهة برسائلها الخاصة (قرار المنسّق 2026-11-15): قائمة بيضاء لا تكشف إلا ما يراه المتصل أصلًا (حالة
 // مادته أو سلّته أو طلبه أو مؤسسته). ما عداها يبقى `request_failed` كما كان، ولا تمرّ رسالة الخادم ولا تفاصيله إلا الشروط الفاشلة بأسمائها.
-export const refusalCodes = ["listing_conditions_unmet", "listing_sensitive", "rights_not_sellable", "price_changed", "listing_unavailable", "exclusive_unavailable", "order_state_conflict", "mixed_currency", "email_taken", "seats_exhausted", "last_buyer_admin"] as const;
+// `sensitivity_not_stated` لا يرسله الخادم (رفضه `listing_sensitive` نفسه، ADR 0126): تسمّيه الواجهة حين تكون حساسية المادة `null`.
+export const refusalCodes = ["listing_conditions_unmet", "listing_sensitive", "sensitivity_not_stated", "rights_not_sellable", "price_changed", "listing_unavailable", "exclusive_unavailable", "order_state_conflict", "mixed_currency", "email_taken", "seats_exhausted", "last_buyer_admin"] as const;
 export type RefusalCode = (typeof refusalCodes)[number];
 /** شروط العرض التي يسمّيها الخادم في `listing_conditions_unmet`: الاعتماد التحريري للإصدار، والأصل المتحقق. */
 export const listingConditions = ["editorial_state", "technical_state"] as const;

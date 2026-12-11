@@ -9,6 +9,9 @@ import { LibraryGrid, LibrarySkeleton } from "./library";
 import { useUser } from "./session-boundary";
 import { EmptyState, ErrorState, NoAccess } from "./empty-state";
 import { Icon } from "./icon";
+import { GovernorateSelect } from "./place-picker";
+import { usePlaces } from "@/lib/use-places";
+import { governorateLabel, type Places } from "@/lib/places";
 
 /**
  * الأرشيف الجاهز (W9) وبحثه بلا نتائج (E4): المواد المنشورة بطاقاتٍ، والبحث ورقاقات الفترة والمحافظة على الصفحات المحمّلة، والمرشّحات النشطة
@@ -19,6 +22,8 @@ export function Archive({ locale }: { locale: Locale }) {
   const m = messages[locale], t = m.archive, me = useUser(), allowed = hasRole(me, ...archiveRoles);
   const [items, setItems] = useState<Material[] | null>(null), [cursor, setCursor] = useState<string | null>(null), [failed, setFailed] = useState(false), [more, setMore] = useState(false), [attempt, setAttempt] = useState(0);
   const [filters, setFilters] = useState<ArchiveFilters>(noFilters), [draft, setDraft] = useState(""), [now, setNow] = useState(() => Date.now()), [updated, setUpdated] = useState<string | null>(null);
+  // رقاقات المحافظة من المواد المحمّلة، والقائمة المرجعية كلها في مرشّح بجوارها (ADR 0126)
+  const { places } = usePlaces(allowed);
   useEffect(() => {
     if (!allowed) return;
     const controller = new AbortController();
@@ -35,7 +40,7 @@ export function Archive({ locale }: { locale: Locale }) {
   }
   const set = (next: Partial<ArchiveFilters>) => setFilters(current => ({ ...current, ...next }));
   const visible = items ? filterArchive(items, filters, now) : [], active = activeFilters(filters), chips = items ? archiveGovernorates(items, filters.governorate) : [];
-  const label = (key: keyof ArchiveFilters, value: string) => key === "period" ? t.periods[value as Exclude<ArchivePeriod, "">] : key === "q" ? `«${value}»` : value;
+  const label = (key: keyof ArchiveFilters, value: string) => key === "period" ? t.periods[value as Exclude<ArchivePeriod, "">] : key === "q" ? `«${value}»` : governorateLabel(places, value, locale);
   return <>
     <div className="page-head"><div><h1>{t.title}</h1><p className="muted">{t.lead}</p></div></div>
     <form className="archive-search" role="search" onSubmit={e => { e.preventDefault(); set({ q: draft.trim() }); }}>
@@ -47,8 +52,9 @@ export function Archive({ locale }: { locale: Locale }) {
     <nav className="quick-tabs archive-chips" aria-label={t.chipsLabel}>
       <button type="button" className={!filters.period && !filters.governorate ? "chip active" : "chip"} aria-pressed={!filters.period && !filters.governorate} onClick={() => set({ period: "", governorate: "" })}>{t.all}</button>
       {(["week", "month"] as const).map(p => <button key={p} type="button" className={filters.period === p ? "chip active" : "chip"} aria-pressed={filters.period === p} onClick={() => set({ period: filters.period === p ? "" : p })}>{t.periods[p]}</button>)}
-      {chips.map(name => <button key={name} type="button" className={filters.governorate === name ? "chip active" : "chip"} aria-pressed={filters.governorate === name} onClick={() => set({ governorate: filters.governorate === name ? "" : name })}><bdi>{name}</bdi></button>)}
+      {chips.map(name => <button key={name} type="button" className={filters.governorate === name ? "chip active" : "chip"} aria-pressed={filters.governorate === name} onClick={() => set({ governorate: filters.governorate === name ? "" : name })}><bdi>{governorateLabel(places, name, locale)}</bdi></button>)}
     </nav>
+    <label className="archive-governorate">{m.governorate}<GovernorateSelect locale={locale} places={places} value={filters.governorate} aria-label={m.governorate} placeholder={m.places.anyGovernorate} onChange={governorate => set({ governorate })} /></label>
     {active.length > 0 && <ul className="filter-chips" aria-label={m.shell.inbox.activeFilters}>{active.map(([key, value]) => <li key={key}><button type="button" className="chip removable" aria-label={m.shell.inbox.removeFilter.replace("{filter}", label(key, value))} onClick={() => { set({ [key]: "" }); if (key === "q") setDraft(""); }}><bdi>{label(key, value)}</bdi><Icon name="x" size={14} /></button></li>)}
       <li><button type="button" className="link-button" onClick={() => { setFilters(noFilters); setDraft(""); }}>{m.shell.inbox.clearAll}</button></li></ul>}
     {failed && items && <section className="offline-banner" role="status"><Icon name="offline" size={22} /><div><h2>{m.shell.inbox.offlineTitle}</h2><p>{t.staleBody.replace("{time}", formatDate(updated, locale))}</p></div><button className="secondary" onClick={() => setAttempt(n => n + 1)}>{m.retry}</button></section>}
@@ -60,14 +66,14 @@ export function Archive({ locale }: { locale: Locale }) {
           actions={<button type="button" onClick={() => { setFilters(noFilters); setDraft(""); }}>{t.showAll.replace("{n}", String(items.length))}</button>}>
           <p>{active.length > 1 ? t.noResultsHintMany.replace("{n}", String(active.length)) : t.noResultsHint} {t.noResultsCount.replace("{count}", plural(items.length, m.counts.materials, locale))}</p>
         </EmptyState>
-        : <LibraryGrid items={visible} locale={locale} now={now} label={t.title} testId="archive-card" meta={item => <ArchiveMeta item={item} now={now} locale={locale} />} />}
+        : <LibraryGrid items={visible} locale={locale} now={now} label={t.title} testId="archive-card" meta={item => <ArchiveMeta item={item} now={now} locale={locale} places={places} />} />}
       {items && cursor && <div className="pagination"><button type="button" className="secondary" disabled={more} onClick={() => void loadMore()}>{t.loadMore}</button></div>}
     </section>
   </>;
 }
 
 /** سطر بطاقة الأرشيف: «اليوم» أو تاريخ آخر تعديل (أقرب ما في العقد إلى وقت النشر)، والنوع، والمحافظة. */
-function ArchiveMeta({ item, now, locale }: { item: Material; now: number; locale: Locale }) {
+function ArchiveMeta({ item, now, locale, places }: { item: Material; now: number; locale: Locale; places: Places | null }) {
   const m = messages[locale], t = m.archive, day = Date.parse(item.updated_at), when = Number.isFinite(day) && now - day < 86400000 ? t.today : longDate(item.updated_at, locale), type = item.material_types[0];
-  return <>{[when, type ? m.types[type] : null, item.governorate].filter(Boolean).map((part, i) => <span key={i}><bdi>{part}</bdi></span>)}</>;
+  return <>{[when, type ? m.types[type] : null, item.governorate ? governorateLabel(places, item.governorate, locale) : null].filter(Boolean).map((part, i) => <span key={i}><bdi>{part}</bdi></span>)}</>;
 }

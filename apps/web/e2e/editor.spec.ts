@@ -163,6 +163,31 @@ test("the material page follows W2: breadcrumb, player, separate states, the sen
   await page.reload(); await expect(page.getByTestId("sensitivity-line")).toContainText(en.shell.material.sensitivityUnknown); await expect(page.getByTestId("sensitivity-line")).toContainText(en.shell.material.unknownRule); await expect(page.getByTestId("sensitivity-line")).not.toContainText(en.shell.material.notSensitive);
 });
 
+test("a material sent without the sensitivity question reads «not stated», and the newsroom states it, then changes it (ADR 0126)", async ({ page, request }) => {
+  const { id } = await (await request.post("http://127.0.0.1:3201/__test/not-stated")).json() as { id: string }, w = ar.shell.material, t = w.sensitivityEditor;
+  await login(page); await page.goto(`/ar/materials/${id}`);
+  const line = page.getByTestId("sensitivity-line");
+  await expect(line).toHaveAttribute("data-state", "not-stated"); await expect(line).toContainText(w.notStated); await expect(line).toContainText(w.notStatedRule);
+  await line.getByRole("button", { name: t.state }).click();
+  const editor = page.getByTestId("sensitivity-editor"), save = editor.getByRole("button", { name: t.save });
+  // لا جواب مسبق: الحفظ معطّل حتى يُختار «لا شيء» أو علم واحد على الأقل
+  await expect(save).toBeDisabled();
+  await editor.getByLabel(t.some).check(); await expect(save).toBeDisabled(); await expect(editor.getByText(t.pickFlag)).toBeVisible();
+  await editor.getByLabel(t.none).check(); await save.click();
+  const confirm = page.getByTestId("confirm-sensitivity"); await expect(confirm).toContainText(t.effectNone);
+  await confirm.getByRole("button", { name: t.save }).click();
+  await expect(line).toHaveAttribute("data-state", "none"); await expect(line).toContainText(w.notSensitive);
+  // ثم تغييرها: علم واحد، بتأكيد يقول أثره
+  await line.getByRole("button", { name: t.change }).click();
+  await editor.getByLabel(t.some).check(); await editor.getByLabel(t.flags.graphic).check(); await editor.getByRole("button", { name: t.save }).click();
+  await expect(confirm).toContainText(ar.upload.graphic); await confirm.getByRole("button", { name: t.save }).click();
+  await expect(line).toHaveAttribute("data-state", "flagged");
+  const { writes } = await (await request.get("http://127.0.0.1:3201/__test/state")).json() as { writes: { path: string; method: string; body: Record<string, unknown> }[] };
+  expect(writes.filter(w => w.method === "PATCH" && w.path === `/v1/materials/${id}`).map(w => w.body)).toEqual([
+    { sensitivity: { minors: false, injured: false, graphic: false } }, { sensitivity: { minors: false, injured: false, graphic: true } },
+  ]);
+});
+
 test("on a phone the material's primary actions stay pinned above the bottom bar (M2)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await login(page); await page.goto("/ar/materials/20000000-0000-4000-8000-000000000005");
   const actions = page.getByTestId("next-actions"), bar = page.getByRole("navigation", { name: ar.shell.bottomNav });

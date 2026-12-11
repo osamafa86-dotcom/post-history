@@ -27,17 +27,17 @@ test("A1: roles are read, changed after a confirmation that states them, scoped 
   await card.getByRole("button", { name: t.edit }).click();
   await card.getByRole("checkbox", { name: labels.supervisor }).check(); await expect(card.getByTestId("scope-group")).toBeVisible();
   await card.getByRole("radio", { name: t.scopeSome }).check(); await expect(card.getByText(t.scopeEmpty)).toBeVisible(); await expect(card.getByRole("button", { name: t.save })).toBeDisabled();
-  await card.getByLabel(t.scopeLabel).fill("محافظة تجريبية ١"); await card.getByRole("button", { name: t.scopeAdd }).click();
-  await expect(card.getByRole("button", { name: fill(t.scopeRemove, { scope: "محافظة تجريبية ١" }) })).toBeVisible();
+  await card.getByLabel(t.scopeLabel).selectOption("خانيونس"); await card.getByRole("button", { name: t.scopeAdd }).click();
+  await expect(card.getByRole("button", { name: fill(t.scopeRemove, { scope: fill(t.scopeGovernorate, { name: "خانيونس" }) }) })).toBeVisible();
   expect(await noSideScroll(page)).toBe(true);
   await card.getByRole("button", { name: t.save }).click();
-  const dialog = page.getByTestId("confirm-roles"); await expect(dialog).toContainText(fill(t.effect, { name, roles: `${labels.supervisor} (محافظة تجريبية ١)${ar.shell.listSeparator}${labels.producer}` }));
+  const dialog = page.getByTestId("confirm-roles"); await expect(dialog).toContainText(fill(t.effect, { name, roles: `${labels.supervisor} (${fill(t.scopeGovernorate, { name: "خانيونس" })})${ar.shell.listSeparator}${labels.producer}` }));
   await dialog.getByRole("button", { name: t.save }).click(); await expect(card.getByText(t.changed)).toBeVisible();
   await expect(card.getByTestId("role-lines").locator("li")).toHaveCount(2);
   const [write] = await writes(request, `/v1/users/${id}/roles`); expect(write.key).toMatch(key);
-  expect(write.body).toEqual({ roles: [{ name: "supervisor", scopes: [{ kind: "governorate", id: "محافظة تجريبية ١" }] }, { name: "producer", scopes: [] }] });
+  expect(write.body).toEqual({ roles: [{ name: "supervisor", scopes: [{ kind: "governorate", id: "خانيونس" }] }, { name: "producer", scopes: [] }] });
   // محافظة لا مكتب فيها: 422 بكلمات، ولا تتغيّر الأدوار.
-  await card.getByRole("button", { name: t.edit }).click(); await card.getByLabel(t.scopeLabel).fill("محافظة أخرى"); await card.getByRole("button", { name: t.scopeAdd }).click();
+  await card.getByRole("button", { name: t.edit }).click(); await card.getByLabel(t.scopeLabel).selectOption("جنين"); await card.getByRole("button", { name: t.scopeAdd }).click();
   await card.getByRole("button", { name: t.save }).click(); await page.getByTestId("confirm-roles").getByRole("button", { name: t.save }).click();
   await expect(card.getByText(t.invalid)).toBeVisible(); await card.getByRole("button", { name: t.cancel }).click();
   await page.screenshot({ path: ".artifacts/a1-roles-ar.png", fullPage: true });

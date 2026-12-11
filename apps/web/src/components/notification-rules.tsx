@@ -11,6 +11,8 @@ import { useMutation } from "@/lib/use-mutation";
 import { defaultFanout, pendingChannels, channels, emptyRule, inputOf, roleLabel, roles, ruleEvents, ruleInput, scopeKinds, type Rule, type RuleInput } from "@/lib/notification-policy";
 import { useUser } from "./session-boundary";
 import { ActionStatus } from "./action-status";
+import { GovernorateSelect } from "./place-picker";
+import { usePlaces } from "@/lib/use-places";
 
 type Draft = { id: string | null; tag: string | null; rule: RuleInput };
 const toggle = <T,>(list: T[], value: T) => list.includes(value) ? list.filter(v => v !== value) : [...list, value];
@@ -86,6 +88,8 @@ function DefaultRouting({ locale }: { locale: Locale }) {
 
 function RuleForm({ locale, rule, set, busy, onSave, onCancel, invalid, status }: { locale: Locale; rule: RuleInput; set: <K extends keyof RuleInput>(key: K, value: RuleInput[K]) => void; busy: boolean; onSave: () => void; onCancel: () => void; invalid: boolean; status: number }) {
   const m = messages[locale], t = m.rules, steps = rule.escalation ?? [];
+  // نطاق القاعدة بالمحافظة من القائمة المرجعية (ADR 0126)
+  const { places, failed } = usePlaces(rule.scope_kind === "governorate");
   const number = (value: string) => value === "" ? null : Number(value);
   // قاعدة على حدث له توزيع افتراضي تحلّ محله في المواد التي تنطبق عليها: يُقال ذلك قبل الحفظ
   const replaced = defaultFanout.find(row => row.ruleable && row.event === rule.event_type);
@@ -95,8 +99,9 @@ function RuleForm({ locale, rule, set, busy, onSave, onCancel, invalid, status }
     {replaced && <p className="notice" role="note" data-testid="replaces-default">{t.replacesDefault.replace("{event}", t.events[rule.event_type])} <span className="muted">{t.defaults.title}: {t.defaults.audiences[replaced.audience]}.</span></p>}
     <Checks legend={t.priorities} name="priorities" values={states.priority} selected={rule.priorities ?? []} label={p => m.states.priority[p]} change={next => set("priorities", next.length ? next : null)} />
     <Checks legend={t.types} name="types" values={materialTypes} selected={rule.material_types ?? []} label={type => m.types[type]} change={next => set("material_types", next.length ? next : null)} />
-    <div className="rule-row"><label>{t.scope}<select value={rule.scope_kind} onChange={e => { set("scope_kind", e.target.value as RuleInput["scope_kind"]); if (e.target.value === "all") set("scope_id", ""); }}>{scopeKinds.map(kind => <option key={kind} value={kind}>{t.scopes[kind]}</option>)}</select></label>
-      {rule.scope_kind !== "all" && <label>{t.scopeId}<input value={rule.scope_id ?? ""} maxLength={200} onChange={e => set("scope_id", e.target.value)} /></label>}</div>
+    <div className="rule-row"><label>{t.scope}<select value={rule.scope_kind} onChange={e => { set("scope_kind", e.target.value as RuleInput["scope_kind"]); set("scope_id", ""); }}>{scopeKinds.map(kind => <option key={kind} value={kind}>{t.scopes[kind]}</option>)}</select></label>
+      {rule.scope_kind === "office" && <label>{t.scopeId}<input value={rule.scope_id ?? ""} maxLength={200} onChange={e => set("scope_id", e.target.value)} /></label>}
+      {rule.scope_kind === "governorate" && <label>{t.scopeId}<GovernorateSelect locale={locale} places={places} value={rule.scope_id ?? ""} placeholder={places ? m.places.chooseGovernorate : failed ? m.places.loadFailed : m.places.loading} onChange={value => set("scope_id", value)} /></label>}</div>
     <Checks legend={t.roles} name="roles" values={roles} selected={rule.recipient_roles ?? []} label={role => roleLabel(t.roleNames, role, t.otherRole)} change={next => set("recipient_roles", next)} />
     <Checks legend={t.permissions} name="permissions" values={permissions} selected={rule.recipient_permissions ?? []} label={p => permissionLabel(p, locale)} change={next => set("recipient_permissions", next)} />
     <Checks legend={t.channels} name="channels" values={channels} selected={rule.channels} label={c => t.channelNames[c]} change={next => set("channels", next)} pending={pendingChannels} pendingLabel={t.notYet} />

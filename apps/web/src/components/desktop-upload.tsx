@@ -1,12 +1,12 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { browserApi, dataOrThrow } from "@/lib/browser-api";
 import { formatDate, messages, type Locale } from "@/lib/i18n";
 import type { Form, Material, MaterialType, Values } from "@/lib/types";
 import { materialTypes, states } from "@/lib/query";
 import { hasRole } from "@/lib/review";
-import { acceptedFile, answerFollowup, answerSensitivity, baseErrors, cameraExtensions, fileKey, noSensitivityAnswer, pairSessions, sensitivityFlagNames, sensitivityFlags, tooLarge, uploadNeed, uploadRoles, type BaseField, type SensitivityAnswers } from "@/lib/upload-policy";
+import { acceptedFile, baseErrors, cameraExtensions, fileKey, pairSessions, tooLarge, uploadNeed, uploadRoles, type BaseField } from "@/lib/upload-policy";
 import { abortUpload, barrier, BffError, createMaterial, myUploads, readUpload, startUpload, type SessionView, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
 import { clearUploads, forgetUpload, findUpload, markDone, pendingUploads, recordKey, type PendingUpload } from "@/lib/upload-store";
 import { useUser } from "./session-boundary";
@@ -18,12 +18,14 @@ import { dateLocale, numberLocale } from "@/lib/format";
 import { webUnavailable } from "@/lib/forms";
 import { clearDraft, lastPlace, readDraft, rememberPlace, saveDraft } from "@/lib/upload-draft";
 import { sessionDeadline, subscribeSessionClock } from "@/lib/session-clock";
+import { usePlaces } from "@/lib/use-places";
+import { PlacePicker } from "./place-picker";
 
 /** `file`: الملف نفسه في ذاكرة الصفحة وحدها، ليُرفع في مادة جديدة إن رفض الخادم جلسته لمادته. */
 export type Row = { key: string; record: string; name: string; materialId: string; update: UploadUpdate; control?: UploadControl; verifiedAt?: number; file?: File };
-type Base = { title: string; types: MaterialType[]; tags: string[]; governorate: string; city: string; shot_at: string; priority: Material["priority"]; sensitivity: SensitivityAnswers; mode: Material["display_name"]["mode"]; pseudonym: string };
-// نسخة الإرسال نفسها للمكتب (reporter-v2.md): لا نوع ولا جواب حساسية مسبق، والوسوم إلزامية.
-const initial: Base = { title: "", types: [], tags: [], governorate: "", city: "", shot_at: "", priority: "normal", sensitivity: noSensitivityAnswer, mode: "network", pseudonym: "" };
+type Base = { title: string; types: MaterialType[]; tags: string[]; governorate: string; city: string; shot_at: string; priority: Material["priority"]; mode: Material["display_name"]["mode"]; pseudonym: string };
+// نسخة الإرسال نفسها للمكتب (reporter-v2.md): لا نوع مسبق، والوسوم إلزامية. ولا سؤال حساسية (ADR 0126): يحدّدها المكتب بعد الوصول.
+const initial: Base = { title: "", types: [], tags: [], governorate: "", city: "", shot_at: "", priority: "normal", mode: "network", pseudonym: "" };
 const fill = (text: string, name: string) => text.replace("{name}", name);
 const percent = (value: number, total: number) => total ? Math.floor((value / total) * 100) : 0;
 /** الآن بصيغة حقل `datetime-local` وبتوقيت الجهاز: حدّ أعلى لوقت التصوير. */
@@ -64,6 +66,9 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
   useEffect(() => { const sync = () => setOnline(navigator.onLine); sync(); window.addEventListener("online", sync); window.addEventListener("offline", sync); return () => { window.removeEventListener("online", sync); window.removeEventListener("offline", sync); }; }, []);
   const active = rows.some(row => ["hashing", "creating", "uploading", "paused"].includes(row.update.phase));
   const need = uploadNeed(base);
+  // المحافظة ثم المنطقة من القائمة المرجعية (ADR 0126)؛ والمحافظة خارجها خطأ في الحقل قبل الإرسال
+  const { places, failed: placesFailed, retry: retryPlaces } = usePlaces(reporter);
+  const governorates = useMemo(() => places ? new Set(places.governorates.map(g => g.name_ar)) : undefined, [places]);
 
   // مركز الرفع («رفعات لم تكتمل»): الجلسات غير النهائية من الخادم، وما يقابلها محليًا يُستأنف بإعادة اختيار الملف. وسجل محلي لجلسة لم
   // تعد جارية تُسأل حالتها: ما تحقّق في غياب صاحبه يُعرض «اكتمل» حتى يُقرّه (ثم يبقى للمطابقة وحدها)، وما فشل أو غاب يُمحى.
@@ -184,22 +189,20 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
   async function submit(dynamic: Values) {
     if (!files.length) { setFailure("files"); return; }
     const title = base.title.trim();
-    // لا يُرسَل طلب بلا جواب صريح عن الحساسية، ولو وصل الإرسال من غير الزر
-    const sensitivity = sensitivityFlags(base.sensitivity);
     const at = Date.now();
-    if (need || !sensitivity || baseErrors(base, at).length) { setCheckedAt(at); return; }
+    if (need || !governorates || baseErrors(base, at, governorates).length) { setCheckedAt(at); return; }
     setBusy(true); setFailure(null);
     try {
       const material = await createMaterial<Material>({
-        title, material_types: materialTypes.filter(type => base.types.includes(type)), tags: base.tags, governorate: base.governorate.trim(), city: base.city.trim(), ...(base.shot_at ? { shot_at: new Date(base.shot_at).toISOString() } : {}),
-        priority: base.priority, sensitivity,
+        title, material_types: materialTypes.filter(type => base.types.includes(type)), tags: base.tags, governorate: base.governorate, city: base.city.trim(), ...(base.shot_at ? { shot_at: new Date(base.shot_at).toISOString() } : {}),
+        priority: base.priority,
         display_name: base.mode === "pseudonym" ? { mode: "pseudonym", pseudonym: base.pseudonym.trim() } : { mode: base.mode },
         form_version: schema!.version, dynamic_fields: dynamic,
       }, createKey.current);
       launchAll(files, material.id);
       // أُرسلت: لا مسودة تبقى، والمكان يُذكَر للمادة التالية كما في تطبيقَي المراسل.
-      rememberPlace(me.user_id, base.governorate.trim(), base.city.trim()); clearDraft();
-      createKey.current = crypto.randomUUID(); setFiles([]); setCheckedAt(null); setBase({ ...initial, governorate: base.governorate.trim(), city: base.city.trim() });
+      rememberPlace(me.user_id, base.governorate, base.city.trim()); clearDraft();
+      createKey.current = crypto.randomUUID(); setFiles([]); setCheckedAt(null); setBase({ ...initial, governorate: base.governorate, city: base.city.trim() });
     } catch (error) { setFailure(error instanceof BffError && error.status === 422 ? "invalid" : "create"); }
     finally { setBusy(false); }
   }
@@ -207,7 +210,7 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
   if (!reporter) return <NoAccess locale={locale} me={me} title={u.title} denied={u.reporterOnly} />;
   const set = <K extends keyof Base>(key: K, value: Base[K]) => setBase(current => ({ ...current, [key]: value }));
   // الحقول الأساسية تُفحص مع الديناميكية في المحاولة نفسها: لكل حقل خاطئ رسالته تحته (خارج `label` كي لا تدخل في اسمه) و`aria-invalid`، والتركيز على أولها.
-  const wrong = checkedAt === null ? [] : baseErrors(base, checkedAt), invalid = (field: BaseField) => wrong.includes(field);
+  const wrong = checkedAt === null ? [] : baseErrors(base, checkedAt, governorates), invalid = (field: BaseField) => wrong.includes(field);
   const error = (field: BaseField) => <span className="field-error" id={`upload-${field}-error`}>{invalid(field) && u.errors[field]}</span>;
   const marks = (field: BaseField) => ({ "aria-invalid": invalid(field), "aria-describedby": `upload-${field}-error` });
   const center = pairSessions(sessions ?? [], pending);
@@ -235,21 +238,15 @@ export function DesktopUpload({ locale }: { locale: Locale }) {
         <div className="chip-row">{materialTypes.map(type => { const on = base.types.includes(type);
           return <button key={type} type="button" className="chip" aria-pressed={on} onClick={() => set("types", on ? base.types.filter(other => other !== type) : [...base.types, type])}>{m.types[type]}</button>; })}</div></fieldset>
       {formError ? <div role="alert"><p>{m.formMissing}</p><button onClick={() => setAttempt(n => n + 1)}>{m.retry}</button></div> : !schema ? <p role="status">{m.loading}</p> :
-        <DynamicForm key={schema.version} schema={schema} type={base.types} permissions={me.permissions} locale={locale} onSubmit={dynamic => void submit(dynamic)} submitLabel={busy ? u.creating : u.start} disabled={busy || !!need} unavailable={webUnavailable} onAttempt={() => { const at = Date.now(); setCheckedAt(at); setFailure(null); return baseErrors(base, at).length === 0; }}>
+        <DynamicForm key={schema.version} schema={schema} type={base.types} permissions={me.permissions} locale={locale} onSubmit={dynamic => void submit(dynamic)} submitLabel={busy ? u.creating : u.start} disabled={busy || !!need} unavailable={webUnavailable} onAttempt={() => { const at = Date.now(); setCheckedAt(at); setFailure(null); return !!governorates && baseErrors(base, at, governorates).length === 0; }}>
           <div className="upload-base">
             <div className="upload-field"><label>{u.titleLabel}<input value={base.title} maxLength={80} required {...marks("title")} onChange={e => set("title", e.target.value)} /></label>{error("title")}</div>
-            {/* اقتراح من جدول المحافظات (القيمة المرسلة اسمها العربي كما في الجدول)، والكتابة الحرة باقية: العقد نص. */}
-            <div className="upload-field"><label>{m.governorate}<input value={base.governorate} maxLength={64} required list="upload-governorates" {...marks("governorate")} onChange={e => set("governorate", e.target.value)} /></label>{error("governorate")}
-              <datalist id="upload-governorates">{Object.entries(m.governorates).map(([name, shown]) => <option key={name} value={name}>{shown === name ? undefined : shown}</option>)}</datalist></div>
-            <div className="upload-field"><label>{u.city}<input value={base.city} maxLength={64} required {...marks("city")} onChange={e => set("city", e.target.value)} /></label>{error("city")}</div>
+            {/* المحافظة من القائمة المرجعية، ثم المنطقة من بلداتها أو مكتوبة (ADR 0126). «من آخر إرسال» يعيدهما معًا. */}
+            <PlacePicker locale={locale} places={places} failed={placesFailed} retry={retryPlaces} value={{ governorate: base.governorate, city: base.city }}
+              onChange={place => setBase(current => ({ ...current, ...place }))} fieldProps={{ governorate: marks("governorate"), city: marks("city") }} errors={{ governorate: error("governorate"), city: error("city") }} />
             <div className="upload-field"><label>{u.shotAt}<input type="datetime-local" value={base.shot_at} max={latest} {...marks("shot_at")} onChange={e => set("shot_at", e.target.value)} /></label>{error("shot_at")}</div>
             <label>{u.priority}<select value={base.priority} onChange={e => set("priority", e.target.value as Base["priority"])}>{states.priority.map(p => <option key={p} value={p}>{m.states.priority[p]}</option>)}</select></label>
             <fieldset className="upload-tags"><legend>{u.tags}</legend><small className="field-help">{u.tagsHelp}</small><TagEntry locale={locale} tags={base.tags} onChange={tags => set("tags", tags)} /></fieldset>
-            <fieldset className="upload-question"><legend>{u.sensitivityQuestion}</legend><small className="field-help">{u.sensitivityHelp}</small>
-              <Answer name="sensitivity" value={base.sensitivity.gate === null ? null : base.sensitivity.gate === "yes"} locale={locale} onChange={yes => set("sensitivity", answerSensitivity(base.sensitivity, yes ? "yes" : "no"))} />
-              {base.sensitivity.gate === "yes" && sensitivityFlagNames.map(flag => <fieldset key={flag} className="upload-followup"><legend>{u.followups[flag]}</legend>
-                <Answer name={`sensitivity-${flag}`} value={base.sensitivity[flag]} locale={locale} onChange={yes => set("sensitivity", answerFollowup(base.sensitivity, flag, yes))} /></fieldset>)}
-            </fieldset>
             <label>{u.displayName}<select value={base.mode} onChange={e => set("mode", e.target.value as Base["mode"])}>{(["network", "pseudonym", "real_name"] as const).map(mode => <option key={mode} value={mode}>{u.displayModes[mode]}</option>)}</select></label>
             {base.mode === "pseudonym" && <div className="upload-field"><label>{u.pseudonym}<input value={base.pseudonym} maxLength={80} {...marks("pseudonym")} onChange={e => set("pseudonym", e.target.value)} /></label>{error("pseudonym")}</div>}
           </div>
@@ -307,12 +304,6 @@ function UploadCenter({ locale, pairs, orphans, finished, titles, changed, pick 
       {s.receipt_number && <p className="caption">{u.receipt}: <bdi dir="ltr" className="ref">{s.receipt_number}</bdi></p>}
       <div className="actions">{open(s.material_id)}<button type="button" className="secondary" onClick={() => void markDone(record.key, s.receipt_number ?? null).then(changed)}>{c.dismiss}</button></div></li>)}
   </ul></div>;
-}
-
-/** جواب «لا/نعم» بلا اختيار مسبق: `null` حتى يجيب المراسل. */
-function Answer({ name, value, locale, onChange }: { name: string; value: boolean | null; locale: Locale; onChange: (yes: boolean) => void }) {
-  const m = messages[locale];
-  return <div className="answer-pair">{([false, true] as const).map(yes => <label key={String(yes)} className="check"><input type="radio" name={name} checked={value === yes} onChange={() => onChange(yes)} />{yes ? m.yes : m.no}</label>)}</div>;
 }
 
 function Heading({ locale }: { locale: Locale }) {

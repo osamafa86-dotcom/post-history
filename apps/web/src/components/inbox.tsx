@@ -9,7 +9,7 @@ import { beep } from "@/lib/alert-sound";
 import { humanDuration, longDate, messages, plural, shortTime, type Locale } from "@/lib/i18n";
 import type { Material, MaterialPage, MaterialQuery, NewsroomDashboard } from "@/lib/types";
 import { materialQuery, materialTypes, states } from "@/lib/query";
-import { isSensitive } from "@/lib/render-policy";
+import { veiled } from "@/lib/sensitivity";
 import { MediaCheckBadge, photographer, StateBadge, type StateTrack } from "./states";
 import { Icon } from "./icon";
 import { EmptyState, ErrorState, NoAccess } from "./empty-state";
@@ -25,6 +25,9 @@ import { AssignButton } from "./task-parts";
 import { untilVisible } from "@/lib/visibility";
 import { savedView, saveView, uploadProgress, type LibraryView } from "@/lib/library";
 import { LibraryGrid, LibrarySkeleton } from "./library";
+import { GovernorateFilter } from "./place-picker";
+import { usePlaces } from "@/lib/use-places";
+import { governorateLabel } from "@/lib/places";
 
 const dashboardRoles = ["supervisor", "producer", "editor_in_chief", "rights_officer", "system_admin"] as const;
 const filterKeys = ["priority", "technical_state", "editorial_state", "rights_state", "governorate", "shot_after", "shot_before"] as const;
@@ -48,6 +51,8 @@ export function Inbox({ locale }: { locale: Locale }) {
   const m = messages[locale], w = m.shell.inbox, [query, setQuery] = useState<MaterialQuery>({ limit: 50 }), [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [page, setPage] = useState<MaterialPage | null>(null), [error, setError] = useState(false), [invalid, setInvalid] = useState(false), [offline, setOffline] = useState(false), [unread, setUnread] = useState(0), [updated, setUpdated] = useState("");
   const [refresh, setRefresh] = useState(0), [sort, setSort] = useState<Sort>("shot_at"), [descending, setDescending] = useState(true), [formKey, setFormKey] = useState(0);
+  // مرشّح المحافظة من القائمة المرجعية (ADR 0126)
+  const { places } = usePlaces();
   const [type, setType] = useState(""), [filtersOpen, setFiltersOpen] = useState(false), [waiting, setWaiting] = useState<MaterialPage | null>(null);
   // الصفحة تُرسم في المتصفح وحده بعد قراءة الجلسة، فقراءة التخزين عند أول عرض لا تخالف ما رسمه الخادم.
   const [view, setView] = useState<LibraryView>(() => savedView());
@@ -115,7 +120,7 @@ export function Inbox({ locale }: { locale: Locale }) {
     ...(search ? [{ key: "search", label: `«${search}»`, remove: () => setNeedle("") }] : []),
     ...(tab && tab !== "all" ? [{ key: "tab", label: m.inboxTabs[tab], remove: () => choose("all") }] : []),
     ...(type ? [{ key: "type", label: `${w.typeFilter.label}: ${(m.types as Record<string, string>)[type] ?? type}`, remove: () => setType("") }] : []),
-    ...active.map(key => ({ key, label: `${filterLabel(key, m)}: ${filterValue(key, String(query[key]), m, locale)}`, remove: () => drop(key) })),
+    ...active.map(key => ({ key, label: `${filterLabel(key, m)}: ${key === "governorate" ? governorateLabel(places, String(query[key]), locale) : filterValue(key, String(query[key]), m, locale)}`, remove: () => drop(key) })),
   ];
   const lastArrival = snapshot?.recent_receipts[0]?.verified_at;
   let list: React.ReactNode;
@@ -156,7 +161,7 @@ export function Inbox({ locale }: { locale: Locale }) {
       <div className="sort-tools"><label>{m.sort}<select value={sort} onChange={e => setSort(e.target.value as Sort)}>{([["shot_at", m.shotAt], ["governorate", m.governorate], ["technical_state", m.technical], ["editorial_state", m.editorial], ["rights_state", m.rights]] as [Sort, string][]).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><button type="button" className="secondary small" onClick={() => setDescending(!descending)}>{descending ? m.descending : m.ascending}</button></div>
       <form key={formKey} onSubmit={filter} className="filters">
         {(Object.keys(states) as (keyof typeof states)[]).map(key => <label key={key}>{filterLabel(key, m)}<select name={key} defaultValue={query[key] ?? ""}><option value="">{m.all}</option>{key === "editorial_state" && query.editorial_state === tabQuery.reviewing.editorial_state && <option value={query.editorial_state}>{m.inboxTabs.reviewing}</option>}{states[key].map(state => <option key={state} value={state}>{(m.states[key] as Record<string, string>)[state]}</option>)}</select></label>)}
-        <label>{m.governorate}<input name="governorate" maxLength={64} defaultValue={query.governorate ?? ""} /></label><label>{m.shotAfter}<input type="datetime-local" name="shot_after" /></label><label>{m.shotBefore}<input type="datetime-local" name="shot_before" /></label><div className="actions"><button>{m.apply}</button><button type="reset" className="quiet" onClick={() => { setPage(null); setQuery({ limit: 50 }); setCursors([undefined]); setInvalid(false); }}>{m.reset}</button></div>
+        <label>{m.governorate}<GovernorateFilter locale={locale} places={places} name="governorate" defaultValue={query.governorate ?? ""} allLabel={m.all} label={m.governorate} /></label><label>{m.shotAfter}<input type="datetime-local" name="shot_after" /></label><label>{m.shotBefore}<input type="datetime-local" name="shot_before" /></label><div className="actions"><button>{m.apply}</button><button type="reset" className="quiet" onClick={() => { setPage(null); setQuery({ limit: 50 }); setCursors([undefined]); setInvalid(false); }}>{m.reset}</button></div>
       </form>{invalid && <p className="notice error" role="alert">{m.invalidFilters}</p>}</div>
     {chips.length > 0 && <ul className="filter-chips" aria-label={w.activeFilters}>{chips.map(chip => <li key={chip.key}><button type="button" className="chip removable" onClick={chip.remove} aria-label={w.removeFilter.replace("{filter}", chip.label)}>{chip.label}<Icon name="x" size={14} /></button></li>)}<li><button type="button" className="link-button" onClick={clearAll}>{w.clearAll}</button></li></ul>}
     <section className="inbox-list" aria-label={m.inbox} aria-busy={!page}>
@@ -189,7 +194,7 @@ function MaterialRow({ material, locale, now, disabled, done }: { material: Mate
   const files = material.files.filter(f => f.kind === "original").length;
   const type = material.material_types[0] ? (m.types as Record<string, string>)[material.material_types[0]] : null;
   const tracks: [StateTrack, string][] = [["technical_state", m.technical], ["editorial_state", m.editorial], ["rights_state", m.rights]];
-  const thumb = rowThumb(material, isSensitive(material)), [broken, setBroken] = useState(false);
+  const thumb = rowThumb(material, veiled(material.sensitivity)), [broken, setBroken] = useState(false);
   return <li data-testid="material-row" className={`inbox-row${urgent ? " urgent" : ""}`}>
     {thumb.kind === "sensitive" ? <span className="row-thumb sensitive" data-testid="row-thumb-sensitive"><Icon name="shield" size={18} /><small>{w.typeFilter.sensitive}</small></span>
       : thumb.kind === "thumbnail" && !broken ? <span className="row-thumb image" aria-hidden="true"><Image unoptimized src={`/api/bff/materials/${material.id}/files/${thumb.id}/content`} alt="" width={96} height={64} loading="lazy" data-testid="row-thumb-image" onError={() => setBroken(true)} /></span>

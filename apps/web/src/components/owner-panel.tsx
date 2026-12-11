@@ -12,6 +12,8 @@ import { startUpload, type UploadControl } from "@/lib/desktop-upload";
 import { recordKey } from "@/lib/upload-store";
 import { useMutation } from "@/lib/use-mutation";
 import { ActionStatus } from "./action-status";
+import { PlacePicker } from "./place-picker";
+import { usePlaces } from "@/lib/use-places";
 import { UploadRow, type Row } from "./desktop-upload";
 import Link from "next/link";
 import { Icon } from "./icon";
@@ -67,18 +69,20 @@ function ResubmitDialog({ locale, material, tag, onClose, onDone }: { locale: Lo
   </dialog>;
 }
 
-/** تعديل الحقول الوصفية: العنوان والمحافظة والمدينة والأنواع. يُرسل ما تغيّر وحده بـ`If-Match`؛ الحالات والملف لا يُمسّان. */
+/** تعديل الحقول الوصفية: العنوان والمحافظة والمنطقة والأنواع. يُرسل ما تغيّر وحده بـ`If-Match`؛ الحالات والملف لا يُمسّان. */
 function EditDialog({ locale, material, tag, onClose, onDone }: { locale: Locale; material: Material; tag: string | null; onClose: () => void; onDone: () => void }) {
   const m = messages[locale], o = m.owner, u = m.upload, mutation = useMutation(), dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState({ title: material.title, governorate: material.governorate, city: material.city, material_types: [...material.material_types] as MaterialType[] }), [tried, setTried] = useState(false);
   useEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
-  const wrong = tried ? editErrors(draft) : [], invalid = (field: EditField) => wrong.includes(field), changed = changedFields(material, draft);
+  // المحافظة والمنطقة من القائمة المرجعية كما في الرفع (ADR 0126)
+  const { places, failed, retry } = usePlaces(), governorates = places ? new Set(places.governorates.map(g => g.name_ar)) : undefined;
+  const wrong = tried ? editErrors(draft, governorates, material.governorate) : [], invalid = (field: EditField) => wrong.includes(field), changed = changedFields(material, draft);
   const close = () => { dialog.current?.close(); onClose(); };
   const error = (field: EditField, text: string) => <span className="field-error" id={`edit-${field}-error`}>{invalid(field) && text}</span>;
   const marks = (field: EditField) => ({ "aria-invalid": invalid(field), "aria-describedby": `edit-${field}-error` });
   async function submit() {
     setTried(true);
-    if (editErrors(draft).length) { dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); return; }
+    if (editErrors(draft, governorates, material.governorate).length) { dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); return; }
     if (!changed || !tag) return;
     if (await mutation.run(JSON.stringify([material.id, tag, changed]), header => browserApi().PATCH("/materials/{id}", { params: { path: { id: material.id }, header: { ...header, "If-Match": tag } }, body: changed }))) { dialog.current?.close(); onDone(); }
   }
@@ -86,9 +90,8 @@ function EditDialog({ locale, material, tag, onClose, onDone }: { locale: Locale
     <form noValidate onSubmit={e => { e.preventDefault(); void submit(); }}>
       <h2 id="edit-title">{o.edit}</h2><p className="muted">{o.editLead}</p>
       <div className="upload-field"><label>{u.titleLabel}<input value={draft.title} maxLength={80} required {...marks("title")} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} /></label>{error("title", u.errors.title)}</div>
-      <div className="upload-field"><label>{m.governorate}<input value={draft.governorate} maxLength={64} required list="edit-governorates" {...marks("governorate")} onChange={e => setDraft(d => ({ ...d, governorate: e.target.value }))} /></label>{error("governorate", u.errors.governorate)}
-        <datalist id="edit-governorates">{Object.entries(m.governorates).map(([name, shown]) => <option key={name} value={name}>{shown === name ? undefined : shown}</option>)}</datalist></div>
-      <div className="upload-field"><label>{u.city}<input value={draft.city} maxLength={64} required {...marks("city")} onChange={e => setDraft(d => ({ ...d, city: e.target.value }))} /></label>{error("city", u.errors.city)}</div>
+      <PlacePicker locale={locale} places={places} failed={failed} retry={retry} value={{ governorate: draft.governorate, city: draft.city }} onChange={place => setDraft(d => ({ ...d, ...place }))}
+        fieldProps={{ governorate: marks("governorate"), city: marks("city") }} errors={{ governorate: error("governorate", u.errors.governorate), city: error("city", u.errors.city) }} />
       <fieldset className="upload-types" aria-describedby="edit-material_types-error"><legend>{u.types}</legend>
         <div className="chip-row">{materialTypes.map(type => { const on = draft.material_types.includes(type);
           return <button key={type} type="button" className="chip" aria-pressed={on} onClick={() => setDraft(d => ({ ...d, material_types: on ? d.material_types.filter(other => other !== type) : [...d.material_types, type] }))}>{m.types[type]}</button>; })}</div>

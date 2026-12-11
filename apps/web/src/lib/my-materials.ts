@@ -1,5 +1,5 @@
 import type { Material, MaterialFile } from "./types";
-import { isSensitive } from "./render-policy";
+import { veiled } from "./sensitivity";
 import { invalidOriginals } from "./preview-policy";
 
 /**
@@ -93,11 +93,12 @@ export function durationLabel(ms: number) {
 }
 
 /**
- * مصغّرة البطاقة: `thumbnail` متحقَّق منه وحده، ولا تُطلب للمادة الحسّاسة أو المجهولة الحساسية (فشل مغلق، ADR 0089 §1)، فتظهر لها
+ * مصغّرة البطاقة: `thumbnail` متحقَّق منه وحده، ولا تُطلب للمادة الحسّاسة أو المشوّهة الحساسية (فشل مغلق، ADR 0089 §1)، و«لم تُحدَّد» لا تُموَّه
+ * (ADR 0126)؛ فتظهر للأولى
  * علامة «حسّاسة · لا معاينة سحابية». وإلا أيقونة النوع.
  */
 export function cardMedia(material: Material): { kind: "sensitive" } | { kind: "thumbnail"; file: MaterialFile } | { kind: "icon"; photos: boolean } {
-  if (isSensitive(material)) return { kind: "sensitive" };
+  if (veiled(material.sensitivity)) return { kind: "sensitive" };
   const file = material.files.find(item => item.kind === "thumbnail" && item.state === "verified");
   return file ? { kind: "thumbnail", file } : { kind: "icon", photos: material.material_types.includes("photos") };
 }

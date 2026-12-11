@@ -56,12 +56,16 @@ test("the owner corrects the title and place before acceptance, and only what ch
   await expect(save).toBeDisabled();
   await dialog.getByLabel(ar.upload.titleLabel).fill("abcd"); await save.click();
   await expect(dialog.getByLabel(ar.upload.titleLabel)).toHaveAttribute("aria-invalid", "true"); await expect(dialog.getByText(ar.upload.errors.title)).toBeVisible();
-  await dialog.getByLabel(ar.upload.titleLabel).fill("عنوان مصحّح بعد طلب التعديل"); await dialog.getByLabel(ar.upload.city).fill("خان يونس");
+  await dialog.getByLabel(ar.upload.titleLabel).fill("عنوان مصحّح بعد طلب التعديل");
+  // المحافظة من القائمة، والمنطقة من مناطقها (ADR 0126): تغيير المحافظة يفرغ المنطقة حتى تُختار
+  await dialog.getByLabel(ar.places.governorate, { exact: true }).selectOption("خانيونس");
+  await save.click(); await expect(dialog.getByText(ar.upload.errors.city)).toBeVisible();
+  await dialog.getByLabel(ar.places.area, { exact: true }).fill("بني سهيلا"); await dialog.getByRole("listbox", { name: ar.places.areaSearch }).getByRole("option", { name: /^بني سهيلا/ }).click();
   await save.click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("عنوان مصحّح بعد طلب التعديل"); await expect(page.locator(".material-meta")).toContainText("خان يونس");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("عنوان مصحّح بعد طلب التعديل"); await expect(page.locator(".material-meta")).toContainText("بني سهيلا");
   const { writes } = await (await request.get(`${api}/__test/state`)).json() as { writes: { path: string; method: string; body: Record<string, unknown> }[] };
   const patch = writes.filter(w => w.method === "PATCH"); expect(patch).toHaveLength(1);
-  expect(patch[0].body).toEqual({ title: "عنوان مصحّح بعد طلب التعديل", city: "خان يونس" });
+  expect(patch[0].body).toEqual({ title: "عنوان مصحّح بعد طلب التعديل", governorate: "خانيونس", city: "بني سهيلا" });
 });
 
 test("a material whose file never arrived is completed from its own page, with no second material", async ({ page, request }) => {

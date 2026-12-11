@@ -18,6 +18,9 @@ import { WorkNameEditor } from "./work-name-editor";
 import { StaffManagement } from "./staff-create";
 import { staffCreators } from "@/lib/staff-policy";
 import { PermissionHistory } from "./permission-history";
+import { GovernorateSelect } from "./place-picker";
+import { governorateLabel } from "@/lib/places";
+import { usePlaces } from "@/lib/use-places";
 import { OneTimeLink } from "./one-time-link";
 import { resetLinkFor, resetLinkIssuers, resetReasons, type PasswordResetLink, type ResetReason } from "@/lib/recovery-policy";
 
@@ -246,6 +249,8 @@ function RolesCard({ user, name, locale, onChanged }: { user: StaffUser; name: s
   const m = messages[locale], t = m.admin.roles, labels = m.topbar.roles as Record<string, string>, me = useUser(), mutation = useMutation();
   const [current, setCurrent] = useState<StaffRole[] | null>(null), [failed, setFailed] = useState(false), [draft, setDraft] = useState<RoleDraft | null>(null);
   const [scoped, setScoped] = useState(false), [governorate, setGovernorate] = useState(""), [confirming, setConfirming] = useState(false), [done, setDone] = useState(false);
+  // نطاق المشرف بالمحافظة من القائمة المرجعية (ADR 0126)، والخادم يشترط مكتبًا قائمًا فيها
+  const { places, failed: placesFailed } = usePlaces();
   useEffect(() => {
     const controller = new AbortController();
     void browserApi().GET("/users/{id}/roles", { params: { path: { id: user.id } }, signal: controller.signal }).then(dataOrThrow)
@@ -253,7 +258,7 @@ function RolesCard({ user, name, locale, onChanged }: { user: StaffUser; name: s
     return () => controller.abort();
   }, [user.id]);
   const self = user.id === me.user_id, admin = (current ?? []).some(role => role.name === "system_admin") || user.roles.includes("system_admin");
-  const scopeText = (scope: StaffRole["scopes"][number]) => scope.kind === "office" ? fill(t.scopeOffice, { id: scope.id.slice(0, 8) }) : fill(t.scopeGovernorate, { name: scope.id });
+  const scopeText = (scope: StaffRole["scopes"][number]) => scope.kind === "office" ? fill(t.scopeOffice, { id: scope.id.slice(0, 8) }) : fill(t.scopeGovernorate, { name: governorateLabel(places, scope.id, locale) });
   const describe = (role: StaffRole) => `${labels[role.name] ?? role.name}${role.name === "supervisor" ? ` (${role.scopes.length ? role.scopes.map(scopeText).join(m.shell.listSeparator) : t.scopeAll})` : ""}`;
   const wanted = draft ? rolesOfDraft(draft, scoped) : [], input = draft ? rolesInput({ roles: wanted }) : null;
   const supervisorOn = !!draft?.supervisor?.on, scopeMissing = supervisorOn && scoped && !draft?.supervisor?.scopes.length;
@@ -286,7 +291,7 @@ function RolesCard({ user, name, locale, onChanged }: { user: StaffUser; name: s
           <label className="check"><input type="radio" name="scope" checked={scoped} onChange={() => setScoped(true)} />{t.scopeSome}</label>
           {scoped && <>
             <ul className="scope-chips">{draft.supervisor.scopes.map(scope => <li key={`${scope.kind}:${scope.id}`}><button type="button" className="chip removable" aria-label={fill(t.scopeRemove, { scope: scopeText(scope) })} onClick={() => setScopes(draft.supervisor.scopes.filter(s => s !== scope))}><bdi>{scopeText(scope)}</bdi><Icon name="x" size={14} /></button></li>)}</ul>
-            <div className="scope-add"><label>{t.scopeLabel}<input value={governorate} maxLength={roleLimits.governorate} onChange={event => setGovernorate(stripHidden(event.target.value))} /></label>
+            <div className="scope-add"><label>{t.scopeLabel}<GovernorateSelect locale={locale} places={places} value={governorate} placeholder={places ? m.places.chooseGovernorate : placesFailed ? m.places.loadFailed : m.places.loading} onChange={setGovernorate} /></label>
               <button type="button" className="secondary small" disabled={!govValid || draft.supervisor.scopes.length >= roleLimits.scopes} onClick={() => { setScopes([...draft.supervisor.scopes, { kind: "governorate", id: gov }]); setGovernorate(""); }}>{t.scopeAdd}</button></div>
             <p className="caption">{t.scopeOfficeNote}</p>
             {scopeMissing && <p className="field-hint" role="status">{t.scopeEmpty}</p>}

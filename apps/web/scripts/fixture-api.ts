@@ -1,5 +1,6 @@
 // خادم بيانات اصطناعية للاختبار والقياس المحلي فقط؛ لا يدخل حزمة التطبيق.
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { form, material, me, tokens } from "../tests/fixtures";
 import assets from "../tests/media-fixture.json";
@@ -11,6 +12,8 @@ const materials: Material[] = [], notifications: Notification[] = [], history = 
 const writes: { path: string; method: string; key: string; body: Record<string, unknown> }[] = [];
 const applied = new Map<string, { fingerprint: string; value: unknown; status: number }>();
 const formVersions = new Map<number, Form>();
+// ملف العقد نفسه، بايتاته كما هي (ADR 0126)
+const placesFile = readFileSync(new URL("../../../contracts/places/palestine.json", import.meta.url));
 let dropNextWrite = false, extraUploadsInProgress = 0;
 // عنوان واحد يحلّ محل كل عنوان في الردود حتى الإعادة (`/__test/titles`): لاختبار أسوأ نص حرّ يكتبه المراسل، كعنوان بلا مسافات.
 let titleOverride: string | null = null;
@@ -307,6 +310,8 @@ const server = createServer(async (req, res) => {
     return send({ ids: [4, 5, 6, 7, 8].map(i => materials[i].id) });
   }
   // مادة لصاحبها لم يصل ملفها (أُلغي رفعها أو لم يبدأ): بلا ملفات، والمسار الفني ينتظر.
+  // مادة أُرسلت بلا سؤال الحساسية (ADR 0126): «لم تُحدَّد» حتى يحدّدها المكتب
+  if (url.pathname === "/__test/not-stated" && req.method === "POST") { Object.assign(materials[5], { sensitivity: null }); return send({ id: materials[5].id }); }
   if (url.pathname === "/__test/no-file" && req.method === "POST") { Object.assign(materials[3], { technical_state: "pending", files: [], thumbnail_file_id: null }); return send({ id: materials[3].id }); }
   if (url.pathname === "/__test/request-changes" && req.method === "POST") {
     // مادة بطلب تعديل وأخرى مرفوضة وثالثة فشل رفعها، وسبب «اطّلعت» داخلي: يراه الطاقم في السجل ولا يصل المراسل.
@@ -911,6 +916,12 @@ const server = createServer(async (req, res) => {
     if (!user.roles.some(role => ["system_admin", "editor_in_chief"].includes(role.name))) return send({}, 403);
     const current = Math.max(0, ...formVersions.keys());
     return send({ items: [...formVersions.values()].sort((a, b) => b.version - a.version).map(f => ({ version: f.version, field_count: f.fields.length, published_at: f.published_at, is_current: f.version === current })) });
+  }
+  // القائمة المرجعية للأماكن من ملف العقد نفسه (ADR 0126)، بوسم المحتوى و304 كالخادم
+  if (url.pathname === "/v1/places" && req.method === "GET") {
+    const tag = `"${createHash("sha256").update(placesFile).digest("hex").slice(0, 32)}"`; res.setHeader("ETag", tag);
+    if (req.headers["if-none-match"] === tag) { res.statusCode = 304; return res.end(); }
+    res.setHeader("Content-Type", "application/json"); return res.end(placesFile);
   }
   if (url.pathname === "/v1/forms/current" || /^\/v1\/forms\/[1-9]\d*$/.test(url.pathname)) {
     const version = url.pathname.endsWith("/current") ? Math.max(0, ...formVersions.keys()) : Number(url.pathname.split("/").pop());

@@ -34,6 +34,8 @@ export function ListingPanel({ locale, material }: { locale: Locale; material: M
   const [loaded, setLoaded] = useState<Loaded | null>(null), [templates, setTemplates] = useState<Template[]>([]), [error, setError] = useState(false), [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<ListingInput | null>(null), [invalid, setInvalid] = useState(false), [dropped, setDropped] = useState(0);
   const readable = hasRole(me, ...listingReaders), sellable = material.rights_state === "sellable";
+  // الخادم يرد المادة الموسومة والتي لم تُحدَّد حساسيتها بالرفض نفسه (422 على /state، ADR 0126)؛ المادة نفسها تقول أيّهما
+  const refusal = mutation.refusal?.code === "listing_sensitive" && material.sensitivity === null ? { code: "sensitivity_not_stated" as const } : mutation.refusal;
   useEffect(() => {
     if (!readable) return;
     const controller = new AbortController();
@@ -74,14 +76,14 @@ export function ListingPanel({ locale, material }: { locale: Locale; material: M
       : !loaded ? <p role="status">{m.loading}</p>
       : draft ? <>{dropped > 0 && <p className="notice attention" role="status" data-testid="dropped-offers">{t.droppedOffers.replace("{n}", String(dropped))}</p>}
         <ListingConditions locale={locale} material={material} />
-        <ListingForm locale={locale} draft={draft} templates={templates} set={set} admin={admin} sellable={sellable} busy={mutation.busy} invalid={invalid} status={mutation.status} refusal={mutation.refusal} onSave={() => void save()} onCancel={() => setDraft(null)} /></>
+        <ListingForm locale={locale} draft={draft} templates={templates} set={set} admin={admin} sellable={sellable} busy={mutation.busy} invalid={invalid} status={mutation.status} refusal={refusal} onSave={() => void save()} onCancel={() => setDraft(null)} /></>
       : <>{listing ? <dl className="metadata" data-testid="listing-summary">{[
           [t.state, t.states[listing.state] + (listing.suspended_reason ? ` (${t.reasons[listing.suspended_reason]})` : "")],
           [t.listingTitle, localized(listing.title, locale)], [t.materialVersion, listing.material_version], [t.listedAt, formatDate(listing.listed_at, locale)], [t.offers, listing.offers.length],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : <p className="muted">{t.none}</p>}
         {!sellable && <p className="notice">{t.notSellable}</p>}
         {writer && <ListingConditions locale={locale} material={material} />}
-        <ActionStatus status={mutation.status} locale={locale} refusal={mutation.refusal} />
+        <ActionStatus status={mutation.status} locale={locale} refusal={refusal} />
         {writer && <button onClick={() => { mutation.clearStatus(); setInvalid(false); open(); }}>{listing ? t.edit : t.create}</button>}</>}
   </section>;
 }

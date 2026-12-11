@@ -45,8 +45,31 @@
 .tag-suggested .chip { display: inline-flex; align-items: center; gap: var(--v2-space-1); }
 .field-hint.error { color: var(--v2-c-state-danger); }
 
+/* W2: حساسية المادة وتحديدها من المكتب (ADR 0126) */
+.material-sensitivity { display: grid; gap: var(--v2-space-3); }
+.material-sensitivity .sensitivity-line > span { flex: 1 1 auto; }
+.material-sensitivity .sensitivity-line > button { flex: none; }
+.sensitivity-line.not-stated { border: var(--v2-border-field) dashed var(--v2-c-sensitivity-border); }
+.sensitivity-line.not-stated > .icon { color: var(--v2-c-state-warn); }
+.sensitivity-editor { display: grid; gap: var(--v2-space-3); margin: 0; }
+.sensitivity-editor fieldset { display: grid; gap: var(--v2-space-2); margin: 0; border: 0; padding: 0; }
+.sensitivity-editor legend { font-weight: 700; margin-block-end: var(--v2-space-2); }
+.sensitivity-editor .check, .sensitivity-flags .check { display: flex; gap: var(--v2-space-3); align-items: center; font-weight: 400; }
+.sensitivity-editor .check input { inline-size: auto; }
+.sensitivity-flags { display: grid; gap: var(--v2-space-2); padding-inline-start: var(--v2-space-6); }
+
+/* المحافظة والمنطقة من القائمة المرجعية (ADR 0126): صندوق بحث بقائمة */
+.place-area .combo { position: relative; }
+.combo-list { position: absolute; inset-inline: 0; inset-block-start: calc(100% + 2px); z-index: 25; max-block-size: 18rem; overflow-y: auto; margin: 0; padding: var(--v2-space-1) 0; list-style: none; background: var(--v2-c-bg-raised); border: var(--v2-border-hairline) solid var(--v2-c-border-edge); border-radius: var(--v2-radius-sm); box-shadow: 0 12px 28px color-mix(in srgb, var(--v2-c-bg-store) 18%, transparent); }
+.combo-list li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--v2-space-3); padding: var(--v2-space-2) var(--v2-space-4); cursor: pointer; font-size: 14px; }
+.combo-list li small { font-size: var(--v2-font-caption-size); }
+.combo-list li.active { background: var(--v2-c-bg-sunken); }
+@media (hover: hover) and (pointer: fine) { .combo-list li[role="option"]:hover { background: var(--v2-c-bg-sunken); } }
+.combo-list li.combo-free { border-block-start: var(--v2-border-hairline) solid var(--v2-c-border-line); color: var(--v2-c-text-brand); font-weight: 700; }
+
 @media (max-width: 999px) {
   .material-main > .material-tags { order: 4; }
+  .material-main > .material-sensitivity { order: 6; }
 }
 @media (max-width: 767px) {
   .row-thumb.image, .row-thumb.sensitive { inline-size: 72px; block-size: 72px; }

@@ -89,7 +89,7 @@ export function TransitionDialog({ locale, material, tag, initial, keep, editing
       <p id="reason-help" className="muted">{t.reasonHelp} <LengthCounter value={reason} max={reasonLimits.transition} /></p>
       {track === "editorial" && to === "published" && !material.files.some(file => file.kind === "produced" && file.state === "verified") && <p className="notice" role="note" data-testid="publish-no-produced">{t.publishNoProduced}</p>}
       {counts && <RevocationNotice locale={locale} counts={counts} />}
-      {sensitivePublish && <div className="notice attention" role="note" data-testid="sensitive-publish"><p><strong>{t.sensitivePublish.replace("{flags}", sensitivity.known ? sensitivity.flags.map(flag => m.upload[flag]).join(m.shell.listSeparator) : m.shell.material.sensitivityUnknown)}</strong></p>
+      {sensitivePublish && <div className="notice attention" role="note" data-testid="sensitive-publish"><p><strong>{!sensitivity.known && sensitivity.notStated ? t.sensitivePublishNotStated : t.sensitivePublish.replace("{flags}", sensitivity.known ? sensitivity.flags.map(flag => m.upload[flag]).join(m.shell.listSeparator) : m.shell.material.sensitivityUnknown)}</strong></p>
         <label className="check"><input type="checkbox" checked={blurred} onChange={e => setBlurred(e.target.checked)} />{t.sensitiveConfirm}</label></div>}
       {track === "editorial" && <label className="check"><input type="checkbox" checked={pin} onChange={e => capture(e.target.checked)} />{t.pinTime}{pin && <span className="time-chip" dir="ltr">{timecode(at)}</span>}</label>}
       {to && (reasonReaches(track, to)

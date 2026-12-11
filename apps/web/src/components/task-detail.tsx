@@ -7,7 +7,7 @@ import type { Material } from "@/lib/types";
 import { hasRole } from "@/lib/review";
 import { byteSize, cleanNote, exportRoles, isOpen, mediaDuration, nextStates, noteMax, producedReaders, rushes, storedProduced, taskReaders, validNote, type AssignmentTransition, type MaterialAssignment, type MaterialExport, type UploadSessionView } from "@/lib/assignment-policy";
 import { startUpload, type UploadControl, type UploadUpdate } from "@/lib/desktop-upload";
-import { isSensitive } from "@/lib/render-policy";
+import { veiled } from "@/lib/sensitivity";
 import { useMutation } from "@/lib/use-mutation";
 import { useUser } from "./session-boundary";
 import { EmptyState, NoAccess } from "./empty-state";
@@ -86,7 +86,7 @@ export function TaskDetail({ locale, id }: { locale: Locale; id: string }) {
       <div><h1>{title}</h1>
         <p className="material-meta" data-testid="task-meta">{task.priority !== "normal" && <span className={`priority-pill ${task.priority}`}>{task.priority === "urgent" && <Icon name="bolt" size={12} />}{m.states.priority[task.priority]}</span>}
           <span>{by}</span><span><DueText task={task} now={now} locale={locale} /></span><TaskState state={task.state} locale={locale} />
-          {material && isSensitive(material) && <span className="badge sensitive"><Icon name="shield" size={12} />{m.tasks.sensitive}</span>}</p>
+          {material && veiled(material.sensitivity) && <span className="badge sensitive"><Icon name="shield" size={12} />{m.tasks.sensitive}</span>}</p>
         {!assignee && <p className="caption"><bdi>{t.assignee.replace("{name}", task.assignee_name ?? t.assigneeUnnamed)}</bdi></p>}</div>
       <div className="page-actions"><Link prefetch={false} className="button secondary" href={`/${locale}/materials/${task.material_id}`}>{t.openMaterial}</Link></div>
     </div>

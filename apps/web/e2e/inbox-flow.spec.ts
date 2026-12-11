@@ -41,7 +41,7 @@ test("search reads Arabic-Indic digits as Latin ones, and the filter panel asks 
   await signIn(page); await expect(rows(page)).toHaveCount(50);
   await page.locator("#shell-search").fill("٠٠٧"); await expect(rows(page)).toHaveCount(1); await expect(rows(page)).toContainText("007");
   await page.locator("#shell-search").fill(""); await page.getByRole("button", { name: ar.filters, exact: true }).click();
-  await expect(page.locator("#inbox-filters input[name=governorate]")).toBeVisible(); await expect(page.locator("#inbox-filters input[name=reporter_id]")).toHaveCount(0);
+  await expect(page.locator("#inbox-filters select[name=governorate]")).toBeVisible(); await expect(page.locator("#inbox-filters input[name=reporter_id]")).toHaveCount(0);
   await expect(page.locator("#inbox-filters .sort-tools option")).toHaveCount(5);
 });
 

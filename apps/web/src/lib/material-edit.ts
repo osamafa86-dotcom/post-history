@@ -12,11 +12,14 @@ export type EditField = typeof editableFields[number];
 export const answerMin = 5;
 
 const within = (value: unknown, min: number, max: number): value is string => typeof value === "string" && Array.from(value.trim()).length >= min && Array.from(value).length <= max;
-/** الحقول الخاطئة في تعديل مقترح، بترتيب النموذج. */
-export function editErrors(edit: { title: string; governorate: string; city: string; material_types: readonly string[] }): EditField[] {
+/**
+ * الحقول الخاطئة في تعديل مقترح، بترتيب النموذج. المحافظة المغيَّرة إحدى محافظات القائمة المرجعية حين تُعطى (ADR 0126)؛ وقيمة قديمة لم
+ * يمسّها صاحبها لا تمنع تعديل غيرها (لا تُرسل أصلًا).
+ */
+export function editErrors(edit: { title: string; governorate: string; city: string; material_types: readonly string[] }, governorates?: ReadonlySet<string>, current?: string): EditField[] {
   const errors: EditField[] = [];
   if (!within(edit.title, titleLimits.min, titleLimits.max)) errors.push("title");
-  if (!within(edit.governorate, 1, 64)) errors.push("governorate");
+  if (!within(edit.governorate, 1, 64) || (governorates && edit.governorate !== current && !governorates.has(edit.governorate))) errors.push("governorate");
   if (!within(edit.city, 1, 64)) errors.push("city");
   if (!edit.material_types.length || new Set(edit.material_types).size !== edit.material_types.length || edit.material_types.some(type => !(materialTypes as readonly string[]).includes(type))) errors.push("material_types");
   return errors;
