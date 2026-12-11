@@ -6,7 +6,8 @@ import struct UploadCore.AccountScope
 /// مسودة «مادة جديدة» (المواصفة A1): كل الخطوات محفوظة على الجهاز حتى الإرسال، بمفتاح تكرار ثابت لإنشاء المادة.
 /// الملفات المختارة تتشارك البيانات، ولكل ملف مادته (الخادم يحتفظ بأصل واحد للمادة، ADR 0081) ومفتاح إنشائه الثابت.
 /// لا إحداثيات ولا معرّف جهاز؛ المحافظة من القائمة والمنطقة (`city` في العقد) من مناطقها أو نصًّا (ADR 0126).
-/// ولا سؤال حساسية (ADR 0126): المادة تُنشأ «لم تُحدَّد»، والمكتب يحدّدها بعد ذلك.
+/// ولا سؤال حساسية (ADR 0126): المادة تُنشأ «لم تُحدَّد»، والمكتب يحدّدها بعد ذلك؛ إلا مسودة حُفظت قبله بجواب المراسل، فيُرسل
+/// جوابه كما قاله (`statedSensitivity`).
 public struct MaterialDraft: Codable, Equatable, Sendable, Identifiable {
     public struct PickedFile: Codable, Equatable, Sendable {
         /// نسبي إلى مجلد المستندات (نسخة الأصل كما هي في مجلد الرفع).
@@ -74,6 +75,10 @@ public struct MaterialDraft: Codable, Equatable, Sendable, Identifiable {
     /// «المنطقة»: الاسم العربي لمنطقة من مناطق المحافظة، أو ما كتبه المراسل حين لم يجدها.
     public var city: String
     public var priority: Priority?
+    /// جواب الحساسية كما قاله المراسل في مسودة حُفظت قبل ADR 0126 (قرار المنسّق 2026-12-11): يُرسل كما هو، «نعم» بأعلامها و«لا»
+    /// الأعلام الثلاثة `false`، فهو إقرار المراسل الفعلي، وإسقاط «نعم» يُضيع ما يحمي المادة. لا تكتبه الشاشة، ويُحفظ مع المسودة
+    /// فلا يضيع بحفظها أثناء الإرسال. `nil` لكل مسودة بلا جواب مسجَّل: لا يُرسل `sensitivity` («لم تُحدَّد»).
+    public private(set) var statedSensitivity: Sensitivity?
     public var displayMode: DisplayName.Mode?
     public var pseudonym: String
     public var formVersion: Int?
@@ -102,6 +107,7 @@ public struct MaterialDraft: Codable, Equatable, Sendable, Identifiable {
         governorate = ""
         city = ""
         priority = nil
+        statedSensitivity = nil
         displayMode = nil
         pseudonym = ""
         formVersion = nil
@@ -152,7 +158,7 @@ public struct MaterialDraft: Codable, Equatable, Sendable, Identifiable {
         if !city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         if !pseudonym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         if !materialTypes.isEmpty || priority != nil || displayMode != nil { return true }
-        if !tags.isEmpty || shotAtOverride != nil { return true }
+        if !tags.isEmpty || shotAtOverride != nil || statedSensitivity != nil { return true }
         return dynamicValues.contains { !$0.value.isEmpty }
     }
 
@@ -164,6 +170,30 @@ public struct MaterialDraft: Codable, Equatable, Sendable, Identifiable {
         init?(stringValue: String) { self.stringValue = stringValue }
         init?(intValue: Int) { return nil }
         static let file = LegacyKey(stringValue: "file")!
+        // جواب الحساسية قبل ADR 0126: السؤال الواحد (`no`/`yes`) والأسئلة الثلاثة.
+        static let sensitivityAnswer = LegacyKey(stringValue: "sensitivityAnswer")!
+        static let minors = LegacyKey(stringValue: "minors")!
+        static let injured = LegacyKey(stringValue: "injured")!
+        static let graphic = LegacyKey(stringValue: "graphic")!
+    }
+
+    /// جواب المراسل كما حفظته مسودة قبل ADR 0126:
+    /// - «لا» (`sensitivityAnswer: no`): الأعلام الثلاثة `false`، كما كان يُرسل.
+    /// - «نعم»: الأعلام كما أجاب عنها؛ وما لم يُجب عنه بعد «نعم» يُرسل `true`: المراسل قال إن المواد تتضمن واحدًا منها ولم ينفِ هذا،
+    ///   فلا يُرسل نفيٌ لم يقله (الحذر بالحجب والمسار المحلي أسلم من إغفال).
+    /// - مسودة الخطوات الأربع بلا السؤال الواحد: الثلاثة كما أُجيبت إن أُجيب عنها كلها «لا»، وإلا «نعم» بالقاعدة نفسها (كما كانت
+    ///   تُستنتج: الجواب الجزئي يبقي السؤال مفتوحًا). بلا أي جواب: `nil`.
+    static func legacySensitivity(answer: String?, minors: Bool?, injured: Bool?, graphic: Bool?) -> Sensitivity? {
+        let flags = [minors, injured, graphic]
+        switch answer {
+        case "no":
+            return Sensitivity(minors: false, injured: false, graphic: false)
+        case "yes":
+            break
+        default:
+            if flags.allSatisfy({ $0 == nil }) { return nil }
+        }
+        return Sensitivity(minors: minors ?? true, injured: injured ?? true, graphic: graphic ?? true)
     }
 
     public init(from decoder: Decoder) throws {
@@ -190,9 +220,18 @@ public struct MaterialDraft: Codable, Equatable, Sendable, Identifiable {
         governorate = try c.decode(String.self, forKey: .governorate)
         city = try c.decode(String.self, forKey: .city)
         priority = try c.decodeIfPresent(Priority.self, forKey: .priority)
-        // مسودات ما قبل ADR 0126 تحمل جواب سؤال الحساسية (`minors` و`injured` و`graphic` و`sensitivityAnswer`): تُقرأ ويُترك الجواب،
-        // فلا يُرسل (المادة «لم تُحدَّد» كأي إرسال جديد، ولا يُرسل «لا» الثلاثة مكان جواب). ومسودات ما قبل شاشة الإرسال الواحدة بلا
-        // وسوم ولا تاريخ مصحَّح.
+        // مسودات ما قبل ADR 0126 تحمل جواب سؤال الحساسية (`sensitivityAnswer` و`minors` و`injured` و`graphic`): يصير جوابها
+        // `statedSensitivity` ويُرسل كما قاله المراسل؛ وما حُفظ بعده يحمل `statedSensitivity` نفسه. ومسودات ما قبل شاشة الإرسال
+        // الواحدة بلا وسوم ولا تاريخ مصحَّح.
+        if let stated = try c.decodeIfPresent(Sensitivity.self, forKey: .statedSensitivity) {
+            statedSensitivity = stated
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyKey.self)
+            statedSensitivity = Self.legacySensitivity(answer: try legacy.decodeIfPresent(String.self, forKey: .sensitivityAnswer),
+                                                       minors: try legacy.decodeIfPresent(Bool.self, forKey: .minors),
+                                                       injured: try legacy.decodeIfPresent(Bool.self, forKey: .injured),
+                                                       graphic: try legacy.decodeIfPresent(Bool.self, forKey: .graphic))
+        }
         displayMode = try c.decodeIfPresent(DisplayName.Mode.self, forKey: .displayMode)
         pseudonym = try c.decode(String.self, forKey: .pseudonym)
         formVersion = try c.decodeIfPresent(Int.self, forKey: .formVersion)
@@ -294,7 +333,8 @@ public enum DraftValidator {
     /// `title`: عنوان مادة ملف بعينه (الأساسي مع لاحقته)؛ بلا تمريره يُستعمل عنوان المسودة.
     /// `file`: ملف هذه المادة، ومنه `shot_at` إن لم يُصحَّح التاريخ في «المزيد».
     /// الوسوم تُرسل حين توجد (`tags`، ADR 0086)؛ والغائبة لا تُرسل فيبقى الجسم كما يعرفه خادم v0.
-    /// ولا `sensitivity` أبدًا (ADR 0126): غيابها «لم تُحدَّد»، ولا يُرسل «لا» الثلاثة مكان جواب لم يُسأل.
+    /// و`sensitivity` جواب المراسل المحفوظ في مسودة قبل ADR 0126 وحده (`statedSensitivity`)؛ وبلا جواب مسجَّل لا يُرسل المفتاح أصلًا
+    /// («لم تُحدَّد»)، ولا يُرسل «لا» الثلاثة مكان جواب لم يُسأل.
     /// المكان كما في المسودة بلا طرفين؛ والمحافظة من القائمة تفحصها شاشة الإرسال (`SendReadiness`) قبل هذا.
     public static func materialCreate(_ d: MaterialDraft, title: String? = nil, file: MaterialDraft.PickedFile? = nil,
                                       dynamicFields: [String: JSONValue]) -> MaterialCreate? {
@@ -303,7 +343,8 @@ public enum DraftValidator {
         return MaterialCreate(title: title ?? d.title.trimmingCharacters(in: .whitespacesAndNewlines), materialTypes: d.materialTypes,
                               governorate: d.governorate.trimmingCharacters(in: .whitespacesAndNewlines),
                               city: d.city.trimmingCharacters(in: .whitespacesAndNewlines), shotAt: d.shotAtOverride ?? file?.capturedAt,
-                              priority: priority, displayName: DisplayName(mode: mode, pseudonym: mode == .pseudonym ? d.pseudonym : nil),
+                              priority: priority, sensitivity: d.statedSensitivity,
+                              displayName: DisplayName(mode: mode, pseudonym: mode == .pseudonym ? d.pseudonym : nil),
                               formVersion: version, dynamicFields: dynamicFields, tags: d.tags.isEmpty ? nil : Set(d.tags))
     }
 }
