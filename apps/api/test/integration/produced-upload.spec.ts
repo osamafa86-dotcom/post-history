@@ -70,7 +70,7 @@ describe('produced file upload, delivery on done, file visibility by role, thumb
       .post('/materials', {
         title: 'عنوان تجريبي',
         material_types: ['report'],
-        governorate: 'محافظة',
+        governorate: 'غزة',
         city: 'مدينة',
         priority: 'urgent',
         sensitivity: { minors: false, injured: false, graphic: false },

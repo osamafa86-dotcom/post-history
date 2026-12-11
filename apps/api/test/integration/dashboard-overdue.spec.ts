@@ -33,7 +33,7 @@ describe('newsroom dashboard: materials overdue for acknowledgement', () => {
   const dashboard = async (a: Actor) => (await http().get('/v1/dashboard/newsroom').set('Authorization', `Bearer ${a.token}`).expect(200)).body;
   const material = async (priority: string) => {
     const res = await http().post('/v1/materials').set('Authorization', `Bearer ${reporter.token}`).set('Idempotency-Key', randomUUID())
-      .send({ title: 'Overdue footage title', material_types: ['breaking'], governorate: 'gaza', city: 'gaza', priority, sensitivity: { minors: false, injured: false, graphic: false }, display_name: { mode: 'network' }, form_version: 1, dynamic_fields: {} })
+      .send({ title: 'Overdue footage title', material_types: ['breaking'], governorate: 'غزة', city: 'gaza', priority, sensitivity: { minors: false, injured: false, graphic: false }, display_name: { mode: 'network' }, form_version: 1, dynamic_fields: {} })
       .expect(201);
     await drainOutbox(h);
     return res.body.id as string;

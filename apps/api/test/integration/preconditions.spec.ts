@@ -35,7 +35,7 @@ describe('optimistic concurrency on materials (ETag / If-Match / 412)', () => {
       await write(reporter, 'post', '/v1/materials', {
         title: 'Concurrency',
         material_types: ['report'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority: 'normal',
         sensitivity: { minors: false, injured: false, graphic: false },

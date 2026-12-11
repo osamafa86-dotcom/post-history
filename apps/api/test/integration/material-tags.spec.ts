@@ -53,7 +53,7 @@ describe('material tags (/v1/materials)', () => {
   const createBody = (over: object = {}) => ({
     title: 'Convoy arrives at the crossing',
     material_types: ['report'],
-    governorate: 'gaza',
+    governorate: 'غزة',
     city: 'gaza',
     priority: 'normal',
     sensitivity: { minors: false, injured: false, graphic: false },

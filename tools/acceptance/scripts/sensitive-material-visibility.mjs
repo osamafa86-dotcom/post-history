@@ -1,4 +1,5 @@
-// ثابت الكتالوج التجاري: وسم الحساسية يعلّق الإدراج المعروض، فلا يظهر في بحث المشتري ولا في قراءته المباشرة.
+// ثابت الكتالوج التجاري: وسم الحساسية يعلّق الإدراج المعروض، فلا يظهر في بحث المشتري ولا في قراءته المباشرة. والمادة التي لم تُحدَّد
+// حساسيتها (أُرسلت بلا سؤال الحساسية، ADR 0126) لا تُعرض أصلًا: 422 على /state عند بوابة البيع وإن استوفت الشروط الثلاثة.
 // لا يشترط إخفاء المادة عن المراسل أو المشرف؛ الحساسية التحريرية تخص التمويه والتحذير ومسار المعالجة.
 // الإدراج المعروض يمر ببوابة البيع الحقيقية (ADR 0118): الحقوق `sellable` بانتقالات الـAPI، ثم الإصدار الحالي `published` وأصل متحقق
 // يُزرعان بـSQL كما في lib/commerce.mjs (لا عامل وسائط في المكدس الحي، ومسار الاعتماد التحريري يمر بحجز الإنتاج).
@@ -28,6 +29,7 @@ export async function checkSensitiveVisibility({ http, tokens, db }) {
   let positiveControlVisible = false;
   let sensitiveOccurrences = 0;
   let listingGateRefused = false;
+  let notStatedRefused = false;
   const check = (name, ok, detail = "") => { if (!ok) fails.push(`${name}${detail ? `: ${detail}` : ""}`); };
   const expect = async (name, response, status) => {
     check(name, response.status === status, `status ${response.status}, expected ${status}`);
@@ -51,18 +53,23 @@ export async function checkSensitiveVisibility({ http, tokens, db }) {
   const form = await expect("current form", await http.get(tokens.reporter, "/forms/current"), 200);
   if (form.status !== 200) return { fails, metrics: { catalog_checks: 0, positive_control_visible: false, failures: fails.length } };
   const marker = `catalog-sensitive-${randomUUID()}`;
-  const createMaterial = async (suffix) => {
+  const createMaterial = async (suffix, extra = {}) => {
     const response = await http.call(tokens.reporter, "POST", "/materials", {
-      body: materialBody(form.body.version, `${marker}-${suffix}`), key: randomUUID(),
+      body: materialBody(form.body.version, `${marker}-${suffix}`, extra), key: randomUUID(),
     });
     await expect(`${suffix} synthetic material`, response, 201);
-    return response.body?.id;
+    return response;
   };
-  const controlId = await createMaterial("control");
-  const sensitiveId = await createMaterial("sensitive");
-  if (!controlId || !sensitiveId) return { fails, metrics: { catalog_checks: 0, positive_control_visible: false, failures: fails.length } };
+  const controlId = (await createMaterial("control")).body?.id;
+  const sensitiveId = (await createMaterial("sensitive")).body?.id;
+  // بلا سؤال الحساسية كما يرسل المراسل الآن (ADR 0126): «لم تُحدَّد» = null، لا أعلام false لم يقلها أحد
+  const unstated = await createMaterial("unstated", { sensitivity: undefined });
+  const unstatedId = unstated.body?.id;
+  check("a material sent without the sensitivity question is stored as not stated (null)", unstated.status === 201 && unstated.body?.sensitivity === null,
+    `sensitivity ${JSON.stringify(unstated.body?.sensitivity)}`);
+  if (!controlId || !sensitiveId || !unstatedId) return { fails, metrics: { catalog_checks: 0, positive_control_visible: false, failures: fails.length } };
 
-  for (const id of [controlId, sensitiveId]) {
+  for (const id of [controlId, sensitiveId, unstatedId]) {
     for (const to of ["documented", "sellable"]) {
       await expect(`rights ${to}`, await http.call(tokens.rights_officer, "POST", `/materials/${id}/transitions`, {
         body: { track: "rights", to, reason: "synthetic catalog invariant" }, key: randomUUID(),
@@ -95,13 +102,19 @@ export async function checkSensitiveVisibility({ http, tokens, db }) {
   check("refusal names the unmet sale conditions", premature.body?.code === "listing_conditions_unmet" && ["editorial_state", "technical_state"].every((f) => unmet.includes(f)),
     `code ${premature.body?.code}, failed ${JSON.stringify(unmet)}`);
 
-  for (const [id, suffix] of [[controlId, "control"], [sensitiveId, "sensitive"]]) {
+  for (const [id, suffix] of [[controlId, "control"], [sensitiveId, "sensitive"], [unstatedId, "unstated"]]) {
     await approveAndVerify(db, id);
     const read = await expect(`${suffix} material readable`, await http.get(tokens.rights_officer, `/materials/${id}`), 200);
     const m = read.body ?? {};
     check(`${suffix} meets the three sale conditions`, m.rights_state === "sellable" && m.editorial_state === "published" && m.technical_state === "verified",
       `${m.rights_state}/${m.editorial_state}/${m.technical_state}`);
   }
+
+  // الشروط الثلاثة مستوفاة، والحساسية لم تُحدَّد: يُرفض العرض بالرمز الذي يقول ما ينقص، ولا يبقى إدراج
+  const refusedUnstated = await expect("listing a material whose sensitivity is not stated is refused", await listing(unstatedId, "unstated"), 422);
+  const fields = refusedUnstated.body?.details?.fields ?? [];
+  notStatedRefused = refusedUnstated.status === 422 && refusedUnstated.body?.code === "validation_failed" && fields.length === 1 && fields[0] === "/state";
+  check("refusal is validation_failed on /state, as for a flagged material", notStatedRefused, `code ${refusedUnstated.body?.code}, fields ${JSON.stringify(fields)}`);
 
   const createListing = async (id, suffix) => {
     const response = await listing(id, suffix);
@@ -157,6 +170,7 @@ export async function checkSensitiveVisibility({ http, tokens, db }) {
       positive_control_visible: positiveControlVisible,
       sensitive_id_occurrences: sensitiveOccurrences,
       listing_gate_refused_unmet: listingGateRefused,
+      not_stated_listing_refused: notStatedRefused,
       failures: fails.length,
     },
   };
@@ -188,7 +202,7 @@ export async function run(argv = process.argv.slice(2), env = process.env, deps 
   outcome.fails.forEach((f) => console.log(`FAIL ${f}`));
   const doc = newResult("sensitive-material-visibility", { device: { platform: "server" }, upload_path: "n/a" });
   finish(doc, failed ? "fail" : "pass", outcome.metrics,
-    "يثبت الثابت التجاري فقط: مادتان اصطناعيتان معروضتان بعرض ترخيص عبر بوابة البيع الحقيقية (ADR 0118: الحقوق وحدها تُرفض listing_conditions_unmet)؛ بعد وسم إحداهما بالحساسية تغيب من بحث المشتري وقراءته المباشرة بشكل 404 نفسه، بينما تبقى المادة الضابطة غير الموسومة ظاهرة. الحقوق بانتقالات الـAPI، والإصدار المنشور والأصل المتحقق مزروعان بـSQL لغياب عامل الوسائط في المكدس. لا يقيس إخفاءها التحريري أو التصدير.");
+    "يثبت الثابت التجاري فقط: مادتان اصطناعيتان معروضتان بعرض ترخيص عبر بوابة البيع الحقيقية (ADR 0118: الحقوق وحدها تُرفض listing_conditions_unmet)؛ بعد وسم إحداهما بالحساسية تغيب من بحث المشتري وقراءته المباشرة بشكل 404 نفسه، بينما تبقى المادة الضابطة غير الموسومة ظاهرة. ومادة ثالثة أُرسلت بلا سؤال الحساسية تُحفظ «لم تُحدَّد» (null) ويُرفض عرضها 422 على /state مع استيفاء الشروط الثلاثة (ADR 0126). الحقوق بانتقالات الـAPI، والإصدار المنشور والأصل المتحقق مزروعان بـSQL لغياب عامل الوسائط في المكدس. لا يقيس إخفاءها التحريري أو التصدير.");
   if (args["dry-run"]) writeResult(doc, { dryRun: true });
   else console.log("wrote", writeResult(doc, { slug: "catalog" }));
   return { code: failed ? 1 : 0, doc };

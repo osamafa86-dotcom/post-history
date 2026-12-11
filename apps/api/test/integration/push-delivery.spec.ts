@@ -44,7 +44,7 @@ describe('push delivery to registered devices', () => {
       .send({
         title,
         material_types: ['breaking'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority,
         sensitivity: { minors: false, injured: false, graphic: false },

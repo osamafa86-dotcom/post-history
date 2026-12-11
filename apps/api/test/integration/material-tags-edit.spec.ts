@@ -41,7 +41,7 @@ describe('material tags from the desk (PUT /v1/materials/{id}/tags)', () => {
       .send({
         title: 'عنوان تجريبي',
         material_types: ['report'],
-        governorate: 'محافظة',
+        governorate: 'غزة',
         city: 'مدينة',
         priority: 'normal',
         sensitivity: { minors: false, injured: false, graphic: false },

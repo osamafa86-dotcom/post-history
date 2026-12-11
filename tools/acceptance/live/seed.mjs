@@ -27,8 +27,8 @@ export async function seed({ databaseUrl, apiUrl, fieldKey = null }) {
   const passwordHash = await hash(password);
 
   const office = async (gov) => (await q(`INSERT INTO offices (name_ar, name_en, governorate) VALUES ('م', 'office', $1) RETURNING id`, [gov])).rows[0].id;
-  const officeA = await office("gaza");
-  const officeB = await office("khan_younis");
+  const officeA = await office("غزة");
+  const officeB = await office("خانيونس");
 
   const user = async (label, role, { officeId = null, scopeKind = "all", scopeId = "" } = {}) => {
     const email = `${label}-${randomUUID()}@example.test`;
@@ -43,7 +43,7 @@ export async function seed({ databaseUrl, apiUrl, fieldKey = null }) {
   users.reporter_b = await user("reporter-b", "reporter", { officeId: officeB });
   users.supervisor_b = await user("supervisor-b", "supervisor", { scopeKind: "office", scopeId: officeB });
   // receipt-notification: a reporter whose office has no supervisor, so the server finds no one in scope for their material
-  users.reporter_unsupervised = await user("reporter-unsupervised", "reporter", { officeId: await office("rafah") });
+  users.reporter_unsupervised = await user("reporter-unsupervised", "reporter", { officeId: await office("رفح") });
   // core-gate fixtures: a second producer (reservation contention), a second admin (quorum) and a throwaway reporter the suspension checks may revoke
   users.producer_b = await user("producer-b", "producer");
   users.system_admin_b = await user("system-admin-b", "system_admin");
@@ -101,8 +101,8 @@ export async function seed({ databaseUrl, apiUrl, fieldKey = null }) {
       form_version: formVersion, dynamic_fields: {}, gps: { lat, lng }, shot_at: "2026-10-19T09:30:00Z",
     });
   };
-  const mA = await create(tokens.reporter, "a", 12.34567891, 98.76543219, "gaza");
-  const mB = await create(tokens.reporter_b, "b", 23.45678912, 87.65432198, "khan_younis");
+  const mA = await create(tokens.reporter, "a", 12.34567891, 98.76543219, "غزة");
+  const mB = await create(tokens.reporter_b, "b", 23.45678912, 87.65432198, "خانيونس");
 
   // supervisor B acknowledges B's material: reporter B gets a notification that reporter A must not reach
   await write(tokens.supervisor_b, "POST", `/materials/${mB.id}/transitions`, { track: "editorial", to: "acknowledged", reason: "seen" });

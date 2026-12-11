@@ -44,7 +44,7 @@ describe('reporter identity setting (ADR 0021)', () => {
       .send({
         title: 'عنوان',
         material_types: ['report'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority: 'normal',
         sensitivity: { minors: false, injured: false, graphic: false },

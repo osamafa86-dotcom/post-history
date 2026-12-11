@@ -670,7 +670,7 @@ async function upload(materialId, file, filename, mime, chunk = 8 * 1024 * 1024)
 async function newMaterial() {
   const version = JSON.parse((await pub("GET", "/forms/current", bearer)).body).version;
   const mat = await pub("POST", "/materials", { ...bearer, "idempotency-key": randomUUID() }, { title: `${process.env.MARK} measurement`,
-    material_types: ["report"], governorate: "gaza", city: "Test city", priority: "normal", sensitivity: { minors: false, injured: false, graphic: false },
+    material_types: ["report"], governorate: "غزة", city: "Test city", priority: "normal", sensitivity: { minors: false, injured: false, graphic: false },
     display_name: { mode: "network" }, form_version: version, dynamic_fields: {} });
   if (mat.status !== 201) die(`a material on public /v1: ${mat.status}`);
   return JSON.parse(mat.body).id;

@@ -20,7 +20,7 @@ describe('ADR 0035: أسماء الطاقم وقراءة الكل ومواعيد
   const get = (a: Actor,path: string) => http().get(`/v1${path}`).auth(a.token,{type:'bearer'});
   const name = (a: Actor,id: string,value: unknown,key = randomUUID()) => http().put(`/v1/users/${id}/work-name`).auth(a.token,{type:'bearer'}).set('Idempotency-Key',key).send({work_name:value});
   const material = async () => (await http().post('/v1/materials').auth(reporter.token,{type:'bearer'}).set('Idempotency-Key',randomUUID()).send({
-    title:'مادة اصطناعية', material_types:['report'], governorate:'gaza',city:'مدينة اصطناعية', priority:'normal',
+    title:'مادة اصطناعية', material_types:['report'], governorate:'غزة',city:'مدينة اصطناعية', priority:'normal',
     sensitivity:{minors:false,injured:false,graphic:false},display_name:{mode:'network'},form_version:1,dynamic_fields:{},
   }).expect(201)).body.id as string;
 

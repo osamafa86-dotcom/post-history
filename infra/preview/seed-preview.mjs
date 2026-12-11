@@ -12,7 +12,7 @@ const q = (text, params) => pool.query(text, params);
 const API = "http://127.0.0.1:3000/v1";
 
 const office = (await q(`SELECT id FROM offices WHERE name_en = 'Preview office' LIMIT 1`)).rows[0]?.id
-  ?? (await q(`INSERT INTO offices (name_ar, name_en, governorate) VALUES ('مكتب تجريبي', 'Preview office', 'gaza') RETURNING id`)).rows[0].id;
+  ?? (await q(`INSERT INTO offices (name_ar, name_en, governorate) VALUES ('مكتب تجريبي', 'Preview office', 'غزة') RETURNING id`)).rows[0].id;
 
 const account = async ({ email, password }, role, scope) => {
   const { rows } = await q(
@@ -39,7 +39,7 @@ if (have < 3) {
   for (let i = have + 1; i <= 3; i++) {
     const r = await fetch(`${API}/materials`, { method: "POST",
       headers: { authorization: `Bearer ${token}`, "idempotency-key": randomUUID(), "content-type": "application/json" },
-      body: JSON.stringify({ title: `مادة تجريبية ${i} (معاينة)`, material_types: ["report"], governorate: "gaza", city: "مدينة تجريبية",
+      body: JSON.stringify({ title: `مادة تجريبية ${i} (معاينة)`, material_types: ["report"], governorate: "غزة", city: "مدينة تجريبية",
         priority: i === 1 ? "urgent" : "normal", sensitivity: { minors: false, injured: false, graphic: false },
         display_name: { mode: "network" }, form_version: form, dynamic_fields: {} }) });
     if (r.status >= 300) throw new Error(`material ${i}: ${r.status}`);

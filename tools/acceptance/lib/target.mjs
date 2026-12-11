@@ -84,8 +84,8 @@ export async function remoteSeed({ apiUrl, accounts, adminNeeded = false, fetchI
     if (r.status !== 201) throw new Error(`POST /materials answered ${r.status}`);
     return r.body;
   };
-  const mA = await create(tokens.reporter, "a", 12.34567891, 98.76543219, "gaza");
-  const mB = await create(tokens.reporter_b, "b", 23.45678912, 87.65432198, "khan_younis");
+  const mA = await create(tokens.reporter, "a", 12.34567891, 98.76543219, "غزة");
+  const mB = await create(tokens.reporter_b, "b", 23.45678912, 87.65432198, "خانيونس");
   const ack = await api.call(tokens.supervisor_b, "POST", `/materials/${mB.id}/transitions`, { body: { track: "editorial", to: "acknowledged", reason: "seen" } });
   let notificationB = null;
   for (let i = 0; i < 50 && ack.status < 300 && !notificationB; i++) {

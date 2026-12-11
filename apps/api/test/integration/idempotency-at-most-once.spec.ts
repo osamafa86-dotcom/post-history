@@ -198,7 +198,7 @@ describe('Idempotency-Key: at most once', () => {
         .send({
           title,
           material_types: ['report'],
-          governorate: 'gaza',
+          governorate: 'غزة',
           city: 'gaza',
           priority: 'normal',
           sensitivity: { minors: false, injured: false, graphic: false },

@@ -200,6 +200,21 @@ describe('material listing (/v1/materials/{id}/listing)', () => {
     }
   });
 
+  it('a material whose sensitivity is not stated cannot be listed (422 on /state, as a flagged one) until it is stated; a draft is allowed (ADR 0126)', async () => {
+    const id = await material();
+    await rightsTo(id, 'documented', 'sellable');
+    await h.pool.query(`UPDATE materials SET sensitivity_minors = NULL, sensitivity_injured = NULL, sensitivity_graphic = NULL WHERE id = $1`, [id]);
+    const refused = await write(rights, 'post', `/materials/${id}/listing`, listing({ state: 'listed' })).expect(422);
+    expect(refused.body).toMatchObject({ code: 'validation_failed', details: { fields: ['/state'] } });
+    const draft = await write(rights, 'post', `/materials/${id}/listing`, listing()).expect(201);
+    expect((await write(rights, 'put', `/materials/${id}/listing`, listing({ state: 'listed' }), draft.headers.etag).expect(422)).body.code).toBe('validation_failed');
+    // القاعدة ترفض العرض أيضًا لو تجاوزه الخادم
+    await expect(h.pool.query(`UPDATE catalog_listings SET state = 'listed', listed_at = now() WHERE material_id = $1`, [id])).rejects.toMatchObject({ code: '23514' });
+    await h.pool.query(`UPDATE materials SET sensitivity_minors = false, sensitivity_injured = false, sensitivity_graphic = false WHERE id = $1`, [id]);
+    const etag = (await get(rights, `/materials/${id}/listing`).expect(200)).headers.etag;
+    expect((await write(rights, 'put', `/materials/${id}/listing`, listing({ state: 'listed' }), etag).expect(200)).body.state).toBe('listed');
+  });
+
   it('tagging a listed material as sensitive suspends its listing (sensitive_flagged) in the same request, and it cannot be listed again while tagged', async () => {
     for (const tag of ['minors', 'injured', 'graphic']) {
       const id = await material();

@@ -46,7 +46,7 @@ describe('tag administration', () => {
         .post('/materials', {
           title: 'عنوان تجريبي',
           material_types: ['report'],
-          governorate: 'gaza',
+          governorate: 'غزة',
           city: 'gaza',
           priority: 'normal',
           sensitivity: { minors: false, injured: false, graphic: false },

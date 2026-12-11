@@ -75,7 +75,7 @@ describe('contract v0.2 on the server', () => {
       .post('/materials', {
         title: opts.title ?? 'عنوان',
         material_types: ['report'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority: opts.priority ?? 'normal',
         ...(opts.shotAt ? { shot_at: opts.shotAt } : {}),

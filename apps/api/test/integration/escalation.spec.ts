@@ -46,7 +46,7 @@ describe('escalation of unacknowledged urgent tasks', () => {
       .send({
         title: 'Urgent footage title',
         material_types: ['breaking'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority,
         sensitivity: { minors: false, injured: false, graphic: false },
