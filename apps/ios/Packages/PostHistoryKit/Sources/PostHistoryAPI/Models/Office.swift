@@ -15,6 +15,7 @@ public struct Office: Sendable, Codable, Hashable {
     public var id: UUID
     public var nameAr: String
     public var nameEn: String
+    /** أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126) */
     public var governorate: String
 
     public init(id: UUID, nameAr: String, nameEn: String, governorate: String) {

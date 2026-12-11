@@ -15,7 +15,7 @@ public struct StaffUser: Sendable, Codable, Hashable {
     /** اسم العمل (ADR 0035)؛ `null` بلا اسم معيَّن */
     public var workName: String?
     public var roles: Set<RoleName>
-    /** محافظة مكتبه؛ `null` بلا مكتب */
+    /** محافظة مكتبه كما في `GET /places` (`name_ar`، ADR 0126)؛ `null` بلا مكتب */
     public var governorate: String?
     public var status: StaffUserStatus
     /** آخر دخول أو تجديد جلسة؛ `null` لحساب لم يدخل بعد */

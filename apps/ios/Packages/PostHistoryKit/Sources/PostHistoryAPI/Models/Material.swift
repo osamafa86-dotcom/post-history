@@ -22,12 +22,15 @@ public struct Material: Sendable, Codable, Hashable {
     /** الحدود تعدّلها الإدارة؛ هذه حدود v0 */
     public var title: String
     public var materialTypes: Set<MaterialType>
+    /** محافظة التصوير: أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126). يختارها المراسل من القائمة ولا يكتبها؛ وغيرها `422 validation_failed` على `/governorate`. قيم المواد السابقة للقائمة تبقى كما هي إن لم يكن لها مقابل معروف */
     public var governorate: String
+    /** «المنطقة» (ADR 0126؛ الاسم على السلك باقٍ `city` توافقًا): اسم منطقة (`name_ar`) من مناطق المحافظة المختارة في `GET /places`، أو نص حر يكتبه المراسل حين لا يجدها في القائمة («غير موجودة في القائمة؟ اكتبها»). لا يُتحقق منها بالقائمة: القائمة قد تفوتها تجمعات صغيرة، والإرسال لا يُمنع لذلك */
     public var city: String
     /** تُقرأ من الملف وتُصحَّح يدويًا */
     public var shotAt: Date?
     public var priority: Priority
-    public var sensitivity: Sensitivity
+    /** في كل رد؛ `null` = «لم تُحدَّد» (ADR 0126)، وهو غير «محدَّدة: لا شيء» (الأعلام الثلاثة `false`). المواد السابقة لـ ADR 0126 كلها محدَّدة */
+    public var sensitivity: Sensitivity?
     public var displayName: DisplayName
     public var gps: GpsPoint?
     /** إصدار النموذج الذي رُسمت به الحقول الديناميكية */
@@ -74,7 +77,7 @@ public struct Material: Sendable, Codable, Hashable {
     /** يرتفع مع كل كتابة على المادة (بخلاف `version` الذي يرتفع مع التعديل بعد الاعتماد)؛ قيمة `ETag`. أُضيف في v0.1 فقد يغيب عند خادم v0. */
     public var rowVersion: Int?
 
-    public init(title: String, materialTypes: Set<MaterialType>, governorate: String, city: String, shotAt: Date? = nil, priority: Priority, sensitivity: Sensitivity, displayName: DisplayName, gps: GpsPoint? = nil, formVersion: Int, dynamicFields: [String: JSONValue], contributors: [Contributor]? = nil, voiceNoteUploadId: UUID? = nil, tags: Set<String>? = nil, id: UUID, version: Int, reporterId: UUID, officeId: UUID?, technicalState: TechnicalState, editorialState: EditorialState, rightsState: RightsState, reservedBy: UUID? = nil, reservedByName: String? = nil, reservedAt: Date? = nil, acknowledgementDueAt: Date? = nil, acknowledgedBy: UUID? = nil, acknowledgedAt: Date? = nil, reporterLegalName: String? = nil, files: [MaterialFile], thumbnailFileId: UUID? = nil, redactedFieldKeys: [String]? = nil, createdAt: Date, updatedAt: Date, rowVersion: Int? = nil) {
+    public init(title: String, materialTypes: Set<MaterialType>, governorate: String, city: String, shotAt: Date? = nil, priority: Priority, sensitivity: Sensitivity?, displayName: DisplayName, gps: GpsPoint? = nil, formVersion: Int, dynamicFields: [String: JSONValue], contributors: [Contributor]? = nil, voiceNoteUploadId: UUID? = nil, tags: Set<String>? = nil, id: UUID, version: Int, reporterId: UUID, officeId: UUID?, technicalState: TechnicalState, editorialState: EditorialState, rightsState: RightsState, reservedBy: UUID? = nil, reservedByName: String? = nil, reservedAt: Date? = nil, acknowledgementDueAt: Date? = nil, acknowledgedBy: UUID? = nil, acknowledgedAt: Date? = nil, reporterLegalName: String? = nil, files: [MaterialFile], thumbnailFileId: UUID? = nil, redactedFieldKeys: [String]? = nil, createdAt: Date, updatedAt: Date, rowVersion: Int? = nil) {
         self.title = title
         self.materialTypes = materialTypes
         self.governorate = governorate

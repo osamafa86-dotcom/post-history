@@ -7,7 +7,7 @@
 
 import Foundation
 
-/** الأدوار كلها بعد التغيير (ADR 0104): دور طاقم مرة واحدة، والنطاق للمشرف وحده (&#x60;office&#x60; بمعرّف مكتب موجود، أو &#x60;governorate&#x60; باسم محافظة مكتب موجود؛ فارغ &#x3D; الكل)، وغيره بنطاق فارغ. لا &#x60;system_admin&#x60; ولا أدوار المشترين. */
+/** الأدوار كلها بعد التغيير (ADR 0104): دور طاقم مرة واحدة، والنطاق للمشرف وحده (&#x60;office&#x60; بمعرّف مكتب موجود، أو &#x60;governorate&#x60; باسم محافظة مكتب موجود، وهو أحد أسماء &#x60;GET /places&#x60;، ADR 0126؛ فارغ &#x3D; الكل)، وغيره بنطاق فارغ. لا &#x60;system_admin&#x60; ولا أدوار المشترين. */
 public struct StaffRolesUpdate: Sendable, Codable, Hashable {
 
     public static let rolesRule = ArrayRule(minItems: 1, maxItems: 7, uniqueItems: false)

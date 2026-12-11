@@ -105,6 +105,9 @@ tags:
     description: >-
       إدارة وسوم المادة (ADR 0098) — القائمة المقترحة للمراسلين بترتيب ظهورها، واستعمال كل وسم، والدمج وإعادة التسمية على كل
       المواد في معاملة واحدة.
+  - name: reference
+    description: >-
+      قوائم مرجعية يشحنها النظام مع العقد — المحافظات الست عشرة ومناطق كل محافظة (ADR 0126)، يختار منها المراسل بدل الكتابة.
 
 paths:
   /auth/login:
@@ -1072,7 +1075,7 @@ paths:
           schema: { $ref: "#/components/schemas/Priority" }
         - name: governorate
           in: query
-          description: محافظة التصوير
+          description: "محافظة التصوير: أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)"
           schema: { type: string }
         - name: reporter_id
           in: query
@@ -2458,6 +2461,34 @@ paths:
         "412": { $ref: "#/components/responses/PreconditionFailed" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
+  /places:
+    get:
+      tags: [reference]
+      summary: المحافظات ومناطق كل محافظة (ADR 0126)
+      description: >-
+        الوثيقة `contracts/places/palestine.json` كما هي بمخطط `schemas/places.json`: المحافظات الست عشرة بأسمائها الرسمية
+        عند الجهاز المركزي للإحصاء الفلسطيني، ولكل محافظة مدنها وبلداتها وقراها ومخيماتها مرتبة بالاسم العربي، بلا مستوطنات. لا
+        تتغيّر إلا بتغيير الملف في المستودع (لا كتابة عليها من الواجهة). `governorate` في المادة والمكتب ونطاق المشرف اسم محافظة
+        منها (`name_ar`)، و`city` («المنطقة») اسم منطقة من محافظتها أو نص حر. التطبيقان يحملان لقطة منها وقت البناء ويحدّثانها
+        من هنا بـ `If-None-Match`؛ `ETag` بصمة المحتوى، و`304` بلا جسم إن لم يتغيّر.
+      operationId: listPlaces
+      x-roles: [authenticated]
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: القائمة
+          headers:
+            ETag: { $ref: "#/components/headers/ContentETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Places" }
+        "304":
+          description: لم تتغيّر منذ `ETag` المرسل في `If-None-Match`؛ بلا جسم
+          headers:
+            ETag: { $ref: "#/components/headers/ContentETag" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /forms/current:
     get:
       tags: [forms]
@@ -3122,7 +3153,8 @@ paths:
         إدراج واحد لكل مادة، يثبّت إصدارها الحالي (`material_version`). الحالة `listed` تلزمها الشروط الثلاثة المستقلة (ADR 0118):
         `rights_state = sellable` وإلا `409 rights_not_sellable`، واعتماد تحريري للإصدار المعروض (`editorial_state = published`
         والإصدار المثبّت هو الحالي) وأصل متحقق (`technical_state = verified`) وإلا `409 listing_conditions_unmet` بـ
-        `details.failed` (`editorial_state` و/أو `technical_state`)، ومادة غير موسومة بالحساسية وإلا `422`. والقاعدة تعيد الشروط
+        `details.failed` (`editorial_state` و/أو `technical_state`)، ومادة غير موسومة بالحساسية وإلا `422`، ومحدَّدة الحساسية
+        (`sensitivity` ليست `null`، ADR 0126) وإلا `422` كذلك (`validation_failed` على `/state` في الحالتين). والقاعدة تعيد الشروط
         كلها بمحفّز. الحالات الثلاث للمادة لا تتغير بالإدراج. `commercial_allowed` ومعه عرض بترخيص `commercial`
         لمدير النظام وحده (`403 forbidden_role`). يُكتب `catalog.listing_changed` في المعاملة نفسها.
       operationId: createMaterialListing
@@ -3154,7 +3186,8 @@ paths:
         يعيد تثبيت `material_version` على إصدار المادة الحالي. القيود نفسها في الإنشاء. حين تخرج حقوق المادة من `sellable`
         يعلّق الخادم الإدراج في معاملة الانتقال نفسها (`state = suspended`، `suspended_reason = rights_changed`)، ولا يعود
         `listed` إلا بطلب صريح. وحين تُوسم المادة بالحساسية (قاصرون أو مصابون أو مشاهد صادمة) يعلّقه بـ
-        `sensitive_flagged` في معاملة الوسم نفسها، ويُرفض `listed` لمادة موسومة بـ `422`. وحين يسقط الاعتماد التحريري للإصدار
+        `sensitive_flagged` في معاملة الوسم نفسها، ويُرفض `listed` لمادة موسومة أو لم تُحدَّد حساسيتها (`sensitivity: null`، ADR 0126)
+        بـ `422 validation_failed` على `/state` حتى يحدّدها المكتب بـ `PATCH /materials/{id}`. وحين يسقط الاعتماد التحريري للإصدار
         المعروض (إصدار جديد بتعديل بعد الاعتماد، أو خروج المادة من `published`) يعلّقه بـ `editorial_changed` في المعاملة نفسها
         (ADR 0118)، ويعود `listed` بطلب صريح يثبّت الإصدار المعتمد الجديد. وفي معاملة خروج الحقوق من `sellable` ومعاملة وسم
         الحساسية تُبطَل تراخيص المادة الفاعلة (`revoked_reason = rights_withdrawn`) ويُكتب `license.revoked` لكل ترخيص.
@@ -3208,6 +3241,7 @@ paths:
             items: { $ref: "#/components/schemas/MaterialType" }
         - name: governorate
           in: query
+          description: "أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)"
           schema: { type: string, minLength: 1, maxLength: 64 }
         - name: shot_from
           in: query
@@ -4564,6 +4598,14 @@ components:
         قيمة `ETag` الأخيرة التي رآها العميل (`"<row_version>"` للمادة، `"<version>"` للنموذج الحالي). إن لم تطابق
         الحالة الراهنة يُرفض الطلب بـ `412 precondition_failed` دون أثر. اختيارية في v0.1 للتوافق مع عملاء v0.
       schema: { type: string, pattern: '^"[0-9]{1,19}"$', maxLength: 22 }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: >-
+        قيمة `ETag` الأخيرة التي رآها العميل لوثيقة مرجعية (`GET /places`). إن طابقت محتواها الحالي يرد الخادم `304` بلا جسم،
+        وإلا `200` بالوثيقة و`ETag` جديد. غيابها يعني `200` دائمًا.
+      schema: { type: string, minLength: 1, maxLength: 256 }
     MediaSessionId:
       name: upload_session_id
       in: path
@@ -4648,6 +4690,10 @@ components:
     ETag:
       description: '`"<row_version>"` للمادة؛ يُرسل في `If-Match` مع التعديل التالي'
       schema: { type: string, pattern: '^"[0-9]{1,19}"$' }
+    ContentETag:
+      description: >-
+        `ETag` قوي لوثيقة مرجعية: بصمة محتواها يحسبها الخادم، تتغيّر حين يتغيّر المحتوى وحده؛ يُرسل في `If-None-Match`
+      schema: { type: string, pattern: '^"[!#-~]{1,128}"$' }
     RateLimiterDegraded:
       description: >-
         تظهر بقيمة `degraded` فقط حين يعمل حد المعدل في ذاكرة العملية بدل Redis (حدود أضعف عبر النسخ)؛ غيابها يعني
@@ -4899,7 +4945,7 @@ components:
       required: [kind, id]
       properties:
         kind: { type: string, enum: [office, governorate, organization] }
-        id: { type: string, description: معرّف المكتب أو اسم المحافظة أو معرّف المؤسسة المشترية }
+        id: { type: string, description: "معرّف المكتب، أو اسم المحافظة كما في `GET /places` (`name_ar`، ADR 0126)، أو معرّف المؤسسة المشترية" }
 
     RecoveryCompletion:
       type: object
@@ -5164,7 +5210,11 @@ components:
 
     Sensitivity:
       type: object
-      description: سؤال إلزامي؛ أي علم مفعَّل يفعّل التمويه والتحذير ويحوّل المعالجة الآلية إلى المسار المحلي
+      description: >-
+        ما تتضمنه المادة: قاصرون أو مصابون أو مشاهد صادمة. لم يعد سؤالًا في نماذج الإرسال (ADR 0126): يُحدَّد حين يُعرف، ويحدّده
+        المكتب أو يصحّحه بـ `PATCH /materials/{id}`. أي علم مفعَّل يفعّل التمويه والتحذير ويحوّل المعالجة الآلية إلى المسار المحلي
+        ويُخرج المادة من الكتالوج. الأعلام الثلاثة `false` إقرار بأن المادة خالية من ذلك، لا قيمة افتراضية: العميل لا يرسلها مكان
+        «لم تُحدَّد».
       required: [minors, injured, graphic]
       properties:
         minors: { type: boolean }
@@ -5215,7 +5265,7 @@ components:
 
     MaterialCreate:
       type: object
-      required: [title, material_types, governorate, city, priority, sensitivity, display_name, form_version, dynamic_fields]
+      required: [title, material_types, governorate, city, priority, display_name, form_version, dynamic_fields]
       properties:
         title:
           type: string
@@ -5227,14 +5277,34 @@ components:
           minItems: 1
           uniqueItems: true
           items: { $ref: "#/components/schemas/MaterialType" }
-        governorate: { type: string, minLength: 1, maxLength: 64 }
-        city: { type: string, minLength: 1, maxLength: 64 }
+        governorate:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >-
+            محافظة التصوير: أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126). يختارها المراسل من القائمة ولا يكتبها؛ وغيرها `422 validation_failed` على `/governorate`. قيم
+            المواد السابقة للقائمة تبقى كما هي إن لم يكن لها مقابل معروف
+        city:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >-
+            «المنطقة» (ADR 0126؛ الاسم على السلك باقٍ `city` توافقًا): اسم منطقة (`name_ar`) من مناطق المحافظة المختارة في
+            `GET /places`، أو نص حر يكتبه المراسل حين لا يجدها في القائمة («غير موجودة في القائمة؟ اكتبها»). لا يُتحقق منها
+            بالقائمة: القائمة قد تفوتها تجمعات صغيرة، والإرسال لا يُمنع لذلك
         shot_at:
           type: [string, "null"]
           format: date-time
           description: تُقرأ من الملف وتُصحَّح يدويًا
         priority: { $ref: "#/components/schemas/Priority" }
-        sensitivity: { $ref: "#/components/schemas/Sensitivity" }
+        sensitivity:
+          oneOf:
+            - $ref: "#/components/schemas/Sensitivity"
+            - type: "null"
+          description: >-
+            اختياري منذ ADR 0126 (نماذج الإرسال لا تسأل عنه): الغياب أو `null` = «لم تُحدَّد». لا يرسل العميل الأعلام الثلاثة
+            `false` مكان الغياب، فذلك إقرار كاذب بأن المادة خالية. المادة التي لم تُحدَّد حساسيتها لا تُموَّه عند العرض، ويُطلب
+            تأكيد التمويه قبل نشرها، ولا تُدرج في الكتالوج، ومسار معالجتها الآلية محلي حتى تُحدَّد
         display_name: { $ref: "#/components/schemas/DisplayName" }
         gps: { $ref: "#/components/schemas/GpsPoint" }
         form_version: { type: integer, minimum: 1, description: إصدار النموذج الذي رُسمت به الحقول الديناميكية }
@@ -5382,11 +5452,23 @@ components:
           minItems: 1
           uniqueItems: true
           items: { $ref: "#/components/schemas/MaterialType" }
-        governorate: { type: string, minLength: 1, maxLength: 64 }
-        city: { type: string, minLength: 1, maxLength: 64 }
+        governorate:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: "أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)؛ وغيرها `422 validation_failed` على `/governorate`"
+        city:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: «المنطقة» بقاعدة `MaterialCreate.city` (ADR 0126)
         shot_at: { type: [string, "null"], format: date-time }
         priority: { $ref: "#/components/schemas/Priority" }
-        sensitivity: { $ref: "#/components/schemas/Sensitivity" }
+        sensitivity:
+          $ref: "#/components/schemas/Sensitivity"
+          description: >-
+            تحديد الحساسية لمادة لم تُحدَّد حساسيتها، أو تصحيحها (ADR 0126). لا يُعاد بها إلى «لم تُحدَّد». الوسم يعلّق إدراج
+            المادة ويبطل تراخيصها الفاعلة في المعاملة نفسها كما قبل
         display_name: { $ref: "#/components/schemas/DisplayName" }
         form_version:
           type: integer
@@ -5406,8 +5488,15 @@ components:
       allOf:
         - $ref: "#/components/schemas/MaterialCreate"
         - type: object
-          required: [id, version, reporter_id, office_id, technical_state, editorial_state, rights_state, files, created_at, updated_at]
+          required: [id, version, reporter_id, office_id, technical_state, editorial_state, rights_state, files, created_at, updated_at, sensitivity]
           properties:
+            sensitivity:
+              oneOf:
+                - $ref: "#/components/schemas/Sensitivity"
+                - type: "null"
+              description: >-
+                في كل رد؛ `null` = «لم تُحدَّد» (ADR 0126)، وهو غير «محدَّدة: لا شيء» (الأعلام الثلاثة `false`). المواد السابقة
+                لـ ADR 0126 كلها محدَّدة
             id: { type: string, format: uuid }
             version: { type: integer, minimum: 1, description: يرتفع مع كل تعديل بعد الاعتماد }
             reporter_id: { type: string, format: uuid, description: الارتباط الداخلي الثابت بالمراسل }
@@ -5933,6 +6022,9 @@ components:
 
     UploadForm:
       $ref: "./schemas/upload-form.json"
+
+    Places:
+      $ref: "./schemas/places.json"
 
     Health:
       x-internal: true
@@ -7029,7 +7121,7 @@ components:
         material_types:
           type: array
           items: { $ref: "#/components/schemas/MaterialType" }
-        governorate: { type: string }
+        governorate: { type: string, description: "أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)، أو قيمة سابقة للقائمة لا مقابل لها" }
         shot_on: { type: [string, "null"], format: date }
         duration_ms: { type: [integer, "null"], minimum: 0 }
         width: { type: [integer, "null"], minimum: 1 }
@@ -7893,7 +7985,7 @@ components:
         id: { type: string, format: uuid }
         name_ar: { type: string, minLength: 1, maxLength: 120 }
         name_en: { type: string, minLength: 1, maxLength: 120 }
-        governorate: { type: string, minLength: 1, maxLength: 64 }
+        governorate: { type: string, minLength: 1, maxLength: 64, description: "أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)" }
 
     OfficeInput:
       type: object
@@ -7902,7 +7994,11 @@ components:
       properties:
         name_ar: { type: string, minLength: 1, maxLength: 120, description: بلا مسافة في طرفيه ولا محارف تحكم أو اتجاه }
         name_en: { type: string, minLength: 1, maxLength: 120 }
-        governorate: { type: string, minLength: 1, maxLength: 64, description: رمز المحافظة كما في نطاقات المشرفين }
+        governorate:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: "أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)، كما في نطاقات المشرفين؛ وغيرها `422 validation_failed` على `/governorate`"
 
     StaffAccountInput:
       type: object
@@ -7922,7 +8018,7 @@ components:
             - $ref: "#/components/schemas/WorkName"
             - type: "null"
         scope_kind: { type: string, enum: [all, office, governorate], default: all }
-        scope_id: { type: string, maxLength: 200, default: "", description: معرّف المكتب أو رمز المحافظة؛ فارغ مع `all` }
+        scope_id: { type: string, maxLength: 200, default: "", description: "معرّف المكتب، أو اسم المحافظة كما في `GET /places` (`name_ar`، ADR 0126) مع `governorate`؛ فارغ مع `all`" }
         office_id: { type: [string, "null"], format: uuid, description: مكتب الحساب؛ إلزامي للمراسل }
 
     StaffUser:
@@ -7938,7 +8034,7 @@ components:
           type: array
           uniqueItems: true
           items: { $ref: "#/components/schemas/RoleName" }
-        governorate: { type: [string, "null"], description: محافظة مكتبه؛ `null` بلا مكتب }
+        governorate: { type: [string, "null"], description: "محافظة مكتبه كما في `GET /places` (`name_ar`، ADR 0126)؛ `null` بلا مكتب" }
         status: { $ref: "#/components/schemas/StaffUserStatus" }
         last_active_at:
           type: [string, "null"]
@@ -7997,7 +8093,8 @@ components:
       required: [roles]
       description: >-
         الأدوار كلها بعد التغيير (ADR 0104): دور طاقم مرة واحدة، والنطاق للمشرف وحده (`office` بمعرّف مكتب موجود، أو
-        `governorate` باسم محافظة مكتب موجود؛ فارغ = الكل)، وغيره بنطاق فارغ. لا `system_admin` ولا أدوار المشترين.
+        `governorate` باسم محافظة مكتب موجود، وهو أحد أسماء `GET /places`، ADR 0126؛ فارغ = الكل)، وغيره بنطاق فارغ. لا `system_admin`
+        ولا أدوار المشترين.
       properties:
         roles:
           type: array

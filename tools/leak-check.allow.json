@@ -413,6 +413,7 @@
         "contracts/schemas/measurement.json",
         "contracts/schemas/notification-channel-payload.json",
         "contracts/schemas/outbox-event.json",
+        "contracts/schemas/places.json",
         "contracts/schemas/timeline.json",
         "contracts/schemas/upload-form.json",
         "apps/web/src/generated/form-validator.cjs"
@@ -839,6 +840,7 @@
         "contracts/schemas/measurement.json",
         "contracts/schemas/notification-channel-payload.json",
         "contracts/schemas/outbox-event.json",
+        "contracts/schemas/places.json",
         "contracts/schemas/timeline.json",
         "contracts/schemas/upload-form.json"
       ]

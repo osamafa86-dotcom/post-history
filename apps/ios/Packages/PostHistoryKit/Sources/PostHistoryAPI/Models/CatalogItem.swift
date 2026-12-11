@@ -29,6 +29,7 @@ public struct CatalogItem: Sendable, Codable, Hashable {
     /** قائمة اللقطات لأدوار الطاقم؛ فارغة دائمًا لأدوار المشتري (`buyer_admin`، `buyer_member`) من الخادم نفسه (ADR 0115) */
     public var shotList: [CatalogItemShotListInner]
     public var materialTypes: [MaterialType]
+    /** أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)، أو قيمة سابقة للقائمة لا مقابل لها */
     public var governorate: String
     public var shotOn: Date?
     public var durationMs: Int?

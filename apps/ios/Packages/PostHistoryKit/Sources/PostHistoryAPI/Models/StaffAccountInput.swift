@@ -34,7 +34,7 @@ public struct StaffAccountInput: Sendable, Codable, Hashable {
     /** اسم العمل الداخلي لحساب طاقم (ADR 0035): بلا مسافة في طرفيه ولا محارف تحكّم ولا محارف اتجاه (U+202A–U+202E، U+2066–U+2069). ليس الاسم الحقيقي ولا يُشتق منه. */
     public var workName: String?
     public var scopeKind: ScopeKind? = .all
-    /** معرّف المكتب أو رمز المحافظة؛ فارغ مع `all` */
+    /** معرّف المكتب، أو اسم المحافظة كما في `GET /places` (`name_ar`، ADR 0126) مع `governorate`؛ فارغ مع `all` */
     public var scopeId: String? = ""
     /** مكتب الحساب؛ إلزامي للمراسل */
     public var officeId: UUID?

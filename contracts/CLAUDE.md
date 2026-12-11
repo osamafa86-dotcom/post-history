@@ -11,6 +11,7 @@
 - `schemas/attachment-value.json` — شكل قيمة حقل المرفق في `dynamic_fields` (v0.1).
 - `schemas/notification-channel-payload.json` — القائمة البيضاء لحمولة القنوات الخارجية وإشعارات الهاتف (v0.2، ADR 0018).
 - `schemas/timeline.json` — الخط الزمني المشترك بين المحرر ووكيل المونتاج (هيكل أولي؛ يكتمل في المرحلة التجارية).
+- `schemas/places.json` و`places/palestine.json` — القائمة المرجعية للمحافظات ومناطقها التي يخدمها `GET /places` (ADR 0126)؛ مصادرها وحدودها في `places/README.md`، وما لا يقوله المخطط يفحصه `scripts/check-places.mjs`.
 - `examples/<schema>/{valid,invalid}/*.json` — اختبار العقد: أمثلة يجب أن تُقبل وأخرى يجب أن تُرفض لكل مخطط.
 - `redocly.yaml` — إعداد الفحص؛ كل القواعد الموصى بها أخطاء لا تحذيرات.
 - `scripts/check.sh` — الفحص الكامل (lint + ترجمة المخططات + الأمثلة)؛ هو ما يشغّله CI.

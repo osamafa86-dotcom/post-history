@@ -1458,6 +1458,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * المحافظات ومناطق كل محافظة (ADR 0126)
+         * @description الوثيقة `contracts/places/palestine.json` كما هي بمخطط `schemas/places.json`: المحافظات الست عشرة بأسمائها الرسمية عند الجهاز المركزي للإحصاء الفلسطيني، ولكل محافظة مدنها وبلداتها وقراها ومخيماتها مرتبة بالاسم العربي، بلا مستوطنات. لا تتغيّر إلا بتغيير الملف في المستودع (لا كتابة عليها من الواجهة). `governorate` في المادة والمكتب ونطاق المشرف اسم محافظة منها (`name_ar`)، و`city` («المنطقة») اسم منطقة من محافظتها أو نص حر. التطبيقان يحملان لقطة منها وقت البناء ويحدّثانها من هنا بـ `If-None-Match`؛ `ETag` بصمة المحتوى، و`304` بلا جسم إن لم يتغيّر.
+         */
+        get: operations["listPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/forms/current": {
         parameters: {
             query?: never;
@@ -1868,12 +1888,12 @@ export interface paths {
         get: operations["getMaterialListing"];
         /**
          * استبدال الإدراج (العناوين والعروض والحالة)
-         * @description يعيد تثبيت `material_version` على إصدار المادة الحالي. القيود نفسها في الإنشاء. حين تخرج حقوق المادة من `sellable` يعلّق الخادم الإدراج في معاملة الانتقال نفسها (`state = suspended`، `suspended_reason = rights_changed`)، ولا يعود `listed` إلا بطلب صريح. وحين تُوسم المادة بالحساسية (قاصرون أو مصابون أو مشاهد صادمة) يعلّقه بـ `sensitive_flagged` في معاملة الوسم نفسها، ويُرفض `listed` لمادة موسومة بـ `422`. وحين يسقط الاعتماد التحريري للإصدار المعروض (إصدار جديد بتعديل بعد الاعتماد، أو خروج المادة من `published`) يعلّقه بـ `editorial_changed` في المعاملة نفسها (ADR 0118)، ويعود `listed` بطلب صريح يثبّت الإصدار المعتمد الجديد. وفي معاملة خروج الحقوق من `sellable` ومعاملة وسم الحساسية تُبطَل تراخيص المادة الفاعلة (`revoked_reason = rights_withdrawn`) ويُكتب `license.revoked` لكل ترخيص.
+         * @description يعيد تثبيت `material_version` على إصدار المادة الحالي. القيود نفسها في الإنشاء. حين تخرج حقوق المادة من `sellable` يعلّق الخادم الإدراج في معاملة الانتقال نفسها (`state = suspended`، `suspended_reason = rights_changed`)، ولا يعود `listed` إلا بطلب صريح. وحين تُوسم المادة بالحساسية (قاصرون أو مصابون أو مشاهد صادمة) يعلّقه بـ `sensitive_flagged` في معاملة الوسم نفسها، ويُرفض `listed` لمادة موسومة أو لم تُحدَّد حساسيتها (`sensitivity: null`، ADR 0126) بـ `422 validation_failed` على `/state` حتى يحدّدها المكتب بـ `PATCH /materials/{id}`. وحين يسقط الاعتماد التحريري للإصدار المعروض (إصدار جديد بتعديل بعد الاعتماد، أو خروج المادة من `published`) يعلّقه بـ `editorial_changed` في المعاملة نفسها (ADR 0118)، ويعود `listed` بطلب صريح يثبّت الإصدار المعتمد الجديد. وفي معاملة خروج الحقوق من `sellable` ومعاملة وسم الحساسية تُبطَل تراخيص المادة الفاعلة (`revoked_reason = rights_withdrawn`) ويُكتب `license.revoked` لكل ترخيص.
          */
         put: operations["replaceMaterialListing"];
         /**
          * إدراج مادة في الكتالوج
-         * @description إدراج واحد لكل مادة، يثبّت إصدارها الحالي (`material_version`). الحالة `listed` تلزمها الشروط الثلاثة المستقلة (ADR 0118): `rights_state = sellable` وإلا `409 rights_not_sellable`، واعتماد تحريري للإصدار المعروض (`editorial_state = published` والإصدار المثبّت هو الحالي) وأصل متحقق (`technical_state = verified`) وإلا `409 listing_conditions_unmet` بـ `details.failed` (`editorial_state` و/أو `technical_state`)، ومادة غير موسومة بالحساسية وإلا `422`. والقاعدة تعيد الشروط كلها بمحفّز. الحالات الثلاث للمادة لا تتغير بالإدراج. `commercial_allowed` ومعه عرض بترخيص `commercial` لمدير النظام وحده (`403 forbidden_role`). يُكتب `catalog.listing_changed` في المعاملة نفسها.
+         * @description إدراج واحد لكل مادة، يثبّت إصدارها الحالي (`material_version`). الحالة `listed` تلزمها الشروط الثلاثة المستقلة (ADR 0118): `rights_state = sellable` وإلا `409 rights_not_sellable`، واعتماد تحريري للإصدار المعروض (`editorial_state = published` والإصدار المثبّت هو الحالي) وأصل متحقق (`technical_state = verified`) وإلا `409 listing_conditions_unmet` بـ `details.failed` (`editorial_state` و/أو `technical_state`)، ومادة غير موسومة بالحساسية وإلا `422`، ومحدَّدة الحساسية (`sensitivity` ليست `null`، ADR 0126) وإلا `422` كذلك (`validation_failed` على `/state` في الحالتين). والقاعدة تعيد الشروط كلها بمحفّز. الحالات الثلاث للمادة لا تتغير بالإدراج. `commercial_allowed` ومعه عرض بترخيص `commercial` لمدير النظام وحده (`403 forbidden_role`). يُكتب `catalog.listing_changed` في المعاملة نفسها.
          */
         post: operations["createMaterialListing"];
         delete?: never;
@@ -2835,7 +2855,7 @@ export interface components {
         Scope: {
             /** @enum {string} */
             kind: "office" | "governorate" | "organization";
-            /** @description معرّف المكتب أو اسم المحافظة أو معرّف المؤسسة المشترية */
+            /** @description معرّف المكتب، أو اسم المحافظة كما في `GET /places` (`name_ar`، ADR 0126)، أو معرّف المؤسسة المشترية */
             id: string;
         };
         RecoveryCompletion: {
@@ -3040,7 +3060,7 @@ export interface components {
         Priority: "urgent" | "important" | "normal";
         /** @enum {string} */
         MaterialType: "breaking" | "report" | "interview" | "raw_footage" | "aerial" | "press_conference" | "eyewitness" | "photos";
-        /** @description سؤال إلزامي؛ أي علم مفعَّل يفعّل التمويه والتحذير ويحوّل المعالجة الآلية إلى المسار المحلي */
+        /** @description ما تتضمنه المادة: قاصرون أو مصابون أو مشاهد صادمة. لم يعد سؤالًا في نماذج الإرسال (ADR 0126): يُحدَّد حين يُعرف، ويحدّده المكتب أو يصحّحه بـ `PATCH /materials/{id}`. أي علم مفعَّل يفعّل التمويه والتحذير ويحوّل المعالجة الآلية إلى المسار المحلي ويُخرج المادة من الكتالوج. الأعلام الثلاثة `false` إقرار بأن المادة خالية من ذلك، لا قيمة افتراضية: العميل لا يرسلها مكان «لم تُحدَّد». */
         Sensitivity: {
             minors: boolean;
             injured: boolean;
@@ -3073,7 +3093,9 @@ export interface components {
             /** @description الحدود تعدّلها الإدارة؛ هذه حدود v0 */
             title: string;
             material_types: components["schemas"]["MaterialType"][];
+            /** @description محافظة التصوير: أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126). يختارها المراسل من القائمة ولا يكتبها؛ وغيرها `422 validation_failed` على `/governorate`. قيم المواد السابقة للقائمة تبقى كما هي إن لم يكن لها مقابل معروف */
             governorate: string;
+            /** @description «المنطقة» (ADR 0126؛ الاسم على السلك باقٍ `city` توافقًا): اسم منطقة (`name_ar`) من مناطق المحافظة المختارة في `GET /places`، أو نص حر يكتبه المراسل حين لا يجدها في القائمة («غير موجودة في القائمة؟ اكتبها»). لا يُتحقق منها بالقائمة: القائمة قد تفوتها تجمعات صغيرة، والإرسال لا يُمنع لذلك */
             city: string;
             /**
              * Format: date-time
@@ -3081,7 +3103,8 @@ export interface components {
              */
             shot_at?: string | null;
             priority: components["schemas"]["Priority"];
-            sensitivity: components["schemas"]["Sensitivity"];
+            /** @description اختياري منذ ADR 0126 (نماذج الإرسال لا تسأل عنه): الغياب أو `null` = «لم تُحدَّد». لا يرسل العميل الأعلام الثلاثة `false` مكان الغياب، فذلك إقرار كاذب بأن المادة خالية. المادة التي لم تُحدَّد حساسيتها لا تُموَّه عند العرض، ويُطلب تأكيد التمويه قبل نشرها، ولا تُدرج في الكتالوج، ومسار معالجتها الآلية محلي حتى تُحدَّد */
+            sensitivity?: components["schemas"]["Sensitivity"] | null;
             display_name: components["schemas"]["DisplayName"];
             gps?: components["schemas"]["GpsPoint"];
             /** @description إصدار النموذج الذي رُسمت به الحقول الديناميكية */
@@ -3181,11 +3204,14 @@ export interface components {
         MaterialUpdate: {
             title?: string;
             material_types?: components["schemas"]["MaterialType"][];
+            /** @description أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)؛ وغيرها `422 validation_failed` على `/governorate` */
             governorate?: string;
+            /** @description «المنطقة» بقاعدة `MaterialCreate.city` (ADR 0126) */
             city?: string;
             /** Format: date-time */
             shot_at?: string | null;
             priority?: components["schemas"]["Priority"];
+            /** @description تحديد الحساسية لمادة لم تُحدَّد حساسيتها، أو تصحيحها (ADR 0126). لا يُعاد بها إلى «لم تُحدَّد». الوسم يعلّق إدراج المادة ويبطل تراخيصها الفاعلة في المعاملة نفسها كما قبل */
             sensitivity?: components["schemas"]["Sensitivity"];
             display_name?: components["schemas"]["DisplayName"];
             /** @description يُرسل مع `dynamic_fields` كاملة عند ترقية المادة إلى إصدار أحدث؛ لا يقل عن إصدار المادة المخزن (`409 form_version_conflict`)، وتغييره بلا `dynamic_fields` `422` */
@@ -3265,6 +3291,8 @@ export interface components {
          *     }
          */
         Material: components["schemas"]["MaterialCreate"] & {
+            /** @description في كل رد؛ `null` = «لم تُحدَّد» (ADR 0126)، وهو غير «محدَّدة: لا شيء» (الأعلام الثلاثة `false`). المواد السابقة لـ ADR 0126 كلها محدَّدة */
+            sensitivity: components["schemas"]["Sensitivity"] | null;
             /** Format: uuid */
             id: string;
             /** @description يرتفع مع كل تعديل بعد الاعتماد */
@@ -3679,6 +3707,7 @@ export interface components {
             releases_at: string;
         };
         UploadForm: components["schemas"]["upload-form"];
+        Places: components["schemas"]["places"];
         Health: {
             /** @enum {string} */
             status: "ok" | "unavailable";
@@ -4525,6 +4554,7 @@ export interface components {
                 label: components["schemas"]["LocalizedText"];
             }[];
             material_types: components["schemas"]["MaterialType"][];
+            /** @description أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)، أو قيمة سابقة للقائمة لا مقابل لها */
             governorate: string;
             /** Format: date */
             shot_on: string | null;
@@ -5173,13 +5203,14 @@ export interface components {
             id: string;
             name_ar: string;
             name_en: string;
+            /** @description أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126) */
             governorate: string;
         };
         OfficeInput: {
             /** @description بلا مسافة في طرفيه ولا محارف تحكم أو اتجاه */
             name_ar: string;
             name_en: string;
-            /** @description رمز المحافظة كما في نطاقات المشرفين */
+            /** @description أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)، كما في نطاقات المشرفين؛ وغيرها `422 validation_failed` على `/governorate` */
             governorate: string;
         };
         /** @description حساب جديد بدور واحد. `scope_kind`/`scope_id` للمشرف وحده (الافتراضي `all`)؛ `office_id` إلزامي للمراسل واختياري لغيره؛ `work_name` للطاقم وحده، لا للمراسل. مخالفة ذلك `422 validation_failed`. */
@@ -5198,7 +5229,7 @@ export interface components {
              */
             scope_kind: "all" | "office" | "governorate";
             /**
-             * @description معرّف المكتب أو رمز المحافظة؛ فارغ مع `all`
+             * @description معرّف المكتب، أو اسم المحافظة كما في `GET /places` (`name_ar`، ADR 0126) مع `governorate`؛ فارغ مع `all`
              * @default
              */
             scope_id: string;
@@ -5214,7 +5245,7 @@ export interface components {
             /** @description اسم العمل (ADR 0035)؛ `null` بلا اسم معيَّن */
             work_name: string | null;
             roles: components["schemas"]["RoleName"][];
-            /** @description محافظة مكتبه؛ `null` بلا مكتب */
+            /** @description محافظة مكتبه كما في `GET /places` (`name_ar`، ADR 0126)؛ `null` بلا مكتب */
             governorate: string | null;
             status: components["schemas"]["StaffUserStatus"];
             /**
@@ -5265,7 +5296,7 @@ export interface components {
             user_id: string;
             roles: components["schemas"]["Role"][];
         };
-        /** @description الأدوار كلها بعد التغيير (ADR 0104): دور طاقم مرة واحدة، والنطاق للمشرف وحده (`office` بمعرّف مكتب موجود، أو `governorate` باسم محافظة مكتب موجود؛ فارغ = الكل)، وغيره بنطاق فارغ. لا `system_admin` ولا أدوار المشترين. */
+        /** @description الأدوار كلها بعد التغيير (ADR 0104): دور طاقم مرة واحدة، والنطاق للمشرف وحده (`office` بمعرّف مكتب موجود، أو `governorate` باسم محافظة مكتب موجود، وهو أحد أسماء `GET /places`، ADR 0126؛ فارغ = الكل)، وغيره بنطاق فارغ. لا `system_admin` ولا أدوار المشترين. */
         StaffRolesUpdate: {
             roles: components["schemas"]["Role"][];
         };
@@ -5565,6 +5596,39 @@ export interface components {
                 } & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
             };
         };
+        /**
+         * Places
+         * @description القائمة المرجعية للأماكن (ADR 0126): محافظات فلسطين الست عشرة بأسمائها الرسمية عند الجهاز المركزي للإحصاء الفلسطيني، ولكل محافظة مناطقها (المدن والبلدات والقرى والمخيمات). يشحنها النظام في contracts/places/palestine.json ويخدمها GET /places كما هي؛ والتطبيقان يحملان لقطة منها وقت البناء. المحافظة المخزنة في المادة اسمها name_ar، و«المنطقة» (حقل city) اسم منطقة من محافظتها أو نص حر حين لا تكون في القائمة.
+         */
+        places: {
+            /** @description إصدار القائمة بتاريخه (YYYY-MM-DD)؛ يتغيّر مع كل تغيير في محتواها. معرّف نصي لا يُحوَّل إلى تاريخ */
+            version: string;
+            /** @description أسماء المصادر التي بُنيت منها القائمة، بلا روابط */
+            source: string;
+            /** @description المحافظات الست عشرة (11 في الضفة الغربية و5 في قطاع غزة) بترتيب رمزها */
+            governorates: {
+                /** @description رمز المحافظة في الحدود الإدارية المشتركة (OCHA COD-AB، adm2_srcid): PS01 للضفة وPS02 للقطاع ثم رمز الجهاز المركزي للإحصاء للمحافظة */
+                code: string;
+                /** @description الاسم الرسمي بالعربية؛ هو القيمة المخزنة في governorate */
+                name_ar: string;
+                name_en: string;
+                /** @enum {string} */
+                region: "west_bank" | "gaza_strip";
+                /** @description مناطق المحافظة (التجمعات السكانية الفلسطينية؛ لا مستوطنات) مرتبة بالاسم العربي */
+                areas: {
+                    /** @description رمز التجمع عند الجهاز المركزي للإحصاء الفلسطيني (ست خانات، أولها رمز المحافظة)؛ null لتجمع لا رمز له */
+                    code: string | null;
+                    /** @description الاسم بالعربية؛ هو القيمة المخزنة في city («المنطقة») حين يُختار من القائمة */
+                    name_ar: string;
+                    name_en: string;
+                    /**
+                     * @description تصنيف تقريبي للعرض لا تصنيف رسمي (قاعدته في ADR 0126): camp مخيم لاجئين، وcity مدينة، وtown بلدة، وvillage قرية أو تجمع ريفي أو بدوي
+                     * @enum {string}
+                     */
+                    kind: "city" | "town" | "village" | "camp";
+                }[];
+            }[];
+        };
         /** Format: uuid */
         uuid: string;
         /** @enum {string} */
@@ -5734,6 +5798,8 @@ export interface components {
         IdempotencyKey: string;
         /** @description قيمة `ETag` الأخيرة التي رآها العميل (`"<row_version>"` للمادة، `"<version>"` للنموذج الحالي). إن لم تطابق الحالة الراهنة يُرفض الطلب بـ `412 precondition_failed` دون أثر. اختيارية في v0.1 للتوافق مع عملاء v0. */
         IfMatch: string;
+        /** @description قيمة `ETag` الأخيرة التي رآها العميل لوثيقة مرجعية (`GET /places`). إن طابقت محتواها الحالي يرد الخادم `304` بلا جسم، وإلا `200` بالوثيقة و`ETag` جديد. غيابها يعني `200` دائمًا. */
+        IfNoneMatch: string;
         /** @description معرّف جلسة الرفع */
         MediaSessionId: string;
         /** @description معرّف المؤسسة المشترية */
@@ -5764,6 +5830,8 @@ export interface components {
     headers: {
         /** @description `"<row_version>"` للمادة؛ يُرسل في `If-Match` مع التعديل التالي */
         ETag: string;
+        /** @description `ETag` قوي لوثيقة مرجعية: بصمة محتواها يحسبها الخادم، تتغيّر حين يتغيّر المحتوى وحده؛ يُرسل في `If-None-Match` */
+        ContentETag: string;
         /** @description تظهر بقيمة `degraded` فقط حين يعمل حد المعدل في ذاكرة العملية بدل Redis (حدود أضعف عبر النسخ)؛ غيابها يعني الوضع الطبيعي. على `/health` الداخلي فقط: لا تُرسل على أي مسار عام لأنها تخبر المهاجم أن توزيع المحاولات عبر النسخ يتجاوز الحد. */
         RateLimiterDegraded: "degraded";
     };
@@ -6719,7 +6787,7 @@ export interface operations {
                 rights_state?: components["schemas"]["RightsState"];
                 /** @description تصفية بالأولوية */
                 priority?: components["schemas"]["Priority"];
-                /** @description محافظة التصوير */
+                /** @description محافظة التصوير: أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126) */
                 governorate?: string;
                 /** @description المراسل (ضمن نطاق المستخدم) */
                 reporter_id?: string;
@@ -8125,6 +8193,39 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    listPlaces: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description قيمة `ETag` الأخيرة التي رآها العميل لوثيقة مرجعية (`GET /places`). إن طابقت محتواها الحالي يرد الخادم `304` بلا جسم، وإلا `200` بالوثيقة و`ETag` جديد. غيابها يعني `200` دائمًا. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description القائمة */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ContentETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["places"];
+                };
+            };
+            /** @description لم تتغيّر منذ `ETag` المرسل في `If-None-Match`؛ بلا جسم */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ContentETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     getCurrentForm: {
         parameters: {
             query?: {
@@ -8994,6 +9095,7 @@ export interface operations {
             query?: {
                 q?: string;
                 material_type?: components["schemas"]["MaterialType"][];
+                /** @description أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126) */
                 governorate?: string;
                 shot_from?: string;
                 shot_to?: string;

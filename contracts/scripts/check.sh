@@ -47,6 +47,11 @@ for schema in contracts/schemas/*.json; do
   done
 done
 
+# القائمة المرجعية للأماكن (ADR 0126): الملف المشحون بمخططه، ثم ما لا يعبّر عنه المخطط (الرموز والتفرّد والترتيب)
+echo "== contracts/places against places.json"
+"${AJV[@]}" validate "${AJV_COMMON[@]}" -s contracts/schemas/places.json -d "contracts/places/*.json" --errors=text
+node contracts/scripts/check-places.mjs contracts/places/palestine.json
+
 # نتائج القياس الموجودة في المستودع تُفحص بمخطط القياس
 if ls docs/measurements/*/*.json >/dev/null 2>&1; then
   echo "== docs/measurements against measurement.json"
