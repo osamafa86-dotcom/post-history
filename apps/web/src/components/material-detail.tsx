@@ -24,16 +24,16 @@ import { OwnerPanel } from "./owner-panel";
 import { invalidOriginals } from "@/lib/preview-policy";
 import { homePage, reporterOnly } from "@/lib/home-page";
 import { materialTag } from "@/lib/review";
-import { sensitivityState } from "@/lib/sensitivity";
+import { MaterialSensitivity, type SensitivityNotice } from "./material-sensitivity";
 import { untilVisible } from "@/lib/visibility";
 
 /**
- * تفاصيل المادة (W2، والجوال M2): المشغّل والعنوان وسطر الوصف والوسوم (وتعديلها للمشرف ورئيس التحرير، ADR 0105) وسطر الحساسية في العمود الرئيسي، والحالات الثلاث (أزرار تصفّي السجل)
- * والخطوة التالية وبطاقة «المونتير» (إسناد المادة، ADR 0097) وبطاقة «الملفات» (نسخ قالب المتداول، ADR 0091) والسجل في العمود الجانبي. المكان المحافظة والمدينة وحدهما (حقلا العقد)؛ إحداثيات GPS لا تُقرأ ولا تُعرض أبدًا (ADR 0087).
+ * تفاصيل المادة (W2، والجوال M2): المشغّل والعنوان وسطر الوصف والوسوم (وتعديلها للمشرف ورئيس التحرير، ADR 0105) وسطر الحساسية (وتحديدها من المكتب، ADR 0126) في العمود الرئيسي، والحالات الثلاث (أزرار تصفّي السجل)
+ * والخطوة التالية وبطاقة «المونتير» (إسناد المادة، ADR 0097) وبطاقة «الملفات» (نسخ قالب المتداول، ADR 0091) والسجل في العمود الجانبي. المكان المحافظة و«المنطقة» وحدهما (حقلا العقد `governorate` و`city`)؛ إحداثيات GPS لا تُقرأ ولا تُعرض أبدًا (ADR 0087).
  */
 export function MaterialDetail({ locale, id }: { locale: Locale; id: string }) {
   const m = messages[locale], w = m.shell.material, me = useUser(), [material, setMaterial] = useState<Material | null>(null), [schema, setSchema] = useState<Form | null>(null), [error, setError] = useState(0), [attempt, setAttempt] = useState(0);
-  const editing = useRef(false), [tag, setTag] = useState<string | null>(null), [tagNotice, setTagNotice] = useState<TagNotice>("");
+  const editing = useRef(false), [tag, setTag] = useState<string | null>(null), [tagNotice, setTagNotice] = useState<TagNotice>(""), [sensitivityNotice, setSensitivityNotice] = useState<SensitivityNotice>("");
   const [toast, setToast] = useState(""), [records, setRecords] = useState<TransitionRecord[] | null>(null), [historyFailed, setHistoryFailed] = useState(false), [filter, setFilter] = useState<Track | null>(null);
   // ما كُتب في حوار التحويل يبقى عبر «تحميل التغييرات» بعد تعارض (`ReviewActions`)
   const [transitionDraft, setTransitionDraft] = useState<TransitionDraft | null>(null);
@@ -70,7 +70,6 @@ export function MaterialDetail({ locale, id }: { locale: Locale; id: string }) {
   if (!material) return <>{crumbs()}<p className="visually-hidden" role="status">{m.loading}</p><div className="material-layout" aria-hidden="true"><div className="material-main"><span className="skeleton media" /><span className="skeleton line wide" /><span className="skeleton line" /></div><div className="material-side"><span className="skeleton card" /><span className="skeleton card" /></div></div></>;
   const receipt = material.files.find(f => f.receipt_number)?.receipt_number, last = lastEvents(records ?? []), names = { technical: m.technical, editorial: m.editorial, rights: m.rights };
   const files = material.files.filter(f => f.kind === "original").length, time = shortTime(material.shot_at), checked = invalidOriginals(material);
-  const sensitivity = sensitivityState(material.sensitivity);
   return <>{crumbs(material.title)}{toast && <p className="toast" role="status">{m.review.transitioned.replace("{state}", toast)}</p>}
     <div className="material-layout">
       <div className="material-main">
@@ -81,7 +80,8 @@ export function MaterialDetail({ locale, id }: { locale: Locale; id: string }) {
         <div className="material-title"><h1><bdi dir="auto">{material.title}</bdi></h1>{material.priority !== "normal" && <span className={`priority-pill ${material.priority}`}>{material.priority === "urgent" && <Icon name="bolt" size={12} />}{m.states.priority[material.priority]}</span>}</div>
         <p className="material-meta"><span>{photographer(material, locale)}</span><span>{governorateName(material.governorate, m.governorates)}</span><span>{material.city}</span>{time && <span>{w.shot} <bdi dir="ltr">{time}</bdi></span>}{material.material_types.map(type => <span key={type}>{(m.types as Record<string, string>)[type] ?? type}</span>)}{files > 0 && <span>{plural(files, m.shell.inbox.files, locale)}</span>}<span>{m.version} <bdi dir="ltr">{material.version}</bdi></span><span className="receipt"><bdi dir="ltr">{receipt ?? m.noReceipt}</bdi></span>{material.acknowledged_at && <span>{m.material.acknowledged} {formatDate(material.acknowledged_at, locale)}</span>}</p>
         <MaterialTags key={`${material.id}:tags`} locale={locale} material={material} tag={tag} notice={tagNotice} setNotice={setTagNotice} editing={() => { editing.current = true; }} release={() => { editing.current = false; }} reload={reload} />
-        <p className={`sensitivity-line${!sensitivity.known ? " unknown" : sensitivity.flags.length ? " flagged" : ""}`} data-testid="sensitivity-line"><Icon name={sensitivity.known ? "shield" : "alert"} size={18} /><span><strong>{w.sensitivity}: </strong>{!sensitivity.known ? <>{w.sensitivityUnknown} — {w.unknownRule}</> : sensitivity.flags.length ? <>{sensitivity.flags.map(flag => m.upload[flag]).join(m.shell.listSeparator)} — {w.sensitiveRule}</> : w.notSensitive}</span></p>
+        {/* الحساسية: «لم تُحدَّد» حتى يحدّدها المكتب، وتحديدها وتغييرها للمشرف ورئيس التحرير ومدير النظام (ADR 0126) */}
+        <MaterialSensitivity key={`${material.id}:sensitivity`} locale={locale} material={material} tag={tag} notice={sensitivityNotice} setNotice={setSensitivityNotice} editing={() => { editing.current = true; }} release={() => { editing.current = false; }} reload={reload} />
         <section className="card"><h2>{m.details}</h2><dl className="metadata">{[[m.photographer, photographer(material, locale)], [m.governorate, governorateName(material.governorate, m.governorates)], [m.city, material.city], [m.shotAt, formatDate(material.shot_at, locale)], [m.createdAt, formatDate(material.created_at, locale)], [m.receipt, receipt ?? m.noReceipt], [m.formVersion, material.form_version]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section>
         <section className="card"><h2>{m.dynamicData}</h2>{material.redacted_field_keys?.length ? <p className="notice locked">{m.hiddenFields}</p> : null}{schema && Object.keys(material.dynamic_fields).length ? <DynamicForm key={`${material.id}-${material.updated_at}`} schema={schema} type={material.material_types[0]} permissions={me.permissions} locale={locale} initialValues={material.dynamic_fields} readOnly /> : <p className="muted">{schema ? m.noDynamic : m.formMissing}</p>}</section>
         <ListingPanel key={`${material.id}:listing:${material.rights_state}`} locale={locale} material={material} />

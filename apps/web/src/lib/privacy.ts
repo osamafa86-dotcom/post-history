@@ -32,10 +32,11 @@ export function safeForm<T extends Form>(form: T, permissions: Permission[]): T 
   return { ...form, fields: form.fields.filter(field => mayReadField(field, permissions)) };
 }
 /**
- * الأعلام الثلاثة كما هي إن كانت كلها منطقية؛ وإلا يُحذف الحقل من الردّ (فشل مغلق)، فيقرؤه المتصفح «غير معروف»
- * ولا يطمئن عن بيانات غائبة، ولا يرمي الـBFF على مادة ناقصة.
+ * الأعلام الثلاثة كما هي إن كانت كلها منطقية، و`null` كما هو («لم تُحدَّد»، ADR 0126)؛ وإلا يُحذف الحقل من الردّ (فشل مغلق)، فيقرؤه
+ * المتصفح «غير معروف» ولا يطمئن عن بيانات غائبة، ولا يرمي الـBFF على مادة ناقصة.
  */
 export function safeSensitivity(value: unknown): Material["sensitivity"] | undefined {
+  if (value === null) return null;
   const state = sensitivityState(value);
   return state.known ? { minors: state.flags.includes("minors"), injured: state.flags.includes("injured"), graphic: state.flags.includes("graphic") } : undefined;
 }

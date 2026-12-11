@@ -15,7 +15,7 @@ const offices: { id: string; name_ar: string; name_en: string; governorate: stri
 export const createdAccounts = () => created;
 // نطاقات المشرف (A1، ADR 0104): فارغ = كل المكاتب، والمحافظة باسم محافظة مكتب موجود.
 type Scope = { kind: "office" | "governorate"; id: string };
-const scopes = new Map<string, Scope[]>(), officeGovernorates = ["محافظة تجريبية ١", "محافظة تجريبية ٢", "محافظة تجريبية ٣"];
+const scopes = new Map<string, Scope[]>(), officeGovernorates = ["غزة", "خانيونس", "رفح"];
 const editable = ["reporter", "supervisor", "producer", "editor_in_chief", "rights_officer", "finance"];
 let suggestions: TagSuggestions, platform: PlatformSettings;
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -28,25 +28,25 @@ const page = <T>(items: T[], url: URL, fallback = 50) => {
 };
 
 export function resetAdmin() {
-  offices.splice(0, offices.length, { id: "30000000-0000-4000-8000-000000000001", name_ar: "مكتب غزة", name_en: "Gaza office", governorate: "gaza" }, { id: "30000000-0000-4000-8000-000000000002", name_ar: "مكتب خان يونس", name_en: "Khan Younis office", governorate: "khan_younis" }); created.splice(0, created.length);
+  offices.splice(0, offices.length, { id: "30000000-0000-4000-8000-000000000001", name_ar: "مكتب غزة", name_en: "Gaza office", governorate: "غزة" }, { id: "30000000-0000-4000-8000-000000000002", name_ar: "مكتب خان يونس", name_en: "Khan Younis office", governorate: "خانيونس" }); created.splice(0, created.length);
   const row = (n: number, work_name: string | null, roles: StaffUser["roles"], governorate: string | null, status: StaffUser["status"], last: number | null): Staff =>
     ({ id: id(n), work_name, roles, governorate, status, last_active_at: last === null ? null : ago(last), email: `staff${n}@example.test`, created_at: ago(n * 86400000) });
   staff.splice(0, staff.length,
     row(1, "مدير تجريبي ١", ["system_admin"], null, "active", 0),
     row(2, "محرر تجريبي ١", ["supervisor"], null, "active", 240000),
-    row(3, "مراسل تجريبي ١", ["reporter"], "محافظة تجريبية ١", "active", 3600000),
-    row(4, "مراسلة تجريبية ٢", ["reporter"], "محافظة تجريبية ٢", "active", 86400000),
-    row(5, "مراسل تجريبي ٣", ["reporter"], "محافظة تجريبية ٣", "suspended", 6 * 86400000),
-    row(6, "مراسل تجريبي ٤", ["reporter"], "محافظة تجريبية ١", "active", null),
+    row(3, "مراسل تجريبي ١", ["reporter"], "غزة", "active", 3600000),
+    row(4, "مراسلة تجريبية ٢", ["reporter"], "خانيونس", "active", 86400000),
+    row(5, "مراسل تجريبي ٣", ["reporter"], "رفح", "suspended", 6 * 86400000),
+    row(6, "مراسل تجريبي ٤", ["reporter"], "غزة", "active", null),
     row(7, "مونتير تجريبي ١", ["producer"], null, "active", 600000),
     row(8, "رئيس تحرير تجريبي", ["editor_in_chief"], null, "active", 7200000),
     // صدر له رابط لم يُكمله صاحبه حتى تأكيد المصادقة الثنائية (ملحق ADR 0107)
     { ...row(9, null, ["finance"], null, "recovery", 3 * 86400000), activation_pending: true },
     row(10, "مسؤول حقوق تجريبي", ["rights_officer", "supervisor"], null, "active", 900000),
-    row(11, "مراسل تجريبي ٥", ["reporter"], "محافظة تجريبية ٢", "active", 1800000),
-    row(12, "مراسل تجريبي ٦", ["reporter"], "محافظة تجريبية ٣", "active", 5400000),
+    row(11, "مراسل تجريبي ٥", ["reporter"], "خانيونس", "active", 1800000),
+    row(12, "مراسل تجريبي ٦", ["reporter"], "رفح", "active", 5400000),
   );
-  scopes.clear(); scopes.set(id(2), [{ kind: "governorate", id: "محافظة تجريبية ١" }]);
+  scopes.clear(); scopes.set(id(2), [{ kind: "governorate", id: "غزة" }]);
   usage.clear();
   for (const [tag, count, days] of [["وسم تجريبي ١", 412, 0], ["وسم تجريبي ٢", 318, 0], ["وسم تجريبي ٣", 207, 1], ["وسم تجريبى ٣", 9, 3], ["خيمة", 64, 0], ["خيام", 21, 7], ["مياه", 30, 2], ["مياة", 4, 9]] as const) usage.set(tag, { count, last: ago(days * 86400000 + 60000) });
   suggestions = { tags: ["وسم تجريبي ١", "وسم تجريبي ٢", "وسم تجريبي ٣", "مياه", "خيام", "مدارس"], version: 3, updated_at: "2026-11-03T09:00:00Z" };

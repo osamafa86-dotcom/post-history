@@ -22,6 +22,7 @@
 
 .archive-search input { flex: 1; min-block-size: var(--v2-size-touch-min); padding-inline-start: var(--v2-space-10); border-radius: var(--v2-radius-md); }
 .archive-chips { margin-block-end: var(--v2-space-5); }
+.archive-governorate { display: grid; gap: var(--v2-space-2); max-inline-size: 20rem; margin-block-end: var(--v2-space-5); font-size: var(--v2-font-label-size); }
 @media (max-width: 767px) {
   .archive-search button { display: none; }
 }

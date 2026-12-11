@@ -102,7 +102,7 @@
   "notAvailable": "Unavailable",
   "back": "Back to inbox",
   "details": "Material details",
-  "city": "City",
+  "city": "Area",
   "version": "Version",
   "formVersion": "Form version",
   "createdAt": "Received at",
@@ -256,6 +256,7 @@
     "previewText": "Your material moved to “{state}”.",
     "reasonStays": "The reason for this transition is kept in the material's history and is not sent to the reporter.",
     "sensitivePublish": "This material is flagged as sensitive: {flags}. Make sure it is blurred before publishing.",
+    "sensitivePublishNotStated": "This material's sensitivity is not stated yet, so it is treated as sensitive. Make sure it is blurred before publishing, or state it from the material details.",
     "sensitiveConfirm": "I have checked that what must be blurred is blurred in the version to be published",
     "publishNoProduced": "This material has no verified produced version. Publishing is allowed, and it enters the ready archive without a produced version.",
     "confirmTo": "Confirm: {state}",
@@ -1160,7 +1161,7 @@
     "material": "Material details",
     "titleLabel": "Material title",
     "types": "Material type",
-    "city": "City",
+    "city": "Area",
     "shotAt": "Shot at",
     "priority": "Priority",
     "minors": "Minors appear",
@@ -1169,17 +1170,9 @@
     "typesHelp": "Choose all that apply.",
     "tags": "Tags",
     "tagsHelp": "At least one tag, up to 12. Tags are how the material is found in the archive.",
-    "sensitivityQuestion": "Does it include minors, injured people or graphic scenes?",
-    "followups": {
-      "minors": "Are minors visible?",
-      "injured": "Are injured people visible?",
-      "graphic": "Does it show graphic scenes?"
-    },
     "need": {
       "type": "Choose the material type",
-      "tags": "Add at least one tag",
-      "sensitivity": "Answer the sensitivity question",
-      "followups": "Answer the three questions"
+      "tags": "Add at least one tag"
     },
     "displayName": "Display name",
     "displayModes": {
@@ -1188,7 +1181,7 @@
       "real_name": "Real name"
     },
     "pseudonym": "Pseudonym",
-    "invalid": "Check the required fields: a 5–80 character title, governorate and city.",
+    "invalid": "Check the required fields: a 5–80 character title, a governorate from the list, and the area.",
     "start": "Create material and start upload",
     "creating": "Creating material…",
     "createFailed": "Could not create the material. Try again with the same attempt.",
@@ -1233,7 +1226,6 @@
     "abortFailed": "Could not cancel the upload. Try again.",
     "otherDevice": "Started on another device or its record here was cleared; it cannot resume from this browser.",
     "progressTitle": "Uploads in progress",
-    "sensitivityHelp": "Flagged material is processed locally and never sent to an outside provider.",
     "reselect": "The browser doesn't keep the file after closing. Choose the same file to continue from {pct}%. A different file starts a new upload.",
     "chooseSame": "Resume: choose the same file",
     "uploadAgain": "Upload again",
@@ -1258,8 +1250,8 @@
     },
     "errors": {
       "title": "The title is 5 to 80 characters.",
-      "governorate": "Enter the governorate.",
-      "city": "Enter the city.",
+      "governorate": "Choose the governorate from the list.",
+      "city": "Choose the area from the list, or write it if it is not there.",
       "shot_at": "The shooting time cannot be in the future.",
       "pseudonym": "Enter the pseudonym, or choose another display name."
     },
@@ -1518,7 +1510,7 @@
       },
       "location": {
         "label": "Place",
-        "hint": "Governorate and city · coordinates are encrypted and never shown"
+        "hint": "Governorate and area · coordinates are encrypted and never shown"
       },
       "shot_at": {
         "label": "Time shot",
@@ -2632,6 +2624,26 @@
       "notSensitive": "no minors, injured people or graphic scenes flagged.",
       "sensitivityUnknown": "Unknown",
       "unknownRule": "treat as sensitive until known.",
+      "notStated": "Not stated yet",
+      "notStatedRule": "treated as sensitive when publishing, and not offered for sale until stated.",
+      "sensitivityEditor": {
+        "state": "State the sensitivity",
+        "change": "Change",
+        "title": "Material sensitivity",
+        "question": "Does the material include minors, injured people or graphic scenes?",
+        "none": "None of these",
+        "some": "Yes, it includes:",
+        "flags": { "minors": "Minors", "injured": "Injured people", "graphic": "Graphic scenes" },
+        "pickFlag": "Choose at least one, or “None of these”.",
+        "save": "Save sensitivity",
+        "cancel": "Cancel",
+        "effectNone": "The material will be recorded with no minors, injured people or graphic scenes.",
+        "effectFlags": "The material will be recorded as flagged: {flags}. It is blurred and processed locally, its catalog listing is suspended if there is one, and its active licenses are revoked.",
+        "effectApproved": "The material is accepted: saving creates a new version and returns it to final review.",
+        "saved": "Sensitivity saved.",
+        "stale": "The material changed since you opened it, so we loaded the latest version. Check the sensitivity and save again.",
+        "scope": "This material is outside your scope."
+      },
       "states": "States",
       "statesHelp": "Select a state to filter the log by its track.",
       "nextStep": "Next step",
@@ -2692,7 +2704,7 @@
       },
       "ratioHint": "The whole video fits the frame on a blurred fill. No cropping.",
       "showLocation": "Show location",
-      "locationHint": "Shows “{location}”. City and governorate only.",
+      "locationHint": "Shows “{location}”. Area and governorate only.",
       "locationOffSensitive": "This material is sensitive, so the location is hidden by default.",
       "label": "“Circulated footage” label (required)",
       "labelHint": "Choose for every copy. Use it when the network did not film the footage; leave it off when it did. Both mistakes mislead the viewer.",
@@ -3193,6 +3205,26 @@
     }
   },
   "errorBody": "The server did not respond, and nothing changed.",
+  "places": {
+    "governorate": "Governorate",
+    "area": "Area",
+    "areaWritten": "Area (written)",
+    "chooseGovernorate": "Choose the governorate",
+    "loading": "Loading the governorates…",
+    "loadFailed": "The governorate list could not be loaded.",
+    "notInList": "{name} (not in the list)",
+    "regions": { "west_bank": "West Bank", "gaza_strip": "Gaza Strip" },
+    "areaFirst": "Choose the governorate first",
+    "areaSearch": "Search a city, town, village or camp",
+    "areaNone": "No area by this name in the governorate list.",
+    "areaMore": "Showing the first {n}; type to narrow the list.",
+    "areaFree": "Not in the list? Write it",
+    "areaFreePlaceholder": "Write the area name",
+    "areaFreeHint": "Sent as you wrote it.",
+    "areaBack": "Choose from the list",
+    "kinds": { "city": "City", "town": "Town", "village": "Village", "camp": "Camp" },
+    "anyGovernorate": "All governorates"
+  },
   "governorates": {
     "القدس": "Jerusalem",
     "رام الله والبيرة": "Ramallah and Al-Bireh",
@@ -3207,10 +3239,12 @@
     "قلقيلية": "Qalqilya",
     "سلفيت": "Salfit",
     "طوباس": "Tubas",
+    "طوباس والأغوار الشمالية": "Tubas and Northern Valleys",
     "شمال غزة": "North Gaza",
     "غزة": "Gaza",
     "دير البلح": "Deir al-Balah",
     "خان يونس": "Khan Yunis",
+    "خانيونس": "Khan Yunis",
     "رفح": "Rafah"
   },
   "validationLimits": {
@@ -3253,6 +3287,7 @@
   "refusals": {
     "listing_conditions_unmet": "The item is not shown before these are met: {conditions}.",
     "listing_sensitive": "The item is tagged as sensitive, so it is not offered for sale.",
+    "sensitivity_not_stated": "The item's sensitivity is not stated yet, so it is not offered for sale. State it from the material details first.",
     "rights_not_sellable": "The item's rights are not set to licensable, so it is neither shown nor sold before then.",
     "price_changed": "The price changed since it was shown to you. Review the cart at the new price, then proceed to payment.",
     "listing_unavailable": "One of the items is no longer offered with this license. Remove it from the cart, then proceed to payment.",

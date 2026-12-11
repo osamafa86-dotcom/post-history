@@ -77,7 +77,7 @@ try {
   const auth = await fetch(`${apiOrigin}/v1/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: users.reporter.email, password }) });
   expect(auth.status).toBe(200); const token = (await auth.json()).access_token;
   const createdMaterial = await fetch(`${apiOrigin}/v1/materials`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "Idempotency-Key": randomUUID() },
-    body: JSON.stringify({ title: "Synthetic old-form material", material_types: ["report"], governorate: "gaza", city: "synthetic", priority: "normal", sensitivity: { minors: false, injured: false, graphic: false }, display_name: { mode: "network" }, form_version: 1, dynamic_fields: { headline: "old-record-value" } }) });
+    body: JSON.stringify({ title: "Synthetic old-form material", material_types: ["report"], governorate: "غزة", city: "synthetic", priority: "normal", sensitivity: { minors: false, injured: false, graphic: false }, display_name: { mode: "network" }, form_version: 1, dynamic_fields: { headline: "old-record-value" } }) });
   expect(createdMaterial.status).toBe(201); const material = await createdMaterial.json();
   browser = await chromium.launch(); metrics.browser_version = browser.version();
   let external = 0, pageErrors = 0;

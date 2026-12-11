@@ -6,7 +6,7 @@ import { messages, plural, type Locale } from "@/lib/i18n";
 import type { Material } from "@/lib/types";
 import { hasRole } from "@/lib/review";
 import { byteSize, myTaskRoles, rushes, taskOrder, taskPageLimit, type MaterialAssignment, type MyAssignmentPage } from "@/lib/assignment-policy";
-import { isSensitive } from "@/lib/render-policy";
+import { veiled } from "@/lib/sensitivity";
 import { useUser } from "./session-boundary";
 import { EmptyState, NoAccess } from "./empty-state";
 import { DueText, TaskState } from "./task-parts";
@@ -87,7 +87,7 @@ function TaskCard({ task, material, now, locale }: { task: MaterialAssignment; m
     <div className="row-main">
       <p className="row-title"><Link className="material-link" prefetch={false} href={href}>{loaded ? loaded.title : material === "missing" ? t.materialUnavailable : m.loading}</Link>
         {task.priority !== "normal" && <span className={`priority-pill ${task.priority}`}>{urgent && <Icon name="bolt" size={12} />}{m.states.priority[task.priority]}</span>}
-        {loaded && isSensitive(loaded) && <span className="badge sensitive" data-testid="task-sensitive"><Icon name="shield" size={12} />{t.sensitive}</span>}</p>
+        {loaded && veiled(loaded.sensitivity) && <span className="badge sensitive" data-testid="task-sensitive"><Icon name="shield" size={12} />{t.sensitive}</span>}</p>
       <p className="row-meta"><span><bdi>{from}</bdi></span>{files && <span>{plural(files.count, t.rushes, locale)}</span>}{size && <span><bdi dir="ltr">{size}</bdi></span>}</p>
     </div>
     <div className="task-when"><DueText task={task} now={now} locale={locale} />{task.overdue && open ? <span className="badge state danger">{t.overdueBadge}</span> : <TaskState state={task.state} locale={locale} />}</div>

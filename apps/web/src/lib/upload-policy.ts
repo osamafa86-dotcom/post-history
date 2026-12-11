@@ -40,43 +40,27 @@ export function acceptedFile(name: string): boolean {
   return cameraExtensions.some(extension => lower.endsWith(extension));
 }
 
-// سؤال الحساسية كما في تطبيقَي المراسل (reporter-v2.md 04 و04b و04c): سؤال واحد بلا جواب مسبق؛ «لا» تعني الأعلام الثلاثة `false` لأن السؤال
-// يسمّيها، و«نعم» تفتح الثلاثة ولكلٍّ جواب صريح. لا يُنشأ طلب قبل اكتمال الجواب.
-export const sensitivityFlagNames = ["minors", "injured", "graphic"] as const;
-export type SensitivityFlag = typeof sensitivityFlagNames[number];
-export type SensitivityAnswers = { gate: "no" | "yes" | null } & Record<SensitivityFlag, boolean | null>;
-export const noSensitivityAnswer: SensitivityAnswers = { gate: null, minors: null, injured: null, graphic: null };
-
-/** إعادة اختيار الجواب نفسه لا تمحو شيئًا؛ تغييره يبدأ من جديد. */
-export function answerSensitivity(current: SensitivityAnswers, gate: "no" | "yes"): SensitivityAnswers {
-  if (current.gate === gate) return current;
-  const each = gate === "no" ? false : null;
-  return { gate, minors: each, injured: each, graphic: each };
-}
-export const answerFollowup = (current: SensitivityAnswers, flag: SensitivityFlag, value: boolean): SensitivityAnswers => ({ ...current, gate: "yes", [flag]: value });
-
-/** أعلام العقد حين يكتمل الجواب، وإلا `null`. */
-export function sensitivityFlags(answers: SensitivityAnswers): Record<SensitivityFlag, boolean> | null {
-  const { minors, injured, graphic } = answers;
-  return answers.gate !== null && minors !== null && injured !== null && graphic !== null ? { minors, injured, graphic } : null;
-}
-
-/** أول ما ينقص قبل إنشاء المادة، بترتيب النموذج: النوع ثم الوسوم ثم جواب الحساسية ثم أسئلته الثلاثة. */
-export function uploadNeed({ types, tags, sensitivity }: { types: readonly string[]; tags: readonly string[]; sensitivity: SensitivityAnswers }): "type" | "tags" | "sensitivity" | "followups" | null {
+/**
+ * أول ما ينقص قبل إنشاء المادة، بترتيب النموذج: النوع ثم الوسوم. لا سؤال حساسية في الإرسال (ADR 0126، قرار المالك 2026-12-11): الغائب
+ * «لم تُحدَّد» يحدّدها المكتب بعد الوصول، ولا تُرسل أعلام false في مكانه.
+ */
+export function uploadNeed({ types, tags }: { types: readonly string[]; tags: readonly string[] }): "type" | "tags" | null {
   if (!types.length) return "type";
   if (!tags.length) return "tags";
-  if (sensitivity.gate === null) return "sensitivity";
-  return sensitivityFlags(sensitivity) ? null : "followups";
+  return null;
 }
 
 // حدود الحقول الأساسية كما يتحقق منها الـBFF (server/uploads.ts): العنوان بنقاط الترميز بعد قصّ طرفيه.
 export const titleLimits = { min: 5, max: 80 } as const;
 export type BaseField = "title" | "governorate" | "city" | "shot_at" | "pseudonym";
-/** الحقول الأساسية الخاطئة بترتيب النموذج، فتأخذ كل واحدة رسالتها تحتها والأولى التركيز. وقت التصوير لا يكون في المستقبل. */
-export function baseErrors(base: { title: string; governorate: string; city: string; shot_at: string; mode: string; pseudonym: string }, now: number): BaseField[] {
+/**
+ * الحقول الأساسية الخاطئة بترتيب النموذج، فتأخذ كل واحدة رسالتها تحتها والأولى التركيز. وقت التصوير لا يكون في المستقبل. والمحافظة
+ * إحدى محافظات القائمة المرجعية حين تُعطى (ADR 0126)؛ والمنطقة غير فارغة (من القائمة أو مكتوبة).
+ */
+export function baseErrors(base: { title: string; governorate: string; city: string; shot_at: string; mode: string; pseudonym: string }, now: number, governorates?: ReadonlySet<string>): BaseField[] {
   const length = Array.from(base.title.trim()).length, errors: BaseField[] = [];
   if (length < titleLimits.min || length > titleLimits.max) errors.push("title");
-  if (!base.governorate.trim()) errors.push("governorate");
+  if (!base.governorate.trim() || (governorates && !governorates.has(base.governorate))) errors.push("governorate");
   if (!base.city.trim()) errors.push("city");
   if (base.shot_at && !(Date.parse(base.shot_at) <= now)) errors.push("shot_at");
   if (base.mode === "pseudonym" && !base.pseudonym.trim()) errors.push("pseudonym");

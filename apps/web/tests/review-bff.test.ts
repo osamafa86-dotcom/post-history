@@ -251,14 +251,17 @@ describe("a material without its sensitivity field (fail closed)", () => {
   it("serves the material detail without throwing and without the field, so the page reads «unknown»", async () => {
     const { result } = await action(`materials/${item.id}`, { method: "GET", upstream: upstream(bare()) });
     expect(result.status).toBe(200); const body = await result.json();
-    expect(Object.hasOwn(body, "sensitivity")).toBe(false); expect(sensitivityState(body.sensitivity)).toEqual({ known: false }); expect(body.id).toBe(item.id);
+    expect(Object.hasOwn(body, "sensitivity")).toBe(false); expect(sensitivityState(body.sensitivity)).toEqual({ known: false, notStated: false }); expect(body.id).toBe(item.id);
   });
-  it("drops an incomplete or non-boolean field the same way, and passes a complete one through", async () => {
-    for (const sensitivity of [{ minors: true }, { minors: "false", injured: false, graphic: false }, null]) {
+  it("drops an incomplete or non-boolean field the same way, and passes a complete one and null («not stated», ADR 0126) through", async () => {
+    for (const sensitivity of [{ minors: true }, { minors: "false", injured: false, graphic: false }, "none", false]) {
       const { result } = await action("materials?limit=50", { method: "GET", upstream: upstream({ items: [{ ...bare(), sensitivity }], next_cursor: null }) });
       expect(result.status).toBe(200); expect(Object.hasOwn((await result.json()).items[0], "sensitivity"), JSON.stringify(sensitivity)).toBe(false);
     }
     const { result } = await action("materials?limit=50", { method: "GET", upstream: upstream({ items: [{ ...bare(), sensitivity: { minors: false, injured: true, graphic: false } }], next_cursor: null }) });
     expect((await result.json()).items[0].sensitivity).toEqual({ minors: false, injured: true, graphic: false });
+    const notStated = await action("materials?limit=50", { method: "GET", upstream: upstream({ items: [{ ...bare(), sensitivity: null }], next_cursor: null }) });
+    const passed = (await notStated.result.json()).items[0];
+    expect(Object.hasOwn(passed, "sensitivity")).toBe(true); expect(passed.sensitivity).toBeNull(); expect(sensitivityState(passed.sensitivity)).toEqual({ known: false, notStated: true });
   });
 });

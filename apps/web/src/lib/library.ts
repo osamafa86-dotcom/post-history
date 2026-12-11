@@ -1,6 +1,5 @@
 import type { Material, MaterialFile, NewsroomDashboard } from "./types";
-import { isSensitive } from "./render-policy";
-import { sensitivityState, type SensitivityFlag } from "./sensitivity";
+import { sensitivityState, veiled, type SensitivityFlag } from "./sensitivity";
 import { staffPreview } from "./preview-policy";
 import { materialDuration } from "./my-materials";
 import { uuid } from "./query";
@@ -44,7 +43,7 @@ export function cardModel(material: Material): CardModel {
   const arrived = material.files.some(file => (file.kind === "original" || file.kind === "proxy") && (file.state === "received" || file.state === "verified"));
   const status: CardStatus = poster || clip ? "ready" : material.technical_state === "failed" ? "failed" : preview.invalid ? "invalid" : !arrived ? "awaiting" : preview.unseen ? "unseen" : "preparing";
   return {
-    status, poster, clip, photos, sensitive: isSensitive(material), flags: state.known ? state.flags : null,
+    status, poster, clip, photos, sensitive: veiled(material.sensitivity), flags: state.known ? state.flags : null,
     duration: photos ? null : materialDuration(material), originals: material.files.filter(file => file.kind === "original").length,
   };
 }

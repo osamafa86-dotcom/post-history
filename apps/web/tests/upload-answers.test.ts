@@ -1,37 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { answerFollowup, answerSensitivity, noSensitivityAnswer, sensitivityFlags, uploadNeed } from "../src/lib/upload-policy";
+import { baseErrors, uploadNeed } from "../src/lib/upload-policy";
 import { validate, visibleFields } from "../src/lib/forms";
 import type { Form, MaterialType } from "../src/lib/types";
+import ar from "../messages/ar.json";
+import en from "../messages/en.json";
 
-describe("the desktop upload asks the sensitivity question and takes no answer for granted", () => {
-  it("has no flags to send until the reporter answers", () => {
-    expect(sensitivityFlags(noSensitivityAnswer)).toBeNull();
+describe("the desktop upload no longer asks the sensitivity question (ADR 0126)", () => {
+  it("names what is missing before the material can be created, in the order of the form: the type, then the tags", () => {
+    expect(uploadNeed({ types: [], tags: [] })).toBe("type");
+    expect(uploadNeed({ types: ["report"], tags: [] })).toBe("tags");
+    expect(uploadNeed({ types: ["report", "photos"], tags: ["وسم"] })).toBeNull();
   });
-  it("reads «no» as the three flags false, because the question names them", () => {
-    expect(sensitivityFlags(answerSensitivity(noSensitivityAnswer, "no"))).toEqual({ minors: false, injured: false, graphic: false });
+  it("has no sensitivity question or follow-up left in either language", () => {
+    for (const upload of [ar.upload, en.upload] as Record<string, unknown>[]) {
+      for (const key of ["sensitivityQuestion", "sensitivityHelp", "followups"]) expect(upload[key], key).toBeUndefined();
+      expect(Object.keys(upload.need as object)).toEqual(["type", "tags"]);
+    }
   });
-  it("opens the three follow-ups on «yes» with no answer in any, and sends only once each is answered", () => {
-    let answers = answerSensitivity(noSensitivityAnswer, "yes");
-    expect(answers).toEqual({ gate: "yes", minors: null, injured: null, graphic: null });
-    expect(sensitivityFlags(answers)).toBeNull();
-    answers = answerFollowup(answerFollowup(answers, "minors", true), "injured", false);
-    expect(sensitivityFlags(answers)).toBeNull();
-    expect(sensitivityFlags(answerFollowup(answers, "graphic", false))).toEqual({ minors: true, injured: false, graphic: false });
+});
+
+describe("the governorate comes from the places list, the area from the list or written (ADR 0126)", () => {
+  const base = { title: "عنوان المادة", governorate: "غزة", city: "مخيم الشاطئ", shot_at: "", mode: "network", pseudonym: "" }, now = Date.parse("2026-12-11T10:00:00Z");
+  const governorates = new Set(["غزة", "خانيونس", "رام الله والبيرة"]);
+  it("accepts a governorate of the list and any area text", () => {
+    expect(baseErrors(base, now, governorates)).toEqual([]);
+    expect(baseErrors({ ...base, city: "تجمع صغير ليس في القائمة" }, now, governorates)).toEqual([]);
   });
-  it("keeps the follow-up answers when «yes» is chosen again, and drops them when the answer turns to «no»", () => {
-    const answered = answerFollowup(answerSensitivity(noSensitivityAnswer, "yes"), "graphic", true);
-    expect(answerSensitivity(answered, "yes")).toEqual(answered);
-    expect(answerSensitivity(answered, "no")).toEqual({ gate: "no", minors: false, injured: false, graphic: false });
-    expect(answerSensitivity(answerSensitivity(answered, "no"), "yes")).toEqual({ gate: "yes", minors: null, injured: null, graphic: null });
+  it("marks a governorate outside the list and an empty area", () => {
+    for (const governorate of ["gaza", "خان يونس", "رام الله", ""]) expect(baseErrors({ ...base, governorate }, now, governorates), governorate).toEqual(["governorate"]);
+    expect(baseErrors({ ...base, city: "  " }, now, governorates)).toEqual(["city"]);
   });
-  it("names what is missing before the material can be created, in the order of the form", () => {
-    const yes = answerSensitivity(noSensitivityAnswer, "yes"), no = answerSensitivity(noSensitivityAnswer, "no");
-    expect(uploadNeed({ types: [], tags: [], sensitivity: noSensitivityAnswer })).toBe("type");
-    expect(uploadNeed({ types: ["report"], tags: [], sensitivity: no })).toBe("tags");
-    expect(uploadNeed({ types: ["report"], tags: ["وسم"], sensitivity: noSensitivityAnswer })).toBe("sensitivity");
-    expect(uploadNeed({ types: ["report"], tags: ["وسم"], sensitivity: yes })).toBe("followups");
-    expect(uploadNeed({ types: ["report"], tags: ["وسم"], sensitivity: no })).toBeNull();
-    expect(uploadNeed({ types: ["report", "photos"], tags: ["وسم"], sensitivity: answerFollowup(answerFollowup(answerFollowup(yes, "minors", false), "injured", false), "graphic", true) })).toBeNull();
+  it("labels the second field «Area» in both languages", () => {
+    expect([ar.upload.city, en.upload.city, ar.city, en.city]).toEqual(["المنطقة", "Area", "المنطقة", "Area"]);
   });
 });
 

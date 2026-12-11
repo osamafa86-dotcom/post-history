@@ -37,6 +37,7 @@ import { adminRead, adminReadPath } from "./admin";
 import { checkInvite, completeInvite, confirmInvite } from "./invite";
 import { accountPublic, accountRead, accountReadPath, accountWrite, accountWritePath, publicAccountPaths } from "./account";
 import { remainingHeader } from "@/lib/session-clock";
+import { placesRead } from "./places";
 
 const privateHeaders = { "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache", "Vary": "Cookie" };
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: privateHeaders });
@@ -158,6 +159,8 @@ async function respond(request: NextRequest, path: string, deps?: Deps): Promise
         if (request.nextUrl.search) throw new WebError(400, "request_failed");
         return json(safeIdentitySetting(requireOk(await api.GET("/admin/settings/reporter-identity"))));
       }
+      // القائمة المرجعية للأماكن لكل دور مصادَق (ADR 0126)
+      if (path === "places") return placesRead(request, api);
       if (earningsPath(path)) return earningsRead(request, path, api, me);
       if (adminReadPath(path)) return adminRead(request, path, api, me);
       if (assignmentPath(path)) return assignmentRead(request, path, api, me, config!);

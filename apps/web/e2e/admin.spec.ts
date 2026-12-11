@@ -244,9 +244,9 @@ test("the administrator adds an office and creates accounts from the page, never
   await expect(form.locator("select[name=new-account-role] option")).toHaveCount(6); await expect(form.locator('select[name=new-account-role] option[value="system_admin"]')).toHaveCount(0);
   await expect(form).toContainText(c.noAdmin);
   // مكتب جديد، والاسم المستعمل يُرفض بسببه
-  await offices.locator("input[name=office-name-ar]").fill("مكتب الشمال"); await offices.locator("input[name=office-name-en]").fill("North office"); await offices.locator("input[name=office-governorate]").fill("north_gaza");
+  await offices.locator("input[name=office-name-ar]").fill("مكتب الشمال"); await offices.locator("input[name=office-name-en]").fill("North office"); await offices.locator("select[name=office-governorate]").selectOption("شمال غزة");
   await offices.getByRole("button", { name: c.addOffice, exact: true }).click(); await expect(offices.getByTestId("office-note")).toHaveText(c.officeDone); await expect(offices.getByTestId("office-list").locator("li")).toHaveCount(3);
-  await offices.locator("input[name=office-name-ar]").fill("مكتب الشمال"); await offices.locator("input[name=office-name-en]").fill("Another"); await offices.locator("input[name=office-governorate]").fill("north_gaza");
+  await offices.locator("input[name=office-name-ar]").fill("مكتب الشمال"); await offices.locator("input[name=office-name-en]").fill("Another"); await offices.locator("select[name=office-governorate]").selectOption("شمال غزة");
   await offices.getByRole("button", { name: c.addOffice, exact: true }).click(); await expect(offices.getByTestId("office-note")).toHaveText(c.officeExists);
   // مراسل بلا مكتب يُرفض قبل الإرسال؛ ثم مكتبه من القائمة
   await form.locator("input[name=new-account-email]").fill("new.reporter@example.test"); await form.locator("select[name=new-account-role]").selectOption("reporter");
