@@ -15,7 +15,7 @@ public struct OfficeInput: Sendable, Codable, Hashable {
     /** بلا مسافة في طرفيه ولا محارف تحكم أو اتجاه */
     public var nameAr: String
     public var nameEn: String
-    /** رمز المحافظة كما في نطاقات المشرفين */
+    /** أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)، كما في نطاقات المشرفين؛ وغيرها `422 validation_failed` على `/governorate` */
     public var governorate: String
 
     public init(nameAr: String, nameEn: String, governorate: String) {

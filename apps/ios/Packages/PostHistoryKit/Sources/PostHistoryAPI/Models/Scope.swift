@@ -16,7 +16,7 @@ public struct Scope: Sendable, Codable, Hashable {
         case unknownDefaultOpenApi = "unknown_default_open_api"
     }
     public var kind: Kind
-    /** معرّف المكتب أو اسم المحافظة أو معرّف المؤسسة المشترية */
+    /** معرّف المكتب، أو اسم المحافظة كما في `GET /places` (`name_ar`، ADR 0126)، أو معرّف المؤسسة المشترية */
     public var id: String
 
     public init(kind: Kind, id: String) {

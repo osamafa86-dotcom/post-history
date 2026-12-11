@@ -1,0 +1,236 @@
+{
+  "version": "2026-12-11",
+  "source": "مثال صالح: المحافظات الست عشرة بمنطقة واحدة لكل منها",
+  "governorates": [
+    {
+      "code": "PS0101",
+      "name_ar": "جنين",
+      "name_en": "Jenin",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "010565",
+          "name_ar": "الجديدة",
+          "name_en": "Al Judeida",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0105",
+      "name_ar": "طوباس والأغوار الشمالية",
+      "name_en": "Tubas and Northern Valleys",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "050490",
+          "name_ar": "إبزيق",
+          "name_en": "Ibziq",
+          "kind": "village"
+        },
+        {
+          "code": null,
+          "name_ar": "تجمع بلا رمز",
+          "name_en": "Unnumbered community",
+          "kind": "village"
+        }
+      ]
+    },
+    {
+      "code": "PS0110",
+      "name_ar": "طولكرم",
+      "name_en": "Tulkarm",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "100595",
+          "name_ar": "إكتابا",
+          "name_en": "Iktaba",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0115",
+      "name_ar": "نابلس",
+      "name_en": "Nablus",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "150770",
+          "name_ar": "إجنسنيا",
+          "name_en": "Ijnisinya",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0120",
+      "name_ar": "قلقيلية",
+      "name_en": "Qalqiliya",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "201170",
+          "name_ar": "الضبعة",
+          "name_en": "Ad Dab'a",
+          "kind": "village"
+        }
+      ]
+    },
+    {
+      "code": "PS0125",
+      "name_ar": "سلفيت",
+      "name_en": "Salfit",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "251330",
+          "name_ar": "إسكاكا",
+          "name_en": "Iskaka",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0130",
+      "name_ar": "رام الله والبيرة",
+      "name_en": "Ramallah and Al-Bireh",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "301670",
+          "name_ar": "أبو شخيدم",
+          "name_en": "Abu Shukheidim",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0135",
+      "name_ar": "أريحا والأغوار",
+      "name_en": "Jericho and Al-Aghwar",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "351920",
+          "name_ar": "أريحا",
+          "name_en": "Jericho",
+          "kind": "city"
+        }
+      ]
+    },
+    {
+      "code": "PS0140",
+      "name_ar": "القدس",
+      "name_en": "Jerusalem",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "402120",
+          "name_ar": "أبو ديس",
+          "name_en": "Abu Dis",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0145",
+      "name_ar": "بيت لحم",
+      "name_en": "Bethlehem",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "452425",
+          "name_ar": "أبو نجيم",
+          "name_en": "Abu Nujeim",
+          "kind": "village"
+        }
+      ]
+    },
+    {
+      "code": "PS0150",
+      "name_ar": "الخليل",
+      "name_en": "Hebron",
+      "region": "west_bank",
+      "areas": [
+        {
+          "code": "503185",
+          "name_ar": "أبو العرقان",
+          "name_en": "Abu al 'Urqan",
+          "kind": "village"
+        }
+      ]
+    },
+    {
+      "code": "PS0255",
+      "name_ar": "شمال غزة",
+      "name_en": "North Gaza",
+      "region": "gaza_strip",
+      "areas": [
+        {
+          "code": "552681",
+          "name_ar": "أم النصر (القرية البدوية)",
+          "name_en": "Al Qaraya al Badawiya al Maslakh",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0260",
+      "name_ar": "غزة",
+      "name_en": "Gaza",
+      "region": "gaza_strip",
+      "areas": [
+        {
+          "code": "602900",
+          "name_ar": "الزهراء",
+          "name_en": "Al-Zahra",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0265",
+      "name_ar": "دير البلح",
+      "name_en": "Deir al-Balah",
+      "region": "gaza_strip",
+      "areas": [
+        {
+          "code": "653145",
+          "name_ar": "البريج",
+          "name_en": "Bureij",
+          "kind": "town"
+        }
+      ]
+    },
+    {
+      "code": "PS0270",
+      "name_ar": "خانيونس",
+      "name_en": "Khan Yunis",
+      "region": "gaza_strip",
+      "areas": [
+        {
+          "code": "703390",
+          "name_ar": "السريج",
+          "name_en": "As Sureij",
+          "kind": "village"
+        }
+      ]
+    },
+    {
+      "code": "PS0275",
+      "name_ar": "رفح",
+      "name_en": "Rafah",
+      "region": "gaza_strip",
+      "areas": [
+        {
+          "code": "753505",
+          "name_ar": "الشوكة",
+          "name_en": "Shokat as Sufi",
+          "kind": "town"
+        }
+      ]
+    }
+  ]
+}

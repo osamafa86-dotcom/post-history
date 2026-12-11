@@ -18,12 +18,15 @@ public struct MaterialCreate: Sendable, Codable, Hashable {
     /** الحدود تعدّلها الإدارة؛ هذه حدود v0 */
     public var title: String
     public var materialTypes: Set<MaterialType>
+    /** محافظة التصوير: أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126). يختارها المراسل من القائمة ولا يكتبها؛ وغيرها `422 validation_failed` على `/governorate`. قيم المواد السابقة للقائمة تبقى كما هي إن لم يكن لها مقابل معروف */
     public var governorate: String
+    /** «المنطقة» (ADR 0126؛ الاسم على السلك باقٍ `city` توافقًا): اسم منطقة (`name_ar`) من مناطق المحافظة المختارة في `GET /places`، أو نص حر يكتبه المراسل حين لا يجدها في القائمة («غير موجودة في القائمة؟ اكتبها»). لا يُتحقق منها بالقائمة: القائمة قد تفوتها تجمعات صغيرة، والإرسال لا يُمنع لذلك */
     public var city: String
     /** تُقرأ من الملف وتُصحَّح يدويًا */
     public var shotAt: Date?
     public var priority: Priority
-    public var sensitivity: Sensitivity
+    /** اختياري منذ ADR 0126 (نماذج الإرسال لا تسأل عنه): الغياب أو `null` = «لم تُحدَّد». لا يرسل العميل الأعلام الثلاثة `false` مكان الغياب، فذلك إقرار كاذب بأن المادة خالية. المادة التي لم تُحدَّد حساسيتها لا تُموَّه عند العرض، ويُطلب تأكيد التمويه قبل نشرها، ولا تُدرج في الكتالوج، ومسار معالجتها الآلية محلي حتى تُحدَّد */
+    public var sensitivity: Sensitivity?
     public var displayName: DisplayName
     public var gps: GpsPoint?
     /** إصدار النموذج الذي رُسمت به الحقول الديناميكية */
@@ -37,7 +40,7 @@ public struct MaterialCreate: Sendable, Codable, Hashable {
     /** وسوم المادة (ADR 0086، أُضيف بعد v0.3 فقد يغيب). اختياري في العقد حفاظًا على عملاء v0 (القاعدة 12)، والخادم يحفظ الغائب مصفوفة فارغة؛ أما واجهات المراسل v2 فتُلزم وسمًا واحدًا على الأقل قبل الإرسال (قرار المالك 2026-11-01). نص حرّ قد يحوي أسماءً حساسة، فلا يدخل حمولة Outbox ولا إشعارًا ولا مخططًا يراه المشتري. */
     public var tags: Set<String>?
 
-    public init(title: String, materialTypes: Set<MaterialType>, governorate: String, city: String, shotAt: Date? = nil, priority: Priority, sensitivity: Sensitivity, displayName: DisplayName, gps: GpsPoint? = nil, formVersion: Int, dynamicFields: [String: JSONValue], contributors: [Contributor]? = nil, voiceNoteUploadId: UUID? = nil, tags: Set<String>? = nil) {
+    public init(title: String, materialTypes: Set<MaterialType>, governorate: String, city: String, shotAt: Date? = nil, priority: Priority, sensitivity: Sensitivity? = nil, displayName: DisplayName, gps: GpsPoint? = nil, formVersion: Int, dynamicFields: [String: JSONValue], contributors: [Contributor]? = nil, voiceNoteUploadId: UUID? = nil, tags: Set<String>? = nil) {
         self.title = title
         self.materialTypes = materialTypes
         self.governorate = governorate
@@ -81,7 +84,7 @@ public struct MaterialCreate: Sendable, Codable, Hashable {
         try container.encode(city, forKey: .city)
         try container.encodeIfPresent(shotAt, forKey: .shotAt)
         try container.encode(priority, forKey: .priority)
-        try container.encode(sensitivity, forKey: .sensitivity)
+        try container.encodeIfPresent(sensitivity, forKey: .sensitivity)
         try container.encode(displayName, forKey: .displayName)
         try container.encodeIfPresent(gps, forKey: .gps)
         try container.encode(formVersion, forKey: .formVersion)

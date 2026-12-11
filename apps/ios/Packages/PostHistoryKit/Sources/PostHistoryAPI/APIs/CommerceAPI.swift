@@ -347,7 +347,7 @@ open class CommerceAPI {
     /**
      إدراج مادة في الكتالوج
      - POST /materials/{id}/listing
-     - إدراج واحد لكل مادة، يثبّت إصدارها الحالي (`material_version`). الحالة `listed` تلزمها الشروط الثلاثة المستقلة (ADR 0118): `rights_state = sellable` وإلا `409 rights_not_sellable`، واعتماد تحريري للإصدار المعروض (`editorial_state = published` والإصدار المثبّت هو الحالي) وأصل متحقق (`technical_state = verified`) وإلا `409 listing_conditions_unmet` بـ `details.failed` (`editorial_state` و/أو `technical_state`)، ومادة غير موسومة بالحساسية وإلا `422`. والقاعدة تعيد الشروط كلها بمحفّز. الحالات الثلاث للمادة لا تتغير بالإدراج. `commercial_allowed` ومعه عرض بترخيص `commercial` لمدير النظام وحده (`403 forbidden_role`). يُكتب `catalog.listing_changed` في المعاملة نفسها.
+     - إدراج واحد لكل مادة، يثبّت إصدارها الحالي (`material_version`). الحالة `listed` تلزمها الشروط الثلاثة المستقلة (ADR 0118): `rights_state = sellable` وإلا `409 rights_not_sellable`، واعتماد تحريري للإصدار المعروض (`editorial_state = published` والإصدار المثبّت هو الحالي) وأصل متحقق (`technical_state = verified`) وإلا `409 listing_conditions_unmet` بـ `details.failed` (`editorial_state` و/أو `technical_state`)، ومادة غير موسومة بالحساسية وإلا `422`، ومحدَّدة الحساسية (`sensitivity` ليست `null`، ADR 0126) وإلا `422` كذلك (`validation_failed` على `/state` في الحالتين). والقاعدة تعيد الشروط كلها بمحفّز. الحالات الثلاث للمادة لا تتغير بالإدراج. `commercial_allowed` ومعه عرض بترخيص `commercial` لمدير النظام وحده (`403 forbidden_role`). يُكتب `catalog.listing_changed` في المعاملة نفسها.
      - Bearer Token:
        - type: http
        - name: bearerAuth
@@ -1585,7 +1585,7 @@ open class CommerceAPI {
     /**
      استبدال الإدراج (العناوين والعروض والحالة)
      - PUT /materials/{id}/listing
-     - يعيد تثبيت `material_version` على إصدار المادة الحالي. القيود نفسها في الإنشاء. حين تخرج حقوق المادة من `sellable` يعلّق الخادم الإدراج في معاملة الانتقال نفسها (`state = suspended`، `suspended_reason = rights_changed`)، ولا يعود `listed` إلا بطلب صريح. وحين تُوسم المادة بالحساسية (قاصرون أو مصابون أو مشاهد صادمة) يعلّقه بـ `sensitive_flagged` في معاملة الوسم نفسها، ويُرفض `listed` لمادة موسومة بـ `422`. وحين يسقط الاعتماد التحريري للإصدار المعروض (إصدار جديد بتعديل بعد الاعتماد، أو خروج المادة من `published`) يعلّقه بـ `editorial_changed` في المعاملة نفسها (ADR 0118)، ويعود `listed` بطلب صريح يثبّت الإصدار المعتمد الجديد. وفي معاملة خروج الحقوق من `sellable` ومعاملة وسم الحساسية تُبطَل تراخيص المادة الفاعلة (`revoked_reason = rights_withdrawn`) ويُكتب `license.revoked` لكل ترخيص.
+     - يعيد تثبيت `material_version` على إصدار المادة الحالي. القيود نفسها في الإنشاء. حين تخرج حقوق المادة من `sellable` يعلّق الخادم الإدراج في معاملة الانتقال نفسها (`state = suspended`، `suspended_reason = rights_changed`)، ولا يعود `listed` إلا بطلب صريح. وحين تُوسم المادة بالحساسية (قاصرون أو مصابون أو مشاهد صادمة) يعلّقه بـ `sensitive_flagged` في معاملة الوسم نفسها، ويُرفض `listed` لمادة موسومة أو لم تُحدَّد حساسيتها (`sensitivity: null`، ADR 0126) بـ `422 validation_failed` على `/state` حتى يحدّدها المكتب بـ `PATCH /materials/{id}`. وحين يسقط الاعتماد التحريري للإصدار المعروض (إصدار جديد بتعديل بعد الاعتماد، أو خروج المادة من `published`) يعلّقه بـ `editorial_changed` في المعاملة نفسها (ADR 0118)، ويعود `listed` بطلب صريح يثبّت الإصدار المعتمد الجديد. وفي معاملة خروج الحقوق من `sellable` ومعاملة وسم الحساسية تُبطَل تراخيص المادة الفاعلة (`revoked_reason = rights_withdrawn`) ويُكتب `license.revoked` لكل ترخيص.
      - Bearer Token:
        - type: http
        - name: bearerAuth
@@ -1673,7 +1673,7 @@ open class CommerceAPI {
      
      - parameter q: (query)  (optional)
      - parameter materialType: (query)  (optional)
-     - parameter governorate: (query)  (optional)
+     - parameter governorate: (query) أحد أسماء المحافظات الست عشرة (&#x60;name_ar&#x60; في &#x60;GET /places&#x60;، ADR 0126) (optional)
      - parameter shotFrom: (query)  (optional)
      - parameter shotTo: (query)  (optional)
      - parameter minDurationMs: (query)  (optional)
@@ -1699,7 +1699,7 @@ open class CommerceAPI {
        - name: bearerAuth
      - parameter q: (query)  (optional)
      - parameter materialType: (query)  (optional)
-     - parameter governorate: (query)  (optional)
+     - parameter governorate: (query) أحد أسماء المحافظات الست عشرة (&#x60;name_ar&#x60; في &#x60;GET /places&#x60;، ADR 0126) (optional)
      - parameter shotFrom: (query)  (optional)
      - parameter shotTo: (query)  (optional)
      - parameter minDurationMs: (query)  (optional)

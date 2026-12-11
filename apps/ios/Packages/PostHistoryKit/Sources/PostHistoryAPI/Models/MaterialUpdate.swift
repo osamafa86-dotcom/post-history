@@ -17,10 +17,13 @@ public struct MaterialUpdate: Sendable, Codable, Hashable {
     public static let tagsRule = ArrayRule(minItems: nil, maxItems: 12, uniqueItems: true)
     public var title: String?
     public var materialTypes: Set<MaterialType>?
+    /** أحد أسماء المحافظات الست عشرة (`name_ar` في `GET /places`، ADR 0126)؛ وغيرها `422 validation_failed` على `/governorate` */
     public var governorate: String?
+    /** «المنطقة» بقاعدة `MaterialCreate.city` (ADR 0126) */
     public var city: String?
     public var shotAt: Date?
     public var priority: Priority?
+    /** تحديد الحساسية لمادة لم تُحدَّد حساسيتها، أو تصحيحها (ADR 0126). لا يُعاد بها إلى «لم تُحدَّد». الوسم يعلّق إدراج المادة ويبطل تراخيصها الفاعلة في المعاملة نفسها كما قبل */
     public var sensitivity: Sensitivity?
     public var displayName: DisplayName?
     /** يُرسل مع `dynamic_fields` كاملة عند ترقية المادة إلى إصدار أحدث؛ لا يقل عن إصدار المادة المخزن (`409 form_version_conflict`)، وتغييره بلا `dynamic_fields` `422` */

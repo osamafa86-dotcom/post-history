@@ -9,7 +9,8 @@ public enum MediaKind: String, CaseIterable, Sendable { case video, photo }
 
 extension Material {
     /// المادة موسومة بالحساسية (أيٌّ من الأسئلة الثلاثة «نعم»): لا معاينة سحابية لها في المعرض (07c، CLAUDE.md §5).
-    public var isSensitive: Bool { sensitivity.minors || sensitivity.injured || sensitivity.graphic }
+    /// «لم تُحدَّد» (`nil`، ADR 0126) ليست وسمًا فلا تُحجب.
+    public var isSensitive: Bool { sensitivity.map { $0.minors || $0.injured || $0.graphic } ?? false }
 
     /// نوع التغطية الأول بترتيب العقد: عنوان مجموعتها في التجميع بالنوع وسطرها الفرعي في التجميع بالعنوان.
     public var primaryType: MaterialType? {

@@ -166,6 +166,10 @@ export class MaterialsService implements OnApplicationBootstrap, OnApplicationSh
   // ---------- الإنشاء والتعديل ----------
 
   async create(p: Principal, body: MaterialCreate): Promise<MaterialDto> {
+    // العقد يقبل غياب الحساسية منذ ADR 0126 («لم تُحدَّد»)، وأعمدتها هنا NOT NULL حتى ترحيل الخادم الذي يميّزها؛ إلى ذلك
+    // الحين يبقى غيابها 422 كما كان، ولا تُكتب الأعلام الثلاثة false مكانه
+    const sensitivity = body.sensitivity;
+    if (!sensitivity) throw ApiError.validation({ fields: ['/sensitivity'] });
     const form = await this.forms.byVersion(body.form_version);
     if (!form) throw ApiError.validation({ fields: ['/form_version'] });
     const check = validateDynamicFields(form, body.material_types, body.dynamic_fields);
@@ -186,9 +190,9 @@ export class MaterialsService implements OnApplicationBootstrap, OnApplicationSh
           city: body.city,
           shotAt: body.shot_at ?? null,
           priority: body.priority,
-          sensitivityMinors: body.sensitivity.minors,
-          sensitivityInjured: body.sensitivity.injured,
-          sensitivityGraphic: body.sensitivity.graphic,
+          sensitivityMinors: sensitivity.minors,
+          sensitivityInjured: sensitivity.injured,
+          sensitivityGraphic: sensitivity.graphic,
           ...displayName,
           gpsEnc: body.gps ? this.fieldKeys.encrypt(Buffer.from(JSON.stringify(body.gps))) : null,
           formVersion: body.form_version,

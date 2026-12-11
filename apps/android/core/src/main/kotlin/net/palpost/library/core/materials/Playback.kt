@@ -109,8 +109,11 @@ sealed interface PreviewSource {
     data object Unavailable : PreviewSource
 }
 
-/** The material carries a «yes» to any of the three questions: no cloud preview in the gallery (07c, CLAUDE.md §5). */
-val Material.isSensitive: Boolean get() = sensitivity.minors || sensitivity.injured || sensitivity.graphic
+/**
+ * The material carries a «yes» to any of the three questions: no cloud preview in the gallery (07c, CLAUDE.md §5).
+ * «Not stated» (`null`, ADR 0126) is no flag, so it is not veiled.
+ */
+val Material.isSensitive: Boolean get() = sensitivity?.let { it.minors || it.injured || it.graphic } ?: false
 
 object PlaybackSourcePolicy {
     /** The derivatives the contract gives a link for (`getMaterialFileDownloadUrl`); the original and the voice note are not. */
