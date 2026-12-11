@@ -1,7 +1,7 @@
 import Foundation
 import PostHistoryAPI
 
-/// ما يتذكّره التطبيق للمراسل بين إرسال وآخر (reporter-v2.md «الإرسال»): المحافظة والمدينة من آخر إرسال، واسم الظهور
+/// ما يتذكّره التطبيق للمراسل بين إرسال وآخر (reporter-v2.md «الإرسال»): المحافظة والمنطقة من آخر إرسال، واسم الظهور
 /// من الإعدادات (`real_name` افتراضيًا)، ووسومه السابقة اقتراحاتٍ (لا تُنسخ إلى الإرسال الجديد).
 /// الوسوم نص حرّ قد يحوي أسماءً حساسة (ADR 0086)، فتبقى في ملف محمي على الجهاز ويمحوها المسح الطارئ والخروج والإبطال.
 /// لا إحداثيات هنا أبدًا.
@@ -35,6 +35,15 @@ public struct ReporterMemory: Codable, Equatable, Sendable {
 
     public var hasPlace: Bool { !governorate.isEmpty && !city.isEmpty }
 
+    /// المكان المتذكَّر أمام القائمة (ADR 0126): لا مكان، أو محافظته من القائمة فيُملأ «من آخر إرسال»، أو محافظة كُتبت نصًّا قبل
+    /// القائمة وليست منها، فيُطلب من المراسل أن يختار مرة أخرى (والخادم يرفضها لو أُرسلت).
+    public enum PlaceState: Equatable, Sendable { case none, listed, notListed }
+
+    public func placeState(in places: PlaceCatalog) -> PlaceState {
+        guard hasPlace else { return .none }
+        return places.isListed(governorate: governorate) ? .listed : .notListed
+    }
+
     /// اسم الظهور الافتراضي للإرسال الجديد.
     public var effectiveDisplayMode: DisplayName.Mode {
         guard let displayMode, displayMode != .unknownDefaultOpenApi else { return .realName }
@@ -55,9 +64,10 @@ public struct ReporterMemory: Codable, Equatable, Sendable {
         recentTags = Array((tags + kept).filter { seen.insert(ArabicFold.key($0)).inserted }.prefix(Self.tagHistoryLimit))
     }
 
-    /// يملأ مسودة جديدة بما يُتذكَّر دون أن يكتب فوق ما فيها: المكان إن كان فارغًا، واسم الظهور إن لم يُختر.
-    public func prefill(_ draft: inout MaterialDraft) {
-        if draft.governorate.isEmpty, draft.city.isEmpty, hasPlace {
+    /// يملأ مسودة جديدة بما يُتذكَّر دون أن يكتب فوق ما فيها: المكان إن كان فارغًا ومحافظته من القائمة (وإلا يبقى فارغًا ليختار
+    /// المراسل من القائمة)، واسم الظهور إن لم يُختر. المنطقة تُملأ كما حُفظت، من القائمة كانت أو مكتوبة.
+    public func prefill(_ draft: inout MaterialDraft, places: PlaceCatalog) {
+        if draft.governorate.isEmpty, draft.city.isEmpty, placeState(in: places) == .listed {
             draft.governorate = governorate
             draft.city = city
         }

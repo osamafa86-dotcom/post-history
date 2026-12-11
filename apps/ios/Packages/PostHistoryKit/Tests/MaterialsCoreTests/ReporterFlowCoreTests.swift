@@ -12,19 +12,17 @@ final class ReporterFlowCoreTests: XCTestCase {
         d.materialTypes = [.report]
         d.governorate = "غزة"; d.city = "غزة"
         d.priority = .urgent
-        d.minors = false; d.injured = true; d.graphic = false
         d.displayMode = .network
         d.formVersion = 3
         return d
     }
 
-    func testSensitivityHasNoDefaultAndMustBeAnswered() {
-        var d = complete()
-        d.injured = nil
-        XCTAssertNil(d.sensitivity)
-        XCTAssertTrue(DraftValidator.fieldIssues(d).contains(.sensitivityUnanswered))
-        XCTAssertNil(DraftValidator.materialCreate(d, dynamicFields: [:]))
-        XCTAssertTrue(DraftValidator.fieldIssues(MaterialDraft()).contains(.sensitivityUnanswered), "a new draft starts unanswered")
+    /// ADR 0126: لا سؤال حساسية؛ المسودة بلا جواب مكتملة، والجسم بلا `sensitivity` («لم تُحدَّد»).
+    func testNoSensitivityIsAskedOrSent() throws {
+        let d = complete()
+        XCTAssertEqual(DraftValidator.fieldIssues(d), [])
+        let body = try XCTUnwrap(DraftValidator.materialCreate(d, dynamicFields: [:]))
+        XCTAssertNil(body.sensitivity)
     }
 
     func testTitleIsCountedInCodePoints() {
@@ -42,7 +40,7 @@ final class ReporterFlowCoreTests: XCTestCase {
         var d = complete()
         XCTAssertEqual(DraftValidator.fieldIssues(d), [])
         let body = try XCTUnwrap(DraftValidator.materialCreate(d, dynamicFields: ["k": .string("v")]))
-        XCTAssertEqual(body.sensitivity, Sensitivity(minors: false, injured: true, graphic: false))
+        XCTAssertNil(body.sensitivity, "not stated (ADR 0126)")
         XCTAssertNil(body.gps, "no coordinates from the reporter app by default")
         XCTAssertEqual(body.formVersion, 3)
         d.displayMode = .pseudonym

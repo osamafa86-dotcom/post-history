@@ -50,7 +50,6 @@ final class SendBatchLedgerTests: XCTestCase {
         d.tags = ["مساعدات"]
         d.governorate = "دير البلح"; d.city = "النصيرات"
         d.priority = .normal
-        d.answerSensitivity(.no)
         d.displayMode = .realName
         d.formVersion = 1
         return d
@@ -234,17 +233,18 @@ final class SendBatchLedgerTests: XCTestCase {
         XCTAssertEqual(SendBatchLedger(store: store()).batches, [])
     }
 
-    @MainActor func testTheSendRecordsItsSensitivityAnswer() async {
+    /// ADR 0126: لا جواب حساسية عند «أرسل»، فالإرسالة الجديدة غير محجوبة في صفوف الرفع (موادها «لم تُحدَّد» ولا تُحجب من الخادم
+    /// أيضًا). إرسالة أُجيب فيها «نعم» قبل ذلك تبقى محجوبة، وملف بناء أقدم بلا الحقل يُحجب حتى تُعرف المادة.
+    @MainActor func testANewSendIsNotConcealedWhileOlderAnsweredOnesStay() async throws {
         let ledger = SendBatchLedger(store: store())
         let plain = await BatchedSubmission.run(ready(files: 1), dynamicFields: [:], ledger: ledger) { _, _ in UUID() } enqueue: { _, _, _ in }
-        var draft = ready(files: 1)
-        draft.answerSensitivity(.yes)
-        draft.minors = false; draft.injured = true; draft.graphic = false
-        let sensitive = await BatchedSubmission.run(draft, dynamicFields: [:], ledger: ledger) { _, _ in UUID() } enqueue: { _, _, _ in }
-        XCTAssertEqual(ledger.batches.first { $0.id == plain.batchId }?.sensitive, false)
-        XCTAssertEqual(ledger.batches.first { $0.id == sensitive.batchId }?.sensitive, true)
         guard case .batches(let onDisk) = SendBatchStore(fileURL: fileURL).read() else { return XCTFail("unreadable") }
-        XCTAssertEqual(onDisk.first { $0.id == sensitive.batchId }?.sensitive, true, "kept on disk for the upload rows")
+        let recorded = try XCTUnwrap(onDisk.first { $0.id == plain.batchId })
+        XCTAssertEqual(recorded.sensitive, false, "kept on disk for the upload rows")
+        XCTAssertFalse(PlaybackSourcePolicy.concealsUpload(material: nil, batch: recorded))
+        XCTAssertTrue(PlaybackSourcePolicy.concealsUpload(material: nil, batch: SendBatch(title: "قبل 0126", sensitive: true)))
+        XCTAssertTrue(PlaybackSourcePolicy.concealsUpload(material: nil, batch: SendBatch(title: "بناء أقدم")))
+        XCTAssertTrue(PlaybackSourcePolicy.concealsUpload(material: nil, batch: nil))
     }
 
     // MARK: الحساب صاحب الإرسالة (ADR 0093)

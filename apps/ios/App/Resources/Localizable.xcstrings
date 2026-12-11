@@ -2133,13 +2133,13 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "المدينة"
+            "value": "المنطقة"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "City"
+            "value": "Area"
           }
         }
       }
@@ -3538,40 +3538,6 @@
         }
       }
     },
-    "a1.no": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No"
-          }
-        }
-      }
-    },
-    "a1.required": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "مطلوب"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Required"
-          }
-        }
-      }
-    },
     "a1.review.formFields %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -3721,23 +3687,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Creating…"
-          }
-        }
-      }
-    },
-    "a1.yes": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "نعم"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yes"
           }
         }
       }
@@ -3918,13 +3867,30 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أدخل المحافظة."
+            "value": "اختر المحافظة."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter the governorate."
+            "value": "Choose the governorate."
+          }
+        }
+      }
+    },
+    "draft.issue.governorateNotListed": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر المحافظة من القائمة."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick the governorate from the list."
           }
         }
       }
@@ -3935,13 +3901,30 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أدخل المدينة."
+            "value": "اختر المنطقة."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter the city."
+            "value": "Choose the area."
+          }
+        }
+      }
+    },
+    "draft.issue.cityTooLong": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسم المنطقة أطول من 64 حرفًا."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The area name is longer than 64 characters."
           }
         }
       }
@@ -3959,23 +3942,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose a priority."
-          }
-        }
-      }
-    },
-    "draft.issue.sensitivityUnanswered": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أجب عن أسئلة الحساسية الثلاثة."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Answer all three sensitivity questions."
           }
         }
       }
@@ -6558,13 +6524,13 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أضف المحافظة والمدينة"
+            "value": "اختر المحافظة والمنطقة"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add governorate and city"
+            "value": "Choose governorate and area"
           }
         }
       }
@@ -6582,6 +6548,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Once; the app remembers them"
+          }
+        }
+      }
+    },
+    "send.place.repickHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر محافظتك من القائمة مرة واحدة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick your governorate from the list once"
+          }
+        }
+      }
+    },
+    "send.place.repick %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المحافظة المحفوظة «%@» ليست في القائمة. اختر محافظتك مرة واحدة، ثم يتذكّرها التطبيق."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved governorate “%@” isn’t in the list. Pick yours once; the app remembers it."
           }
         }
       }
@@ -6626,13 +6626,13 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "المحافظة والمدينة فقط، بلا موقع دقيق. يتذكّرهما التطبيق للإرسال التالي."
+            "value": "المحافظة ثم المنطقة من القائمة، بلا موقع دقيق. يتذكّرهما التطبيق للإرسال التالي."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Governorate and city only, no precise location. The app remembers them for your next send."
+            "value": "The governorate, then the area, from the list; no precise location. The app remembers them for your next send."
           }
         }
       }
@@ -6643,13 +6643,13 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يفتح تعديل المحافظة والمدينة"
+            "value": "يفتح اختيار المحافظة والمنطقة"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opens the governorate and city"
+            "value": "Opens the governorate and area list"
           }
         }
       }
@@ -6671,19 +6671,155 @@
         }
       }
     },
-    "send.place.title": {
+    "place.region.west_bank": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "المكان"
+            "value": "الضفة الغربية"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Place"
+            "value": "West Bank"
+          }
+        }
+      }
+    },
+    "place.region.gaza_strip": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قطاع غزة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaza Strip"
+          }
+        }
+      }
+    },
+    "place.region.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محافظات أخرى"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other governorates"
+          }
+        }
+      }
+    },
+    "place.area.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المنطقة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Area"
+          }
+        }
+      }
+    },
+    "place.area.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابحث عن المنطقة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search for the area"
+          }
+        }
+      }
+    },
+    "place.area.noMatch": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا منطقة بهذا الاسم في القائمة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No area by that name in the list"
+          }
+        }
+      }
+    },
+    "place.area.notListed": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير موجودة في القائمة؟ اكتبها"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not in the list? Type it"
+          }
+        }
+      }
+    },
+    "place.area.typedName": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسم المنطقة"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Area name"
+          }
+        }
+      }
+    },
+    "place.area.typeHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتب اسم المنطقة كما يعرفه أهلها."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type the area name as locals know it."
           }
         }
       }
@@ -6701,91 +6837,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sending…"
-          }
-        }
-      }
-    },
-    "send.sensitivity.graphic": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "هل فيها مشاهد صادمة؟"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Does it show graphic scenes?"
-          }
-        }
-      }
-    },
-    "send.sensitivity.hint": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اختر جوابًا قبل الإرسال"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose an answer before sending"
-          }
-        }
-      }
-    },
-    "send.sensitivity.injured": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "هل يظهر فيها مصابون؟"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Are injured people visible?"
-          }
-        }
-      }
-    },
-    "send.sensitivity.minors": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "هل يظهر فيها قاصرون؟"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Are minors visible?"
-          }
-        }
-      }
-    },
-    "send.sensitivity.q": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "هل تتضمن المواد قاصرين أو مصابين أو مشاهد صادمة؟"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Does it include minors, injured people or graphic scenes?"
           }
         }
       }
@@ -7918,47 +7969,47 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أضف المحافظة والمدينة"
+            "value": "اختر المحافظة والمنطقة"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the governorate and city"
+            "value": "Choose the governorate and area"
           }
         }
       }
     },
-    "send.need.sensitivity": {
+    "send.need.placeNotListed": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أجب عن سؤال الحساسية"
+            "value": "اختر المحافظة من القائمة"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Answer the sensitivity question"
+            "value": "Pick the governorate from the list"
           }
         }
       }
     },
-    "send.need.followups": {
+    "send.need.areaTooLong": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أجب عن الأسئلة الثلاثة"
+            "value": "اختصر اسم المنطقة إلى 64 حرفًا"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Answer the three questions"
+            "value": "Shorten the area name to 64 characters"
           }
         }
       }

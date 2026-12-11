@@ -216,11 +216,12 @@ struct TagInput: View {
 
 // MARK: - المكان والعاجل
 
-/// `Location chip`: المحافظة والمدينة المتذكَّرتان من آخر إرسال، ولمسة تغيّرهما. لا إحداثيات أبدًا.
+/// `Location chip`: المحافظة والمنطقة (من آخر إرسال أو المختارتان)، ولمسة تفتح الاختيار من القائمة (ADR 0126). لا إحداثيات أبدًا.
+/// `captionKey` السطر الصغير تحتهما: «من آخر إرسال» أو «لمسة لتغييرهما»، أو لماذا يُختار المكان من جديد.
 struct LocationChip: View {
     let governorate: String
     let city: String
-    let remembered: Bool
+    let captionKey: String
     var showsError = false
     let action: () -> Void
 
@@ -235,11 +236,10 @@ struct LocationChip: View {
                 VStack(alignment: .leading, spacing: VL.Space.s1) {
                     if empty {
                         Text("send.place.add").vlText(.headline).foregroundStyle(Color.vl.textBrand)
-                        Text("send.place.addHint").vlText(.caption).foregroundStyle(Color.vl.textSecondary)
                     } else {
                         Text(verbatim: "\(governorate) · \(city)").vlText(.headline).foregroundStyle(Color.vl.textPrimary)
-                        Text(LocalizedStringKey(remembered ? "send.place.remembered" : "send.place.edit")).vlText(.caption).foregroundStyle(Color.vl.textSecondary)
                     }
+                    Text(key: captionKey).vlText(.caption).foregroundStyle(showsError ? Color.vl.stateDanger : Color.vl.textSecondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -257,6 +257,7 @@ struct LocationChip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(empty ? Text("send.place.add") : Text(verbatim: "\(governorate) · \(city)"))
+        .accessibilityValue(Text(key: captionKey))
         .accessibilityHint(Text("send.place.hint"))
     }
 }
@@ -282,66 +283,5 @@ struct UrgentToggle: View {
         .accessibilityLabel(Text("send.urgent"))
         .accessibilityValue(Text(LocalizedStringKey(isOn ? "a11y.on" : "a11y.off")))
         .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : [.isToggle])
-    }
-}
-
-// MARK: - سؤال الحساسية
-
-/// `Sensitivity question`: سؤال واحد بصياغة الخطة، في صندوق ذهبي بإطار واضح، بلا جواب مسبق ولا يُتجاوز.
-/// «لا» = الثلاثة `false`؛ «نعم» تفتح ثلاثة أسئلة صريحة، لكلٍّ «لا/نعم» بلا اختيار مسبق. كل سؤال مجموعة باسمها.
-struct SensitivityQuestion: View {
-    @Binding var draft: MaterialDraft
-    var showsError = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: VL.Space.s3) {
-            Label { Text("send.sensitivity.q").vlText(.headline) } icon: { Image(systemName: "shield") }
-                .foregroundStyle(Color.vl.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            answers(selected: draft.sensitivityGate.map { $0 == .yes }) { yes in
-                draft.answerSensitivity(yes ? .yes : .no)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(Text("send.sensitivity.q"))
-            if draft.sensitivityGate == nil {
-                Text("send.sensitivity.hint").vlText(.caption).foregroundStyle(Color.vl.textPrimary)
-            }
-            if draft.sensitivityGate == .yes {
-                followup("send.sensitivity.minors", draft.minors) { draft.minors = $0 }
-                followup("send.sensitivity.injured", draft.injured) { draft.injured = $0 }
-                followup("send.sensitivity.graphic", draft.graphic) { draft.graphic = $0 }
-            }
-        }
-        .padding(VL.Space.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.vl.sensitivityBg, in: RoundedRectangle(cornerRadius: VL.Radius.md, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: VL.Radius.md, style: .continuous)
-            .strokeBorder(showsError ? Color.vl.stateDanger : Color.vl.sensitivityBorder, lineWidth: showsError ? VL.Border.field + 0.5 : VL.Border.field))
-    }
-
-    /// «لا» ثم «نعم» بلا اختيار مسبق (`nil`).
-    private func answers(selected: Bool?, set: @escaping (Bool) -> Void) -> some View {
-        HStack(spacing: VL.Space.s3) {
-            VLChip(label: Text("a1.no"), selected: selected == false, minWidth: 72) { set(false) }
-            VLChip(label: Text("a1.yes"), selected: selected == true, minWidth: 72) { set(true) }
-        }
-    }
-
-    /// سؤال تابع: النص ثم الجوابان، ويُكدَّسان رأسيًا حين لا يتسعان (الخط الكبير).
-    private func followup(_ key: LocalizedStringKey, _ value: Bool?, set: @escaping (Bool) -> Void) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: VL.Space.s3) {
-                Text(key).vlText(.body).foregroundStyle(Color.vl.textPrimary)
-                Spacer(minLength: VL.Space.s3)
-                answers(selected: value, set: set)
-            }
-            VStack(alignment: .leading, spacing: VL.Space.s2) {
-                Text(key).vlText(.body).foregroundStyle(Color.vl.textPrimary)
-                answers(selected: value, set: set)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(key))
-        .accessibilityValue(Text(LocalizedStringKey(value == nil ? "a1.required" : (value == true ? "a1.yes" : "a1.no"))))
     }
 }

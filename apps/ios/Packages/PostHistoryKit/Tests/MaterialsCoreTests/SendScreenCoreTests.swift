@@ -4,7 +4,7 @@ import PostHistoryAPI
 @testable import MaterialsCore
 import UploadCore
 
-/// شاشة الإرسال الواحدة (ADR 0088): الوسوم بقاعدة العقد، وسبب تعطيل «أرسل N مواد» بترتيبه، وسؤال الحساسية الواحد،
+/// شاشة الإرسال الواحدة (ADR 0088): الوسوم بقاعدة العقد، وسبب تعطيل «أرسل N مواد» بترتيبه، ولا سؤال حساسية (ADR 0126)،
 /// والمكان واسم الظهور المتذكَّران، ودوائر الرفع والإرسالات.
 final class SendScreenCoreTests: XCTestCase {
     private func file(_ name: String, size: Int64 = 10, capturedAt: Date? = nil) -> MaterialDraft.PickedFile {
@@ -12,8 +12,8 @@ final class SendScreenCoreTests: XCTestCase {
               capturedAt: capturedAt)
     }
 
-    /// مسودة مكتملة كما تملؤها الشاشة: ملفان، عنوان، نوع، وسم، مكان، «لا» للحساسية، واسم الظهور من الذاكرة.
-    private func ready(answered: Bool = true) -> MaterialDraft {
+    /// مسودة مكتملة كما تملؤها الشاشة: ملفان، عنوان، نوع، وسم، مكان من القائمة، واسم الظهور من الذاكرة. لا سؤال حساسية.
+    private func ready() -> MaterialDraft {
         var d = MaterialDraft()
         d.files = [file("a.mov"), file("b.mov")]
         d.title = "توزيع مساعدات في المخيم"
@@ -21,7 +21,6 @@ final class SendScreenCoreTests: XCTestCase {
         d.tags = ["مساعدات"]
         d.governorate = "دير البلح"; d.city = "النصيرات"
         d.priority = .normal
-        if answered { d.answerSensitivity(.no) }
         d.displayMode = .realName
         d.formVersion = 1
         return d
@@ -151,7 +150,7 @@ final class SendScreenCoreTests: XCTestCase {
     func testReasonsFollowTheScreenOrder() {
         let empty = MaterialDraft()
         XCTAssertEqual(SendReadiness.reasons(empty, form: .loading),
-                       [.files, .title, .type, .tags, .place, .sensitivity, .displayName, .formLoading])
+                       [.files, .title, .type, .tags, .place, .displayName, .formLoading])
         var d = ready()
         d.title = "قصير"
         d.materialTypes = []
@@ -258,75 +257,127 @@ final class SendScreenCoreTests: XCTestCase {
         XCTAssertEqual(SendReadiness.reasons(d, form: .ready), [])
     }
 
-    // MARK: سؤال الحساسية الواحد
+    // MARK: لا سؤال حساسية (ADR 0126)
 
-    func testSensitivityStartsUnansweredAndNoAnswersAllThree() throws {
-        var d = ready(answered: false)
-        XCTAssertNil(d.sensitivityGate)
-        XCTAssertEqual(SendReadiness.firstReason(d, form: .ready), .sensitivity)
-        d.answerSensitivity(.no)
-        XCTAssertEqual(d.sensitivity, Sensitivity(minors: false, injured: false, graphic: false))
-        XCTAssertNil(SendReadiness.firstReason(d, form: .ready))
-        XCTAssertEqual(try XCTUnwrap(DraftValidator.materialCreate(d, dynamicFields: [:])).sensitivity,
-                       Sensitivity(minors: false, injured: false, graphic: false))
+    func testTheSendScreenAsksNoSensitivityQuestion() {
+        XCTAssertNil(SendReadiness.firstReason(ready(), form: .ready), "a draft with no sensitivity answer is ready")
+        XCTAssertFalse(SendReadiness.Reason.allCases.map(\.rawValue).contains { $0.lowercased().contains("sensitiv") || $0 == "followups" })
+        XCTAssertFalse(DraftValidator.Issue.allCases.map(\.rawValue).contains { $0.lowercased().contains("sensitiv") })
     }
 
-    func testYesOpensThreeQuestionsWithNoDefaultEvenAfterNo() {
-        var d = ready()
-        d.answerSensitivity(.no)
-        d.answerSensitivity(.yes)
-        XCTAssertNil(d.minors); XCTAssertNil(d.injured); XCTAssertNil(d.graphic)
-        XCTAssertEqual(SendReadiness.firstReason(d, form: .ready), .followups)
-        d.minors = true; d.injured = false
-        XCTAssertEqual(SendReadiness.firstReason(d, form: .ready), .followups, "every one of the three must be answered")
-        d.graphic = false
-        XCTAssertNil(SendReadiness.firstReason(d, form: .ready))
-        XCTAssertEqual(d.sensitivity, Sensitivity(minors: true, injured: false, graphic: false))
+    /// الجسم بلا مفتاح `sensitivity` أصلًا: غيابه «لم تُحدَّد»، ولا «لا» الثلاثة مكان جواب لم يُسأل.
+    @MainActor func testTheCreateBodyHasNoSensitivity() async throws {
+        let body = try XCTUnwrap(DraftValidator.materialCreate(ready(), dynamicFields: [:]))
+        XCTAssertNil(body.sensitivity)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: CodableHelper().jsonEncoder.encode(body)) as? [String: Any])
+        XCTAssertFalse(json.keys.contains("sensitivity"), "absent, not null and not all-false")
+        XCTAssertEqual(json["governorate"] as? String, "دير البلح")
+        XCTAssertEqual(json["city"] as? String, "النصيرات")
+
+        var bodies: [MaterialCreate] = []
+        let outcome = await DraftSubmission.run(ready(), dynamicFields: [:]) { _, body in bodies.append(body); return UUID() } enqueue: { _, _, _ in }
+        XCTAssertNil(outcome.error)
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertEqual(bodies.map(\.sensitivity), [nil, nil])
     }
 
-    func testLegacyDraftsDeriveTheGateAndDecodeWithoutTags() throws {
-        XCTAssertNil(MaterialDraft.derivedGate(minors: nil, injured: nil, graphic: nil))
-        XCTAssertEqual(MaterialDraft.derivedGate(minors: false, injured: false, graphic: false), .no)
-        XCTAssertEqual(MaterialDraft.derivedGate(minors: false, injured: true, graphic: false), .yes)
-        XCTAssertEqual(MaterialDraft.derivedGate(minors: false, injured: nil, graphic: nil), .yes, "partial answers keep asking")
+    // MARK: جواب محفوظ في مسودة قبل ADR 0126 (قرار المنسّق 2026-12-11): يُرسل كما قاله المراسل
 
-        // مسودة كتبها تدفق الخطوات الأربع: الأسئلة الثلاثة مجابة مباشرة، بلا جواب واحد ولا وسوم.
-        var old = ready(answered: false)
-        old.minors = false; old.injured = true; old.graphic = false
-        XCTAssertEqual(old.sensitivityGate, .yes)
-        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
-        for key in ["tags", "sensitivityAnswer", "shotAtOverride"] { object[key] = nil }
+    /// مسودة جاهزة كما حفظها بناء قبل ADR 0126 بجواب الحساسية بمفاتيحه القديمة (`nil` يحذف المفتاح).
+    private func legacyDraft(answer: String?, minors: Bool?, injured: Bool?, graphic: Bool?) throws -> MaterialDraft {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ready())) as? [String: Any])
+        object["statedSensitivity"] = nil
+        object["sensitivityAnswer"] = answer
+        object["minors"] = minors; object["injured"] = injured; object["graphic"] = graphic
+        return try JSONDecoder().decode(MaterialDraft.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// `sensitivity` في الجسم كما يصل الخادم، أو `nil` حين يغيب المفتاح.
+    private func sentSensitivity(_ d: MaterialDraft) throws -> [String: Bool]? {
+        let body = try XCTUnwrap(DraftValidator.materialCreate(d, dynamicFields: [:]))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: CodableHelper().jsonEncoder.encode(body)) as? [String: Any])
+        guard json.keys.contains("sensitivity") else { return nil }
+        return try XCTUnwrap(json["sensitivity"] as? [String: Bool], "sent as an object, never null")
+    }
+
+    /// «نعم» بأعلامها: تُرسل كما أجاب المراسل، وتبقى بعد حفظ المسودة أثناء الإرسال، وتُحجب صفوف رفعها.
+    @MainActor func testAStoredYesIsSentWithItsFlags() async throws {
+        let d = try legacyDraft(answer: "yes", minors: true, injured: false, graphic: false)
+        XCTAssertEqual(d.statedSensitivity, Sensitivity(minors: true, injured: false, graphic: false))
+        XCTAssertNil(SendReadiness.firstReason(d, form: .ready), "nothing more is asked")
+        XCTAssertEqual(try sentSensitivity(d), ["minors": true, "injured": false, "graphic": false])
+
+        let resaved = try JSONDecoder().decode(MaterialDraft.self, from: JSONEncoder().encode(d))
+        XCTAssertEqual(resaved, d, "a save during the send keeps the answer")
+        XCTAssertEqual(try sentSensitivity(resaved), ["minors": true, "injured": false, "graphic": false])
+
+        var bodies: [MaterialCreate] = []
+        let outcome = await DraftSubmission.run(d, dynamicFields: [:]) { _, body in bodies.append(body); return UUID() } enqueue: { _, _, _ in }
+        XCTAssertNil(outcome.error)
+        XCTAssertEqual(bodies.map(\.sensitivity), Array(repeating: Sensitivity(minors: true, injured: false, graphic: false), count: 2),
+                       "every file of the send carries it")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("batches-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let ledger = SendBatchLedger(store: SendBatchStore(fileURL: dir.appendingPathComponent("batches.json")))
+        let sent = await BatchedSubmission.run(d, dynamicFields: [:], ledger: ledger) { _, _ in UUID() } enqueue: { _, _, _ in }
+        XCTAssertEqual(ledger.batches.first { $0.id == sent.batchId }?.sensitive, true, "its upload rows stay veiled")
+    }
+
+    /// «لا»: الأعلام الثلاثة `false` كما كانت تُرسل، لا غياب المفتاح.
+    func testAStoredNoIsSentAsAllFalse() throws {
+        let d = try legacyDraft(answer: "no", minors: false, injured: false, graphic: false)
+        XCTAssertEqual(try sentSensitivity(d), ["minors": false, "injured": false, "graphic": false])
+        // مسودة الخطوات الأربع: الثلاثة «لا» بلا السؤال الواحد.
+        let fourStep = try legacyDraft(answer: nil, minors: false, injured: false, graphic: false)
+        XCTAssertEqual(try sentSensitivity(fourStep), ["minors": false, "injured": false, "graphic": false])
+    }
+
+    /// بلا جواب مسجَّل (كل مسودة جديدة، ومسودة قديمة لم يُجب فيها): لا مفتاح `sensitivity` («لم تُحدَّد»).
+    func testNoRecordedAnswerLeavesTheKeyOut() throws {
+        XCTAssertNil(ready().statedSensitivity)
+        XCTAssertNil(try sentSensitivity(ready()))
+        let unanswered = try legacyDraft(answer: nil, minors: nil, injured: nil, graphic: nil)
+        XCTAssertNil(unanswered.statedSensitivity)
+        XCTAssertNil(try sentSensitivity(unanswered))
+    }
+
+    /// «نعم» لم تكتمل أسئلتها الثلاثة (حُفظت قبل أن يجيب عنها كلها): ما لم يُجب عنه يُرسل `true` ولا يُرسل نفيٌ لم يقله المراسل.
+    func testAStoredYesWithUnansweredFlagsNeverStatesNone() throws {
+        XCTAssertEqual(try sentSensitivity(legacyDraft(answer: "yes", minors: nil, injured: nil, graphic: nil)),
+                       ["minors": true, "injured": true, "graphic": true])
+        XCTAssertEqual(try sentSensitivity(legacyDraft(answer: "yes", minors: false, injured: nil, graphic: true)),
+                       ["minors": false, "injured": true, "graphic": true])
+        XCTAssertEqual(try sentSensitivity(legacyDraft(answer: "yes", minors: false, injured: false, graphic: false)),
+                       ["minors": false, "injured": false, "graphic": false], "answered no to all three after yes: sent as answered")
+        // الخطوات الأربع بجواب جزئي كانت تُستنتج «نعم» وتبقي السؤال مفتوحًا.
+        XCTAssertEqual(try sentSensitivity(legacyDraft(answer: nil, minors: false, injured: nil, graphic: nil)),
+                       ["minors": false, "injured": true, "graphic": true])
+    }
+
+    /// مسودة الخطوات الأربع بلا وسوم ولا تاريخ: تُقرأ، ولا يُطلب إلا الوسم الجديد.
+    func testAFourStepDraftDecodesWithoutTagsOrShotTime() throws {
+        let current = ready()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any])
+        object["minors"] = false; object["injured"] = true; object["graphic"] = false
+        for key in ["tags", "shotAtOverride", "statedSensitivity"] { object[key] = nil }
         var files = try XCTUnwrap(object["files"] as? [[String: Any]])
         for i in files.indices { files[i]["capturedAt"] = nil }
         object["files"] = files
-        let decoded = try JSONDecoder().decode(MaterialDraft.self, from: JSONSerialization.data(withJSONObject: object))
-        XCTAssertEqual(decoded.tags, [])
-        XCTAssertEqual(decoded.sensitivityGate, .yes)
-        XCTAssertNil(decoded.sensitivityAnswer)
-        XCTAssertNil(decoded.shotAtOverride)
-        XCTAssertNil(decoded.files[0].capturedAt)
-        XCTAssertEqual(decoded.createIdempotencyKey, old.createIdempotencyKey)
-        XCTAssertEqual(decoded.sensitivity, old.sensitivity)
-        XCTAssertEqual(SendReadiness.reasons(decoded, form: .ready), [.tags], "its three answers are kept; only the new required tags are asked")
+        let old = try JSONDecoder().decode(MaterialDraft.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(old.tags, [])
+        XCTAssertNil(old.shotAtOverride)
+        XCTAssertNil(old.files[0].capturedAt)
+        XCTAssertEqual(old.createIdempotencyKey, current.createIdempotencyKey)
+        XCTAssertEqual(old.statedSensitivity, Sensitivity(minors: false, injured: true, graphic: false))
+        XCTAssertEqual(SendReadiness.reasons(old, form: .ready), [.tags], "only the new required tags are asked")
+        XCTAssertTrue(old.hasInput)
     }
 
-    func testAnAnsweredGateRoundTrips() throws {
-        var d = ready(answered: false)
-        d.answerSensitivity(.yes)
-        d.minors = false
-        let decoded = try JSONDecoder().decode(MaterialDraft.self, from: JSONEncoder().encode(d))
-        XCTAssertEqual(decoded, d)
-        XCTAssertEqual(decoded.sensitivityAnswer, .yes)
-        XCTAssertEqual(SendReadiness.firstReason(decoded, form: .ready), .followups)
-    }
-
-    func testTagsAndGateCountAsInputThatCloseMustNotLose() {
+    func testTagsCountAsInputThatCloseMustNotLose() {
         var d = MaterialDraft()
         XCTAssertFalse(d.hasInput)
         d.tags = ["وسم"]
-        XCTAssertTrue(d.hasInput)
-        d = MaterialDraft()
-        d.answerSensitivity(.yes)
         XCTAssertTrue(d.hasInput)
     }
 
@@ -382,13 +433,13 @@ final class SendScreenCoreTests: XCTestCase {
     func testThePlaceAndDisplayNameAreRememberedFromTheLastSend() {
         var memory = ReporterMemory()
         var fresh = MaterialDraft()
-        memory.prefill(&fresh)
+        memory.prefill(&fresh, places: .bundled)
         XCTAssertEqual(fresh.governorate, "")
         XCTAssertEqual(fresh.displayMode, .realName, "real_name by default")
 
         memory.rememberSend(governorate: " دير البلح ", city: "النصيرات", tags: ["شتاء"])
         var next = MaterialDraft()
-        memory.prefill(&next)
+        memory.prefill(&next, places: .bundled)
         XCTAssertEqual(next.governorate, "دير البلح")
         XCTAssertEqual(next.city, "النصيرات")
         XCTAssertTrue(memory.isRemembered(governorate: next.governorate, city: next.city))
@@ -396,7 +447,7 @@ final class SendScreenCoreTests: XCTestCase {
 
         var typed = MaterialDraft()
         typed.governorate = "غزة"; typed.city = "الرمال"; typed.displayMode = .network
-        memory.prefill(&typed)
+        memory.prefill(&typed, places: .bundled)
         XCTAssertEqual(typed.governorate, "غزة", "what the reporter typed wins")
         XCTAssertEqual(typed.displayMode, .network)
 
@@ -406,7 +457,7 @@ final class SendScreenCoreTests: XCTestCase {
         memory.displayMode = .pseudonym
         memory.pseudonym = "أبو علي"
         var pseudo = MaterialDraft()
-        memory.prefill(&pseudo)
+        memory.prefill(&pseudo, places: .bundled)
         XCTAssertEqual(pseudo.displayMode, .pseudonym)
         XCTAssertEqual(pseudo.pseudonym, "أبو علي")
     }

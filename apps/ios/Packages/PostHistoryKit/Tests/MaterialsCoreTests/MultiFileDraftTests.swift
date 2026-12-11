@@ -17,7 +17,6 @@ final class MultiFileDraftTests: XCTestCase {
         d.materialTypes = [.report]
         d.governorate = "غزة"; d.city = "غزة"
         d.priority = .urgent
-        d.minors = false; d.injured = true; d.graphic = false
         d.displayMode = .network
         d.formVersion = 3
         return d
@@ -45,7 +44,7 @@ final class MultiFileDraftTests: XCTestCase {
         XCTAssertEqual(decoded.id, source.id)
         XCTAssertEqual(decoded.title, source.title)
         XCTAssertEqual(decoded.createIdempotencyKey, source.createIdempotencyKey, "the create key survives the migration")
-        XCTAssertEqual(decoded.sensitivity, source.sensitivity)
+        XCTAssertEqual(decoded.governorate, source.governorate)
     }
 
     func testLegacyDraftWithoutAFileDecodesToEmpty() throws {
@@ -110,8 +109,8 @@ final class MultiFileDraftTests: XCTestCase {
         XCTAssertTrue(d.hasInput)
         d = MaterialDraft(); d.city = "غزة"
         XCTAssertTrue(d.hasInput)
-        d = MaterialDraft(); d.injured = false
-        XCTAssertTrue(d.hasInput, "an answered sensitivity question counts")
+        d = MaterialDraft(); d.tags = ["وسم"]
+        XCTAssertTrue(d.hasInput)
         d = MaterialDraft(); d.materialTypes = [.report]
         XCTAssertTrue(d.hasInput)
         d = MaterialDraft(); d.dynamicValues = ["k": .string("v")]

@@ -11,6 +11,7 @@ struct SettingsScreen: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var lock: AppLockModel
     @EnvironmentObject private var queue: UploadQueueModel
+    @EnvironmentObject private var places: PlacesModel
     @State private var confirmLogoutAll = false
     /// خروج وللحساب ملفات لم يكتمل رفعها: تُكمل في الخلفية وتبقى مخفية حتى يعود (ADR 0093)، فيُقال ذلك قبل الخروج.
     @State private var confirmLogoutPending = false
@@ -47,11 +48,17 @@ struct SettingsScreen: View {
                     }
                     divider
                     Button { editingPlace = true } label: {
-                        row("settings.place") {
-                            if memory.hasPlace {
-                                Text(verbatim: "\(memory.governorate) · \(memory.city)").vlText(.body).foregroundStyle(Color.vl.textSecondary)
-                            } else {
-                                Text("settings.place.none").vlText(.body).foregroundStyle(Color.vl.textSecondary)
+                        VStack(alignment: .leading, spacing: VL.Space.s1) {
+                            row("settings.place") {
+                                if memory.hasPlace {
+                                    Text(verbatim: rememberedPlace).vlText(.body).foregroundStyle(Color.vl.textSecondary)
+                                } else {
+                                    Text("settings.place.none").vlText(.body).foregroundStyle(Color.vl.textSecondary)
+                                }
+                            }
+                            // محافظة كُتبت نصًّا قبل القائمة (ADR 0126): لا تُملأ في الإرسال حتى تُختار من القائمة.
+                            if memory.placeState(in: places.catalog) == .notListed {
+                                Text("send.place.repickHint").vlText(.caption).foregroundStyle(Color.vl.stateDanger)
                             }
                         }
                         .contentShape(Rectangle())
@@ -117,13 +124,21 @@ struct SettingsScreen: View {
             Text("settings.logout.pending.message \(queue.pendingUploadsAtLogout)")
         }
         .sheet(isPresented: $editingPlace, onDismiss: savePlace) {
-            PlaceEditor(governorate: $placeGovernorate, city: $placeCity)
+            PlaceEditor(governorate: $placeGovernorate, city: $placeCity, catalog: places.catalog,
+                        notListed: memory.placeState(in: places.catalog) == .notListed ? memory.governorate : nil)
         }
+        .task { await places.refresh() }
         .onAppear {
             memory = app.memory.load()
             placeGovernorate = memory.governorate
             placeCity = memory.city
         }
+    }
+
+    /// المكان المتذكَّر بلغة الواجهة (ما في القائمة بالإنجليزية في غير العربية، والمكتوب كما هو).
+    private var rememberedPlace: String {
+        let shown = places.catalog.display(governorate: memory.governorate, city: memory.city, languageCode: PlaceNames.language)
+        return "\(shown.governorate) · \(shown.city)"
     }
 
     private var languageName: String {

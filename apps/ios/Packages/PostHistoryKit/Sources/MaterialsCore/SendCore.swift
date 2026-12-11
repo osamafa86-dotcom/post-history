@@ -174,7 +174,12 @@ public enum SendReadiness {
         case files, title, titleTooLongForSet, type
         /// وسم مكتوب في الحقل لا يُضاف (أطول من 40 أو فوق 12): لا يضيع بصمت عند «أرسل».
         case pendingTag
-        case tags, place, sensitivity, followups, displayName, pseudonym
+        case tags, place
+        /// المحافظة في المسودة ليست من القائمة (محفوظة قبل ADR 0126): تُختار من القائمة.
+        case placeNotListed
+        /// المنطقة المكتوبة أطول من حدّ العقد.
+        case areaTooLong
+        case displayName, pseudonym
         /// حقل مطلوب في نموذج المكتب فارغ.
         case formFields
         /// قيمة في حقل من نموذج المكتب (مطلوب أو تحت «المزيد») تخالف قاعدته: طول أو نمط أو حدّ أو خيار.
@@ -193,10 +198,11 @@ public enum SendReadiness {
     public enum FormState: Equatable, Sendable { case ready, missingFields, invalidFields, loading, unavailable }
 
     /// `pendingTag`: ما في حقل الوسوم ولم يُثبَّت؛ يُحسب كأنه أُضيف عند «أرسل» (`MaterialTagRules.commitPending`).
-    public static func reasons(_ d: MaterialDraft, form: FormState, pendingTag: String = "") -> [Reason] {
+    /// `places`: القائمة المعروضة (ADR 0126)؛ المحافظة منها وإلا فهي سبب التعطيل. لا سؤال حساسية.
+    public static func reasons(_ d: MaterialDraft, form: FormState, pendingTag: String = "", places: PlaceCatalog = .bundled) -> [Reason] {
         var out: [Reason] = []
         if d.files.isEmpty { out.append(.files) }
-        let issues = DraftValidator.fieldIssues(d)
+        let issues = DraftValidator.fieldIssues(d, places: places)
         if issues.contains(.titleLength) { out.append(.title) }
         if issues.contains(.titleTooLongForSet) { out.append(.titleTooLongForSet) }
         if issues.contains(.typeMissing) { out.append(.type) }
@@ -204,11 +210,12 @@ public enum SendReadiness {
         // ما لا يُضاف يُسمّى قبل «أضف وسمًا»: المراسل كتب وسمًا ويحتاج أن يعرف لماذا لا يُحسب.
         if !MaterialTagRules.commitPending(pendingTag, to: &tags) { out.append(.pendingTag) }
         if tags.isEmpty || issues.contains(.tagsInvalid) { out.append(.tags) }
-        if issues.contains(.governorateMissing) || issues.contains(.cityMissing) { out.append(.place) }
-        switch d.sensitivityGate {
-        case nil: out.append(.sensitivity)
-        case .yes? where d.sensitivity == nil: out.append(.followups)
-        default: break
+        if issues.contains(.governorateMissing) || issues.contains(.cityMissing) {
+            out.append(.place)
+        } else if issues.contains(.governorateNotListed) {
+            out.append(.placeNotListed)
+        } else if issues.contains(.cityTooLong) {
+            out.append(.areaTooLong)
         }
         if issues.contains(.displayNameMissing) { out.append(.displayName) }
         if issues.contains(.pseudonymMissing) { out.append(.pseudonym) }
@@ -223,8 +230,8 @@ public enum SendReadiness {
     }
 
     /// أول ما ينقص، أو `nil` حين يكتمل كل شيء.
-    public static func firstReason(_ d: MaterialDraft, form: FormState, pendingTag: String = "") -> Reason? {
-        reasons(d, form: form, pendingTag: pendingTag).first
+    public static func firstReason(_ d: MaterialDraft, form: FormState, pendingTag: String = "", places: PlaceCatalog = .bundled) -> Reason? {
+        reasons(d, form: form, pendingTag: pendingTag, places: places).first
     }
 }
 
