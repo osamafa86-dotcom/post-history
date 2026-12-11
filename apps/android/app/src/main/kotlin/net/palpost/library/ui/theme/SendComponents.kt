@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -211,8 +210,8 @@ fun TagInput(
 }
 
 /**
- * `Location chip`: the governorate and city remembered from the last send, with «From your last send» under them; tapping opens
- * the two fields. Never coordinates (the filming location is collected separately and never shown, ADR 0087).
+ * `Location chip`: the governorate and area remembered from the last send, with «From your last send» under them; tapping opens
+ * the two pickers (ADR 0126). Never coordinates (the filming location is collected separately and never shown, ADR 0087).
  */
 @Composable
 fun PlaceChip(
@@ -251,47 +250,5 @@ fun UrgentToggle(label: String, on: Boolean, onToggle: () -> Unit, modifier: Mod
     ) {
         Icon(Icons.Outlined.Bolt, contentDescription = null, tint = fg, modifier = Modifier.size(VlIcon.md))
         Text(label, style = Vl.text.label, color = fg)
-    }
-}
-
-/** A No/Yes pair with no preset answer, as one named group; the selected answer is dark ink and «selected» for TalkBack. */
-@Composable
-fun YesNo(question: String, value: Boolean?, yes: String, no: String, onAnswer: (Boolean) -> Unit, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = Vl.text.body) {
-    Row(modifier.fillMaxWidth().semantics { contentDescription = question }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(VlSpace.s3)) {
-        Text(question, style = style, color = Vl.colors.textPrimary, modifier = Modifier.weight(1f))
-        VlChip(no, value == false, { onAnswer(false) })
-        VlChip(yes, value == true, { onAnswer(true) })
-    }
-}
-
-/**
- * `Sensitivity question`: one question that is never skipped and has no preset answer, on the sensitivity surface with a
- * clearer border for working in the sun; «Yes» opens the three follow-ups, each answered explicitly (04, 04b, 04c).
- */
-@Composable
-fun SensitivityQuestion(
-    question: String,
-    gate: Boolean?,
-    followups: List<Pair<String, Boolean?>>?,
-    yes: String,
-    no: String,
-    onGate: (Boolean) -> Unit,
-    onFollowup: (Int, Boolean) -> Unit,
-) {
-    val c = Vl.colors
-    val shape = RoundedCornerShape(VlRadius.md)
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.sensitivityBg).border(VlBorder.field, c.sensitivityBorder, shape).padding(VlSpace.s4),
-        verticalArrangement = Arrangement.spacedBy(VlSpace.s3),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(VlSpace.s3), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Outlined.Shield, contentDescription = null, tint = c.textPrimary, modifier = Modifier.size(VlIcon.md))
-            Text(question, style = Vl.text.headline, color = c.textPrimary, modifier = Modifier.semantics { heading() })
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(VlSpace.s3), modifier = Modifier.semantics { contentDescription = question }) {
-            VlChip(no, gate == false, { onGate(false) }, modifier = Modifier.weight(1f))
-            VlChip(yes, gate == true, { onGate(true) }, modifier = Modifier.weight(1f))
-        }
-        followups?.forEachIndexed { i, (q, v) -> YesNo(q, v, yes, no, { onFollowup(i, it) }) }
     }
 }

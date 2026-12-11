@@ -2,6 +2,8 @@ package net.palpost.library.data
 
 import java.io.File
 import java.io.IOException
+import net.palpost.library.core.places.CachedPlaces
+import net.palpost.library.core.places.PlacesCache
 import net.palpost.library.core.send.ReporterMemory
 import net.palpost.library.core.send.SendBatch
 import net.palpost.library.core.send.SendBatchCodec
@@ -71,4 +73,14 @@ class LocalAccountsStore(private val file: File) {
 
     /** The emergency wipe. */
     fun delete() = synchronized(lock) { file.delete(); Unit }
+}
+
+/**
+ * The last `GET /places` answer and its `ETag` (ADR 0126): public reference data, nothing about the reporter, kept so the next launch
+ * starts from it and asks with `If-None-Match`. Missing or unreadable reads as nothing (the snapshot built into the app is used).
+ */
+class FilePlacesCache(private val file: File) : PlacesCache {
+    override fun read(): CachedPlaces? = if (!file.exists()) null else try { CachedPlaces.decode(file.readText(Charsets.UTF_8)) } catch (e: IOException) { null }
+
+    override fun write(value: CachedPlaces) { file.writeAtomically(value.encode()) }
 }

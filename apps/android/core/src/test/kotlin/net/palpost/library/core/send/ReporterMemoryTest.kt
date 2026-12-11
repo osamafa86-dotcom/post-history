@@ -1,5 +1,6 @@
 package net.palpost.library.core.send
 
+import net.palpost.library.core.places.PlaceDirectory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,5 +40,27 @@ class ReporterMemoryTest {
         assertEquals(ReporterMemory(governorate = "G"), ReporterMemory.fromJson("{\"governorate\":\"G\"}"))
         assertEquals(ReporterMemory(), ReporterMemory.fromJson("not json"))
         assertFalse(m.toJson().contains("lat"))
+    }
+
+    private val places = PlaceDirectory.bundled()
+
+    @Test
+    fun `a remembered listed governorate comes back with its area, listed or typed`() {
+        val jenin = "\u062c\u0646\u064a\u0646" // جنين
+        assertEquals(PlaceRecall.Remembered(jenin, "\u064a\u0639\u0628\u062f"), ReporterMemory(jenin, "\u064a\u0639\u0628\u062f").recall(places))
+        assertEquals(PlaceRecall.Remembered(jenin, "typed hamlet"), ReporterMemory(jenin, "typed hamlet").recall(places))
+        assertEquals(PlaceRecall.None, ReporterMemory().recall(places))
+        assertEquals(PlaceRecall.None, ReporterMemory(governorate = jenin).recall(places))
+    }
+
+    @Test
+    fun `a remembered governorate that is not one of the sixteen asks the reporter to pick again`() {
+        // Typed before the list: a short form, an English name, a city in the governorate field.
+        for (g in listOf("\u0631\u0627\u0645 \u0627\u0644\u0644\u0647", "Gaza", "\u0646\u0627\u0628\u0644\u0633 \u0627\u0644\u0642\u062f\u064a\u0645\u0629")) {
+            assertEquals(g, PlaceRecall.PickAgain, ReporterMemory(g, "C").recall(places))
+        }
+        // The next send with a listed governorate replaces it, and its place is remembered from then on.
+        val after = ReporterMemory("Gaza", "C").rememberSend("\u063a\u0632\u0629", "\u0627\u0644\u0631\u0645\u0627\u0644", emptyList())
+        assertEquals(PlaceRecall.Remembered("\u063a\u0632\u0629", "\u0627\u0644\u0631\u0645\u0627\u0644"), after.recall(places))
     }
 }

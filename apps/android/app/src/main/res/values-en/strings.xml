@@ -105,7 +105,7 @@
     <string name="display_network">Network name</string>
 
     <string name="material_governorate">Governorate</string>
-    <string name="material_city">City or town</string>
+    <string name="material_city">Area</string>
     <string name="material_pseudonym">Pseudonym</string>
 
     <string name="uploads_title">Upload queue</string>
@@ -406,13 +406,26 @@
     <string name="send_tag_limit">A send takes up to 12 tags.</string>
     <string name="send_tag_duplicate">That tag is already added.</string>
     <string name="send_place_remembered">From your last send</string>
-    <string name="send_place_empty">Add the governorate and city</string>
+    <string name="send_place_empty">Add the governorate and area</string>
     <string name="send_place_edit">Change the place</string>
+    <string name="place_governorate_choose">Choose the governorate</string>
+    <string name="place_area_choose">Choose the area</string>
+    <string name="place_area_needs_governorate">Choose the governorate first</string>
+    <string name="place_area_in">Areas of %1$s governorate</string>
+    <string name="place_area_search">Search for a city, town, village or camp</string>
+    <string name="place_area_none">No match in this governorate’s list</string>
+    <string name="place_area_other">Not in the list? Type it</string>
+    <string name="place_area_typed">Area name</string>
+    <string name="place_area_typed_value">Typed by hand</string>
+    <string name="place_area_too_long">The area name is longer than %1$d characters</string>
+    <string name="place_pick_again">The saved governorate is not in the list: choose it again</string>
+    <string name="place_region_west_bank">West Bank</string>
+    <string name="place_region_gaza_strip">Gaza Strip</string>
+    <string name="place_kind_city">City</string>
+    <string name="place_kind_town">Town</string>
+    <string name="place_kind_village">Village</string>
+    <string name="place_kind_camp">Camp</string>
     <string name="send_urgent">Urgent</string>
-    <string name="send_sensitivity_q">Does it include minors, injured people or graphic scenes?</string>
-    <string name="send_sensitivity_minors">Are minors visible?</string>
-    <string name="send_sensitivity_injured">Are injured people visible?</string>
-    <string name="send_sensitivity_graphic">Does it show graphic scenes?</string>
     <string name="send_form_required">Required desk fields</string>
     <string name="send_more">More</string>
     <string name="send_important">Important</string>
@@ -423,9 +436,7 @@
     <string name="send_need_type">Choose the coverage type</string>
     <string name="send_need_pending_tag">The typed tag can’t be added: edit or clear it</string>
     <string name="send_need_tags">Add at least one tag</string>
-    <string name="send_need_place">Add the governorate and city</string>
-    <string name="send_need_sensitivity">Answer the sensitivity question</string>
-    <string name="send_need_followups">Answer the three questions</string>
+    <string name="send_need_place">Choose the governorate and area</string>
     <string name="send_need_pseudonym">Write the pseudonym</string>
     <string name="send_need_form_fields">Fill in the required desk fields</string>
     <string name="send_need_form_invalid">Correct the marked value in the desk fields</string>
@@ -434,7 +445,7 @@
     <string name="replace_send">Upload the replacement shot</string>
     <string name="location_title">We keep the filming location safe</string>
     <string name="location_body">The precise location is sent encrypted for the archive only and never shown in any preview or notification. You can decline and still send.</string>
-    <string name="location_point_place">Editors see the governorate and city only</string>
+    <string name="location_point_place">Editors see the governorate and area only</string>
     <string name="location_point_hidden">Coordinates never appear in previews, notifications or the store</string>
     <string name="location_point_settings">You can change this in the phone’s settings at any time</string>
     <string name="location_allow">Allow location</string>

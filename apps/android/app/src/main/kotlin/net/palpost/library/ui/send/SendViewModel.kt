@@ -22,10 +22,14 @@ import net.palpost.library.R
 import net.palpost.library.api.infrastructure.Serializer
 import net.palpost.library.api.models.DisplayName
 import net.palpost.library.api.models.GpsPoint
-import net.palpost.library.api.models.MaterialCreate
 import net.palpost.library.api.models.MaterialType
 import net.palpost.library.api.models.Priority
 import net.palpost.library.api.models.Sensitivity
+import net.palpost.library.core.materials.flagged
+import net.palpost.library.core.places.PlaceDirectory
+import net.palpost.library.core.places.PlaceRules
+import net.palpost.library.core.send.MaterialRequests
+import net.palpost.library.core.send.PlaceRecall
 import net.palpost.library.api.models.UploadForm
 import net.palpost.library.api.models.UploadFormField
 import net.palpost.library.core.forms.FormValidator
@@ -38,8 +42,6 @@ import net.palpost.library.core.send.MaterialTagRules
 import net.palpost.library.core.send.ReporterMemory
 import net.palpost.library.core.send.SendFormCheck
 import net.palpost.library.core.send.SendReadiness
-import net.palpost.library.core.send.SensitivityAnswers
-import net.palpost.library.core.send.SensitivityGate
 import net.palpost.library.core.send.TagSuggestions
 import net.palpost.library.core.upload.UploadLimits
 import net.palpost.library.core.upload.UploadTask
@@ -80,11 +82,23 @@ data class SendUiState(
     /** Typed in the tag field and not yet committed. */
     val tagText: String = "",
     val tagError: TagError? = null,
+    /** The governorate's `name_ar` from the places list (ADR 0126). */
     val governorate: String = "",
+    /** «Area» (`city` on the wire): a name from the governorate's list, or free text («Not in the list? Type it»). */
     val city: String = "",
     val editingPlace: Boolean = false,
+    /** The area is typed rather than picked: the free-text field shows. */
+    val typingArea: Boolean = false,
+    /** The remembered governorate is not one of the sixteen: the editor says to pick it again. */
+    val placePickAgain: Boolean = false,
+    /** The places list: the snapshot built into the app, then the last `GET /places`; null for the moment it takes to read. */
+    val places: PlaceDirectory? = null,
     val priority: Priority = Priority.normal,
-    val sensitivity: SensitivityAnswers = SensitivityAnswers(),
+    /**
+     * A draft saved before ADR 0126 with all three answers given: the reporter's own statement, sent as it was. Never shown or
+     * asked; null for every new send, whose request leaves `sensitivity` out («not stated»).
+     */
+    val statedSensitivity: Sensitivity? = null,
     val displayMode: DisplayName.Mode = DisplayName.Mode.real_name,
     val pseudonym: String = "",
     val form: UploadForm? = null,
@@ -119,7 +133,7 @@ data class SendUiState(
     val reasons: List<SendReadiness.Reason> get() = SendReadiness.reasons(
         SendReadiness.Snapshot(
             fileCount = originals.size, title = title, titleMax = titleMax, pinnedSuffixMax = pinnedSuffixMax, typeCount = types.size,
-            tags = tags, pendingTag = tagText, governorate = governorate, city = city, sensitivity = sensitivity,
+            tags = tags, pendingTag = tagText, governorate = governorate, city = city, places = places,
             pseudonymMissing = pseudonymMissing, form = formState,
         ),
     )
@@ -132,8 +146,9 @@ data class SendUiState(
 
 /**
  * 04 · the one send screen (ADR 0088 on Android): files (up to 20, one material each, ADR 0082) → coverage title → type → tags →
- * remembered place and «urgent» → the sensitivity question → required office fields → «More». One send is one entry in the
- * ledger (one receipt), and the filming location goes with each material it creates (ADR 0087).
+ * remembered place (governorate and area from the places list, ADR 0126) and «urgent» → required office fields → «More». No
+ * sensitivity question (ADR 0126): the request leaves it out and the newsroom states it. One send is one entry in the ledger (one
+ * receipt), and the filming location goes with each material it creates (ADR 0087).
  */
 class SendViewModel(
     private val app: Application,
@@ -158,18 +173,26 @@ class SendViewModel(
 
     init {
         viewModelScope.launch {
-            val memory = withContext(Dispatchers.IO) { container.reporterMemory.load() }
+            val (memory, places) = withContext(Dispatchers.IO) { container.reporterMemory.load() to container.places.current }
+            // A remembered place comes back only with a governorate from the list; one typed before it is picked again (ADR 0126).
+            val recall = memory.recall(places)
             _state.update { s ->
                 s.copy(
                     memory = memory,
-                    governorate = if (draftId == null && memory.hasPlace) memory.governorate else s.governorate,
-                    city = if (draftId == null && memory.hasPlace) memory.city else s.city,
+                    places = places,
+                    governorate = if (draftId == null && recall is PlaceRecall.Remembered) recall.governorate else s.governorate,
+                    city = if (draftId == null && recall is PlaceRecall.Remembered) recall.area else s.city,
+                    typingArea = draftId == null && recall is PlaceRecall.Remembered && !places.isListedArea(recall.governorate, recall.area),
+                    placePickAgain = draftId == null && recall == PlaceRecall.PickAgain,
                     displayMode = if (draftId == null) DisplayName.Mode.entries.firstOrNull { it.value == memory.effectiveDisplayMode } ?: DisplayName.Mode.real_name else s.displayMode,
                     pseudonym = if (draftId == null && memory.effectiveDisplayMode == "pseudonym") memory.pseudonym else s.pseudonym,
-                    editingPlace = draftId == null && !memory.hasPlace,
+                    editingPlace = draftId == null && recall !is PlaceRecall.Remembered,
                 )
             }
             if (draftId != null) restore(draftId)
+            // The list follows the server: a changed list replaces the shown one; a 304 or no network changes nothing.
+            launch { container.places.directory.collect { d -> _state.update { it.copy(places = d) } } }
+            launch { container.places.refresh() }
         }
         loadForm()
         viewModelScope.launch { screenFix = location.current() }
@@ -186,12 +209,12 @@ class SendViewModel(
             s.copy(
                 title = d.title, types = d.types.mapNotNull { v -> MaterialType.entries.firstOrNull { it.value == v } }.toSet(),
                 tags = d.tags.filter(MaterialTagRules::isValid).distinct().take(MaterialTagRules.MAX_COUNT),
-                governorate = d.governorate, city = d.city, editingPlace = d.governorate.isBlank() || d.city.isBlank(),
+                governorate = d.governorate, city = d.city,
+                // A draft whose governorate is not in the list (typed before it) opens the editor, which asks to pick it again.
+                editingPlace = s.places == null || PlaceRules.check(s.places, d.governorate, d.city) != null,
+                typingArea = d.city.isNotBlank() && s.places?.isListedArea(d.governorate, d.city) != true,
                 priority = Priority.entries.firstOrNull { it.value == d.priority } ?: Priority.normal,
-                sensitivity = SensitivityAnswers(
-                    gate = when (d.gate) { "no" -> SensitivityGate.NO; "yes" -> SensitivityGate.YES; else -> null },
-                    minors = d.minors, injured = d.injured, graphic = d.graphic,
-                ),
+                statedSensitivity = MaterialRequests.statedFromDraft(d.minors, d.injured, d.graphic),
                 displayMode = DisplayName.Mode.entries.firstOrNull { it.value == d.displayMode } ?: DisplayName.Mode.real_name, pseudonym = d.pseudonym,
                 values = d.values, originals = PickedFiles.stampKeys(d.files, materialIdempotencyKey, IdempotencyKey::generate),
             )
@@ -222,10 +245,20 @@ class SendViewModel(
     fun toggleUrgent() = edit { copy(priority = if (priority == Priority.urgent) Priority.normal else Priority.urgent) }
     fun toggleImportant() = edit { copy(priority = if (priority == Priority.important) Priority.normal else Priority.important) }
     fun editPlace() = _state.update { it.copy(editingPlace = true) }
-    fun setGovernorate(v: String) = edit { copy(governorate = v) }
-    fun setCity(v: String) = edit { copy(city = v) }
-    fun answerGate(yes: Boolean) = edit { copy(sensitivity = sensitivity.answer(if (yes) SensitivityGate.YES else SensitivityGate.NO)) }
-    fun answerFollowup(q: SensitivityAnswers.Question, v: Boolean) = edit { copy(sensitivity = sensitivity.answer(q, v)) }
+
+    /** A governorate from the list; another one than before empties the area, whose list belongs to the governorate. */
+    fun selectGovernorate(nameAr: String) = edit {
+        if (nameAr == governorate.trim()) copy(placePickAgain = false)
+        else copy(governorate = nameAr, city = "", typingArea = false, placePickAgain = false)
+    }
+
+    /** An area from the chosen governorate's list. */
+    fun selectArea(nameAr: String) = edit { copy(city = nameAr, typingArea = false) }
+
+    /** «Not in the list? Type it»: the free-text field opens with what was searched for. */
+    fun typeArea(prefill: String) = edit { copy(city = prefill, typingArea = true) }
+
+    fun setAreaText(v: String) = edit { copy(city = v) }
     fun setDisplayMode(m: DisplayName.Mode) = edit { copy(displayMode = m) }
     fun setPseudonym(v: String) = edit { copy(pseudonym = v) }
     fun toggleMore() = _state.update { it.copy(moreOpen = !it.moreOpen) }
@@ -360,9 +393,10 @@ class SendViewModel(
         val attachmentKeys = s.form?.fields?.filter { it.type == UploadFormField.Type.attachment }?.map { it.key }?.toSet().orEmpty()
         val d = MaterialDraft(
             title = s.title, types = s.types.map { it.value }, governorate = s.governorate, city = s.city, priority = s.priority.value,
-            minors = s.sensitivity.minors, injured = s.sensitivity.injured, graphic = s.sensitivity.graphic,
+            // Only an old draft's complete statement is kept; a new draft has none.
+            minors = s.statedSensitivity?.minors, injured = s.statedSensitivity?.injured, graphic = s.statedSensitivity?.graphic,
             displayMode = s.displayMode.value, pseudonym = s.pseudonym, values = s.values.filterKeys { it !in attachmentKeys }, files = s.originals,
-            tags = s.tags, gate = when (s.sensitivity.gate) { SensitivityGate.NO -> "no"; SensitivityGate.YES -> "yes"; null -> null },
+            tags = s.tags,
         )
         val sealed = sealedGps?.let { runCatching { container.sealer.sealString(it.encode()) }.getOrNull() }
         container.database.drafts().upsert(DraftEntity(id, s.title, d.toJson(), System.currentTimeMillis(), sealedGps = sealed, ownerAccount = container.scope.value.current))
@@ -408,7 +442,8 @@ class SendViewModel(
         fun titleOf(f: PickedOriginal) = MaterialTitles.titleFor(title, f.position!!, f.total!!)
         val ledger = container.sendBatches
         val owner = container.scope.value.current
-        val batch = ledger.begin(title, files.map { it.materialKey!! }, s.sensitivity.sensitive, owner = owner, nowMs = now)
+        // Veiled while the materials load only for a stated «yes»: not stated is not veiled (ADR 0126).
+        val batch = ledger.begin(title, files.map { it.materialKey!! }, s.statedSensitivity.flagged, owner = owner, nowMs = now)
         val queued = ArrayList<String>()
         val point = gps?.let { GpsPoint(BigDecimal.valueOf(it.lat), BigDecimal.valueOf(it.lng), it.accuracyM?.let(BigDecimal::valueOf)) }
         val result = MaterialBatch.run(
@@ -416,16 +451,16 @@ class SendViewModel(
             createMaterial = { f ->
                 container.materialsApi.createMaterial(
                     f.materialKey!!,
-                    MaterialCreate(
-                        title = titleOf(f), materialTypes = s.types, governorate = s.governorate.trim(), city = s.city.trim(),
-                        priority = s.priority,
-                        sensitivity = Sensitivity(minors = s.sensitivity.minors!!, injured = s.sensitivity.injured!!, graphic = s.sensitivity.graphic!!),
+                    // No `sensitivity` («not stated», ADR 0126) unless an old draft carries the reporter's complete statement.
+                    MaterialRequests.create(
+                        title = titleOf(f), types = s.types, governorate = s.governorate, area = s.city, priority = s.priority,
                         displayName = DisplayName(mode = s.displayMode, pseudonym = s.pseudonym.trim().takeIf { s.displayMode == DisplayName.Mode.pseudonym }),
                         formVersion = form.version,
                         dynamicFields = s.values.filterKeys { it in visibleKeys }.filterValues { it != null }.mapValues { it.value as Any },
                         shotAt = f.capturedAtEpochMs?.let { OffsetDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneOffset.UTC) },
                         gps = point,
                         tags = s.tags.toSet().takeIf { it.isNotEmpty() },
+                        stated = s.statedSensitivity,
                     ),
                 ).id.toString()
             },

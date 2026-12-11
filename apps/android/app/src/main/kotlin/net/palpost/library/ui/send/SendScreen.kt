@@ -64,8 +64,6 @@ import net.palpost.library.api.models.MaterialType
 import net.palpost.library.api.models.Priority
 import net.palpost.library.core.forms.ValidationResult
 import net.palpost.library.core.send.SendReadiness.Reason
-import net.palpost.library.core.send.SensitivityAnswers
-import net.palpost.library.core.send.SensitivityGate
 import net.palpost.library.core.upload.UploadLimits
 import net.palpost.library.ui.forms.DynamicForm
 import net.palpost.library.ui.forms.FieldInput
@@ -83,7 +81,6 @@ import net.palpost.library.ui.theme.MinTouchTarget
 import net.palpost.library.ui.theme.OutlineButton
 import net.palpost.library.ui.theme.PlaceChip
 import net.palpost.library.ui.theme.PrimaryButton
-import net.palpost.library.ui.theme.SensitivityQuestion
 import net.palpost.library.ui.theme.TagInput
 import net.palpost.library.ui.theme.TitleField
 import net.palpost.library.ui.theme.Tone
@@ -169,13 +166,6 @@ fun SendScreen(container: AppContainer, draftId: String?, onClose: () -> Unit, o
                     suggestionsLabel = stringResource(R.string.send_tags_history), suggestions = s.tagSuggestions, onSuggestion = vm::addSuggestion,
                 )
                 Place(s, vm)
-                SensitivityQuestion(
-                    question = stringResource(R.string.send_sensitivity_q),
-                    gate = when (s.sensitivity.effectiveGate) { SensitivityGate.YES -> true; SensitivityGate.NO -> false; null -> null },
-                    followups = if (s.sensitivity.followupsShown) SensitivityAnswers.Question.entries.map { q -> followupText(q) to s.sensitivity.valueOf(q) } else null,
-                    yes = stringResource(R.string.form_bool_yes), no = stringResource(R.string.form_bool_no),
-                    onGate = vm::answerGate, onFollowup = { i, v -> vm.answerFollowup(SensitivityAnswers.Question.entries[i], v) },
-                )
                 FormPart(s, vm, required = true)
                 More(s, vm)
             }
@@ -207,10 +197,13 @@ private fun Files(s: SendUiState, pick: () -> Unit, remove: (String) -> Unit) {
     Text(stringResource(R.string.a1_original_as_is), style = Vl.text.caption, color = Vl.colors.textSecondary)
 }
 
+/** The place: the chip (remembered or chosen), then, while editing, the governorate and «Area» pickers (ADR 0126). */
 @Composable
 private fun Place(s: SendUiState, vm: SendViewModel) {
+    val places = s.places
     Row(horizontalArrangement = Arrangement.spacedBy(VlSpace.s3), verticalAlignment = Alignment.CenterVertically) {
-        val place = listOf(s.governorate.trim(), s.city.trim()).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { null }
+        val place = if (places != null) placeLabel(places, s.governorate, s.city)
+        else listOf(s.governorate.trim(), s.city.trim()).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { null }
         PlaceChip(
             place = place,
             note = stringResource(if (place == null) R.string.send_place_empty else if (s.placeRemembered) R.string.send_place_remembered else R.string.send_place_edit),
@@ -219,16 +212,10 @@ private fun Place(s: SendUiState, vm: SendViewModel) {
         )
         UrgentToggle(stringResource(R.string.send_urgent), s.priority == Priority.urgent, vm::toggleUrgent)
     }
-    if (s.editingPlace) Row(horizontalArrangement = Arrangement.spacedBy(VlSpace.s3)) {
-        OutlinedTextField(
-            value = s.governorate, onValueChange = vm::setGovernorate, label = { Text(stringResource(R.string.material_governorate)) }, singleLine = true,
-            textStyle = Vl.text.body, colors = vlFieldColors(), shape = RoundedCornerShape(VlRadius.md), modifier = Modifier.weight(1f),
-        )
-        OutlinedTextField(
-            value = s.city, onValueChange = vm::setCity, label = { Text(stringResource(R.string.material_city)) }, singleLine = true,
-            textStyle = Vl.text.body, colors = vlFieldColors(), shape = RoundedCornerShape(VlRadius.md), modifier = Modifier.weight(1f),
-        )
-    }
+    if (s.editingPlace && places != null) PlaceEditor(
+        places = places, governorate = s.governorate, area = s.city, typingArea = s.typingArea, pickAgain = s.placePickAgain,
+        onGovernorate = vm::selectGovernorate, onArea = vm::selectArea, onTypeArea = vm::typeArea, onAreaText = vm::setAreaText,
+    )
 }
 
 /** The office form's required fields above the button ([required]) or the optional ones under «More». */
@@ -301,15 +288,6 @@ fun displayModeText(m: DisplayName.Mode): String = stringResource(
 )
 
 @Composable
-private fun followupText(q: SensitivityAnswers.Question): String = stringResource(
-    when (q) {
-        SensitivityAnswers.Question.MINORS -> R.string.send_sensitivity_minors
-        SensitivityAnswers.Question.INJURED -> R.string.send_sensitivity_injured
-        SensitivityAnswers.Question.GRAPHIC -> R.string.send_sensitivity_graphic
-    },
-)
-
-@Composable
 private fun tagErrorText(e: TagError): String = stringResource(
     when (e) { TagError.TOO_LONG -> R.string.send_tag_too_long; TagError.LIMIT -> R.string.send_tag_limit; TagError.DUPLICATE -> R.string.send_tag_duplicate },
 )
@@ -325,8 +303,6 @@ fun reasonText(r: Reason): String = stringResource(
         Reason.PENDING_TAG -> R.string.send_need_pending_tag
         Reason.TAGS -> R.string.send_need_tags
         Reason.PLACE -> R.string.send_need_place
-        Reason.SENSITIVITY -> R.string.send_need_sensitivity
-        Reason.FOLLOWUPS -> R.string.send_need_followups
         Reason.PSEUDONYM -> R.string.send_need_pseudonym
         Reason.FORM_FIELDS -> R.string.send_need_form_fields
         Reason.FORM_INVALID -> R.string.send_need_form_invalid
