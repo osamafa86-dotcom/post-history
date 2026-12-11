@@ -7,12 +7,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 04 · شاشة الإرسال الواحدة (docs/design/specs/reporter-v2.md؛ ADR 0088) بدل تدفق الخطوات الأربع: الملفات (حتى 20، مادة لكل ملف
-/// بالبيانات نفسها، ADR 0081)، ثم عنوان التغطية ونوعها ووسومها، والمكان المتذكَّر، و«عاجل»، وسؤال الحساسية الواحد،
-/// وتحت «المزيد» «مهم» وتاريخ التصوير واسم الظهور وحقول النموذج الاختيارية. «أرسل N مواد» معطّل ونصّه أول ما ينقص.
+/// بالبيانات نفسها، ADR 0081)، ثم عنوان التغطية ونوعها ووسومها، والمكان المتذكَّر (المحافظة والمنطقة من القائمة، ADR 0126)،
+/// و«عاجل»، وتحت «المزيد» «مهم» وتاريخ التصوير واسم الظهور وحقول النموذج الاختيارية. «أرسل N مواد» معطّل ونصّه أول ما ينقص.
+/// لا سؤال حساسية (ADR 0126): المادة تصل «لم تُحدَّد» والمكتب يحدّدها.
 /// تكفي المراسل نحو ثلاثين ثانية: ما يُتذكَّر يُملأ وحده، والقرار وحده يُطلب منه. لا إحداثيات في هذا الإصدار (ADR 0087 لاحقًا).
 struct SendScreen: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var queue: UploadQueueModel
+    @EnvironmentObject private var places: PlacesModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -71,7 +73,9 @@ struct SendScreen: View {
 
     private var formErrors: [FieldError] { formCheck?.shownErrors(revealRequired: revealRequired) ?? [] }
 
-    private var reason: SendReadiness.Reason? { SendReadiness.firstReason(draft, form: formState, pendingTag: pendingTag) }
+    private var reason: SendReadiness.Reason? {
+        SendReadiness.firstReason(draft, form: formState, pendingTag: pendingTag, places: places.catalog)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -85,11 +89,9 @@ struct SendScreen: View {
                         CoverageTypePicker(selection: $draft.materialTypes)
                         TagInput(tags: $draft.tags, text: $pendingTag, history: memory.recentTags, focused: $tagsFocused)
                         HStack(alignment: .top, spacing: VL.Space.s3) {
-                            LocationChip(governorate: draft.governorate, city: draft.city,
-                                         remembered: memory.isRemembered(governorate: draft.governorate, city: draft.city)) { editingPlace = true }
+                            placeChip
                             UrgentToggle(isOn: Binding(get: { draft.priority == .urgent }, set: { draft.priority = $0 ? .urgent : .normal }))
                         }
-                        SensitivityQuestion(draft: $draft)
                         requiredFormFields
                         moreSection
                     }
@@ -125,9 +127,10 @@ struct SendScreen: View {
             Text("a1.close.message")
         }
         .sheet(isPresented: $editingPlace) {
-            PlaceEditor(governorate: $draft.governorate, city: $draft.city)
+            PlaceEditor(governorate: $draft.governorate, city: $draft.city, catalog: places.catalog, notListed: placeToRepick)
         }
         .task { await start() }
+        .task { await places.refresh() }
         .task(id: primaryType) { await loadForm() }
         .onChange(of: draft.priority) { _, _ in Task { await suggestLightCopy() } }
         .onChange(of: reason) { old, new in
@@ -266,6 +269,28 @@ struct SendScreen: View {
         .background(Color.vl.bgSunken, in: RoundedRectangle(cornerRadius: VL.Radius.md, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityHint(Text("material.lightCopy.hint"))
+    }
+
+    // MARK: المكان
+
+    /// المحافظة التي يُختار مكانها من جديد: محفوظة في المسودة أو متذكَّرة من آخر إرسال، وليست من القائمة (ADR 0126).
+    private var placeToRepick: String? {
+        if !draft.governorate.isEmpty { return places.catalog.isListed(governorate: draft.governorate) ? nil : draft.governorate }
+        return memory.placeState(in: places.catalog) == .notListed ? memory.governorate : nil
+    }
+
+    private var placeChip: some View {
+        let shown = places.catalog.display(governorate: draft.governorate, city: draft.city, languageCode: PlaceNames.language)
+        let caption: String
+        if draft.governorate.isEmpty || draft.city.isEmpty {
+            caption = placeToRepick == nil ? "send.place.addHint" : "send.place.repickHint"
+        } else if !places.catalog.isListed(governorate: draft.governorate) {
+            caption = "send.need.placeNotListed"
+        } else {
+            caption = memory.isRemembered(governorate: draft.governorate, city: draft.city) ? "send.place.remembered" : "send.place.edit"
+        }
+        return LocationChip(governorate: shown.governorate, city: shown.city, captionKey: caption,
+                            showsError: reason == .placeNotListed || reason == .areaTooLong) { editingPlace = true }
     }
 
     // MARK: النموذج و«المزيد»
@@ -410,7 +435,7 @@ struct SendScreen: View {
         // وسم كُتب ولم يُثبَّت: لمس «أرسل» لا ينزع التركيز من الحقل، فيُثبَّت هنا قبل الفحص (وما لا يُضاف هو سبب التعطيل).
         guard MaterialTagRules.commitPending(pendingTag, to: &draft.tags) else { return }
         pendingTag = ""
-        guard SendReadiness.firstReason(draft, form: formState) == nil, let form else { return }
+        guard SendReadiness.firstReason(draft, form: formState, places: places.catalog) == nil, let form else { return }
         submitError = nil
         busy = true
         defer { busy = false }
@@ -461,7 +486,7 @@ struct SendScreen: View {
     private func start() async {
         guard baseline == nil else { return }
         memory = app.memory.load()
-        memory.prefill(&draft)
+        memory.prefill(&draft, places: places.catalog)
         baseline = draft
         if opensPicker, draft.files.isEmpty {
             try? await Task.sleep(for: .milliseconds(300))
@@ -565,44 +590,5 @@ struct SendScreen: View {
                 formUnavailable = true
             }
         }
-    }
-}
-
-/// المحافظة والمدينة نصًّا كما في العقد (لا قائمة فيه، ADR 0076)؛ تُتذكَّران بعد أول إرسال. لا إحداثيات.
-struct PlaceEditor: View {
-    @Binding var governorate: String
-    @Binding var city: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var g = ""
-    @State private var c = ""
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: VL.Space.s5) {
-                    Text("send.place.help").vlText(.body).foregroundStyle(Color.vl.textSecondary)
-                    VLField(label: Text("material.governorate")) {
-                        TextField(text: $g, prompt: Text(verbatim: "")) { Text("material.governorate") }.submitLabel(.next)
-                    }
-                    VLField(label: Text("material.city")) {
-                        TextField(text: $c, prompt: Text(verbatim: "")) { Text("material.city") }.submitLabel(.done)
-                    }
-                    Button("send.place.done") {
-                        governorate = g.trimmingCharacters(in: .whitespacesAndNewlines)
-                        city = c.trimmingCharacters(in: .whitespacesAndNewlines)
-                        dismiss()
-                    }
-                    .buttonStyle(.vlSolid)
-                    .disabled(g.trimmingCharacters(in: .whitespaces).isEmpty || c.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                .padding(VL.Space.s5)
-            }
-            .vlScreen()
-            .navigationTitle("send.place.title")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("material.cancel") { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-        .onAppear { g = governorate; c = city }
     }
 }

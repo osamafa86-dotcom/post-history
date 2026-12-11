@@ -15,6 +15,7 @@ struct PostHistoryApp: App {
             RootView()
                 .environmentObject(app)
                 .environmentObject(app.uploads)
+                .environmentObject(app.places)
                 .environmentObject(app.materials)
                 .environmentObject(app.notifications)
                 .environmentObject(app.settings)

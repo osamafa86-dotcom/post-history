@@ -221,4 +221,35 @@ final class MaterialGalleryTests: XCTestCase {
         XCTAssertFalse(galleryMaterial().isSensitive)
         XCTAssertTrue(galleryMaterial(sensitive: true).isSensitive)
     }
+
+    /// ADR 0126: `sensitivity: null` أو غيابها «لم تُحدَّد» وتُقرأ بلا خطأ؛ لا تُحجب ولا تُمنع مصغّرتها من الخادم. الموسومة وحدها تُحجب.
+    func testANotStatedMaterialDecodesAndIsNotVeiled() throws {
+        let thumb = mediaFile(.thumbnail)
+        let stated = galleryMaterial(files: [thumb])
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: CodableHelper().jsonEncoder.encode(stated)) as? [String: Any])
+        object["sensitivity"] = NSNull()
+        let nullSensitivity = try CodableHelper().jsonDecoder.decode(Material.self, from: JSONSerialization.data(withJSONObject: object))
+        object["sensitivity"] = nil
+        let absent = try CodableHelper().jsonDecoder.decode(Material.self, from: JSONSerialization.data(withJSONObject: object))
+        for notStated in [nullSensitivity, absent] {
+            XCTAssertNil(notStated.sensitivity)
+            XCTAssertFalse(notStated.isSensitive)
+            XCTAssertFalse(PlaybackSourcePolicy.conceals(notStated, revealed: false))
+            XCTAssertFalse(PlaybackSourcePolicy.concealsUpload(material: notStated, batch: nil))
+            XCTAssertEqual(PlaybackSourcePolicy.thumbnail(for: notStated, local: nil), .remote(fileId: thumb.id))
+            XCTAssertEqual(notStated.id, stated.id)
+        }
+
+        var flagged = stated
+        for set in [{ (s: inout Sensitivity) in s.minors = true }, { $0.injured = true }, { $0.graphic = true }] {
+            var sensitivity = Sensitivity(minors: false, injured: false, graphic: false)
+            set(&sensitivity)
+            flagged.sensitivity = sensitivity
+            XCTAssertTrue(flagged.isSensitive)
+            XCTAssertTrue(PlaybackSourcePolicy.conceals(flagged, revealed: false), "a flagged material stays veiled")
+            XCTAssertEqual(PlaybackSourcePolicy.thumbnail(for: flagged, local: nil), .unavailable, "and no cloud preview")
+        }
+        flagged.sensitivity = Sensitivity(minors: false, injured: false, graphic: false)
+        XCTAssertFalse(PlaybackSourcePolicy.conceals(flagged, revealed: false), "stated none is not veiled either")
+    }
 }

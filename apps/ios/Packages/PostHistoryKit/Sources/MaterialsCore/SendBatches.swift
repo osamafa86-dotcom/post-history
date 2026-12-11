@@ -14,8 +14,9 @@ public struct SendBatch: Codable, Equatable, Sendable, Identifiable {
     public var materialIds: [UUID]
     public var createdAt: Date
     public var receiptShown: Bool
-    /// جواب سؤال الحساسية للإرسالة («نعم» في أيٍّ من الثلاثة): تُحجب صور موادها في صفوف الرفع قبل أن تُعرف المادة من الخادم
-    /// (ADR 0089). `nil` لملف كتبه بناء سابق، فتُحجب حتى تُعرف.
+    /// هل تُحجب صور موادها في صفوف الرفع قبل أن تُعرف المادة من الخادم (ADR 0089). منذ ADR 0126 لا تسأل شاشة الإرسال عن
+    /// الحساسية، فالإرسالة الجديدة `false`: موادها «لم تُحدَّد» ولا تُحجب كما لا تُحجب من الخادم. `true` لإرسالة أُجيب فيها «نعم»
+    /// قبل ذلك. `nil` لملف كتبه بناء أقدم بلا هذا الحقل، فتُحجب حتى تُعرف.
     public var sensitive: Bool?
     /// الحساب صاحب الإرسالة بمعرّفه المحلي المعتم (`LocalAccounts`، ADR 0093): تُعرض له وحده. `nil` لملف كتبه بناء سابق.
     public var owner: UUID?
@@ -248,9 +249,9 @@ public enum BatchedSubmission {
                            create: (String, MaterialCreate) async throws -> UUID,
                            enqueue: (MaterialDraft.PickedFile, UUID, MaterialCreate) async throws -> Void,
                            persist: (MaterialDraft) throws -> Void = { _ in }) async -> Outcome {
+        // لا جواب حساسية يُرسل (ADR 0126): موادها «لم تُحدَّد»، فلا تُحجب في صفوف الرفع كما لا تُحجب حين تُعرف من الخادم.
         let batch = ledger.begin(title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
-                                 fileKeys: draft.files.map(\.createIdempotencyKey),
-                                 sensitive: draft.sensitivity.map { $0.minors || $0.injured || $0.graphic }, owner: owner)
+                                 fileKeys: draft.files.map(\.createIdempotencyKey), sensitive: false, owner: owner)
         var queued: [UUID] = []
         let outcome = await DraftSubmission.run(draft, dynamicFields: dynamicFields, create: create, enqueue: { file, materialId, body in
             ledger.add(materialId, to: batch.id)

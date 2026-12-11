@@ -42,7 +42,9 @@ let package = Package(
         .testTarget(name: "DeviceSecurityTests", dependencies: ["DeviceSecurity"]),
         // «موادي»: قائمة مواد المراسل بصفحات وحالاتها الثلاث المستقلة كما في العقد؛ الواجهة في App/.
         // ومنطق شاشة الإرسال والإرسالات؛ ملف الإرسالات بحماية سجلات الرفع نفسها (`UploadFileProtection` من UploadCore).
-        .target(name: "MaterialsCore", dependencies: ["PostHistoryAPI", "FormEngine", "UploadCore"]),
+        // وقائمة الأماكن (ADR 0126): لقطة `contracts/places/palestine.json` مضمّنة كما هي (scripts/generate-places.sh).
+        .target(name: "MaterialsCore", dependencies: ["PostHistoryAPI", "FormEngine", "UploadCore"],
+                resources: [.copy("Resources/palestine-places.json")]),
         .testTarget(name: "MaterialsCoreTests", dependencies: ["MaterialsCore"]),
         // شهادة الجهاز (SEC-07): App Attest ورمز بوابة ingest لكل جلسة رفع؛ التدفق يُختبر على Linux بمحاكاة DCAppAttestService.
         .target(name: "DeviceAttestation", dependencies: ["UploadCore", "PostHistoryAPI", .product(name: "Crypto", package: "swift-crypto")]),

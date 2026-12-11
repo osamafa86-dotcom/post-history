@@ -37,6 +37,8 @@ final class AppModel: ObservableObject {
     let push: PushRegistrar
     /// ما يتذكّره التطبيق للمراسل بين إرسال وآخر (المكان واسم الظهور ووسومه السابقة، ADR 0088).
     let memory = ReporterMemoryStore(fileURL: UploadServices.shared.memoryFile)
+    /// قائمة المحافظات ومناطقها (ADR 0126): اللقطة المضمّنة، ثم `GET /places` بـ `ETag`.
+    let places: PlacesModel
     /// الحسابات التي دخلت على هذا الجهاز بمعرّفات محلية معتمة (ADR 0093)؛ يمحوها المسح الطارئ مع حالة الرفع، ولا يمحوها الخروج.
     private let accountsStore = LocalAccountsStore(fileURL: UploadServices.shared.accountsFile)
     /// آخر ما قُرئ منها؛ `nil` إن تعذّرت القراءة (الهاتف مقفل في إطلاق خلفي)، فتُعاد حين يُفتح.
@@ -58,6 +60,7 @@ final class AppModel: ObservableObject {
         self.auth = auth
         let api = PostHistoryAPIAPIConfiguration.noCache(basePath: baseURL, interceptor: AuthInterceptor(auth: auth))
         self.api = api
+        self.places = PlacesModel(api: api)
         // نواة الرفع فوق الجلسة الخلفية المشتركة؛ تُستأنف السجلات غير المكتملة عند كل إطلاق.
         self.uploads = UploadQueueModel(engine: try! UploadServices.shared.makeEngine(api: api), settings: settings)
         self.materials = MyMaterialsModel(feed: MaterialsFeed(api: GeneratedMaterialsListAPI(configuration: api)),
