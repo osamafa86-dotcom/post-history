@@ -49,16 +49,48 @@ class MaterialRequestsTest {
         assertEquals("يعبد", body["city"])
     }
 
+    // Coordinator's decision 2026-12-11: a draft that already holds the reporter's answer sends it as stated; only a draft with no
+    // recorded answer leaves `sensitivity` out.
+
     @Test
-    fun `an old draft's complete answer is the reporter's own statement and is sent as it was`() = runTest {
-        val stated = MaterialRequests.statedFromDraft(minors = true, injured = false, graphic = false)
+    fun `an old draft answered yes sends its flags`() = runTest {
+        val stated = MaterialRequests.statedFromDraft(gate = "yes", minors = true, injured = false, graphic = false)
         assertEquals(mapOf("minors" to true, "injured" to false, "graphic" to false), sentBody(stated)["sensitivity"])
     }
 
     @Test
-    fun `a partial old answer is never completed by guessing`() {
-        assertNull(MaterialRequests.statedFromDraft(minors = true, injured = null, graphic = false))
-        assertNull(MaterialRequests.statedFromDraft(null, null, null))
-        assertEquals(Sensitivity(false, false, false), MaterialRequests.statedFromDraft(false, false, false))
+    fun `an old draft answered no sends all three false`() = runTest {
+        val stated = MaterialRequests.statedFromDraft(gate = "no", minors = false, injured = false, graphic = false)
+        assertEquals(mapOf("minors" to false, "injured" to false, "graphic" to false), sentBody(stated)["sensitivity"])
+    }
+
+    @Test
+    fun `an old draft with no recorded answer leaves sensitivity out`() = runTest {
+        val stated = MaterialRequests.statedFromDraft(gate = null, minors = null, injured = null, graphic = null)
+        assertNull(stated)
+        assertFalse(sentBody(stated).containsKey("sensitivity"))
+    }
+
+    @Test
+    fun `a recorded answer reads as the previous screen read it`() {
+        // «No» recorded: all three false, as the previous screen wrote them on «No».
+        assertEquals(Sensitivity(false, false, false), MaterialRequests.statedFromDraft("no", null, null, null))
+        assertEquals(Sensitivity(false, false, false), MaterialRequests.statedFromDraft(null, false, false, false))
+        // «Yes» whose follow-ups were not all answered: what was answered stays, and no «no» the reporter did not give is written;
+        // the unanswered flags are sent as set, the safe side (veiled, local, out of the catalogue until the desk corrects it).
+        assertEquals(Sensitivity(true, true, true), MaterialRequests.statedFromDraft("yes", null, null, null))
+        assertEquals(Sensitivity(false, true, true), MaterialRequests.statedFromDraft("yes", false, null, null))
+        // A four-step draft without the gate, with partial answers, was «Yes» on the previous screen.
+        assertEquals(Sensitivity(false, true, true), MaterialRequests.statedFromDraft(null, false, true, null))
+        // Any flag set is a «yes», whatever gate was stored.
+        assertEquals(Sensitivity(true, false, false), MaterialRequests.statedFromDraft("no", true, false, false))
+    }
+
+    @Test
+    fun `the gate a re-saved draft writes reads back to the same statement`() {
+        for (stated in listOf(Sensitivity(true, false, false), Sensitivity(false, false, false), null)) {
+            val gate = MaterialRequests.gateOf(stated)
+            assertEquals(stated, MaterialRequests.statedFromDraft(gate, stated?.minors, stated?.injured, stated?.graphic))
+        }
     }
 }
