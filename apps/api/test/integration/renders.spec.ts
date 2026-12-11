@@ -28,7 +28,8 @@ class FakeStorage implements ObjectStorage {
 // نص محايد؛ والعنوان كناري: لا يظهر في حدث ولا إشعار (ADR 0091)
 const CANARY = 'سطر كناري للاختبار';
 const CITY = 'مدينة تجريبية';
-const GOVERNORATE = 'محافظة تجريبية';
+// المحافظة من القائمة المرجعية (ADR 0126)
+const GOVERNORATE = 'دير البلح';
 const cp = (n: number) => String.fromCodePoint(n);
 
 // نسخ قالب «مواد متداولة» (ADR 0091): الطلب والشروط والحدّ، ونقاط العامل، والرابط، والإشعار
@@ -161,8 +162,8 @@ describe('circulated-template renders', () => {
     // بلا مكان: لا نص ولا كبسولة؛ والمدينة وحدها إن ساوت المحافظة
     const off = await as(chief).post(`/materials/${m.id}/renders`, body({ show_location: false, label: 'none', aspect: 'square' })).expect(202);
     expect(off.body).toMatchObject({ show_location: false, location_text: null, label: 'none', aspect: 'square' });
-    const same = await ready({ city: CITY, governorate: CITY });
-    expect((await as(producer).post(`/materials/${same.id}/renders`, body()).expect(202)).body.location_text).toBe(CITY);
+    const same = await ready({ city: GOVERNORATE, governorate: GOVERNORATE });
+    expect((await as(producer).post(`/materials/${same.id}/renders`, body()).expect(202)).body.location_text).toBe(GOVERNORATE);
     const list = (await as(producer).get(`/materials/${m.id}/renders`).expect(200)).body.items;
     expect(list.map((r: { id: string }) => r.id)).toEqual([off.body.id, res.body.id]);
     expect((await as(producer).get(`/materials/${m.id}/renders?limit=1`).expect(200)).body.items).toHaveLength(1);
@@ -277,7 +278,7 @@ describe('circulated-template renders', () => {
   });
 
   it('refuses a location that cannot be drawn with render_location_unusable', async () => {
-    const long = await ready({ city: 'م'.repeat(30), governorate: 'ح'.repeat(13) });
+    const long = await ready({ city: 'م'.repeat(40), governorate: GOVERNORATE });
     expect((await as(supervisor).post(`/materials/${long.id}/renders`, body()).expect(422)).body.code).toBe('render_location_unusable');
     await as(supervisor).post(`/materials/${long.id}/renders`, body({ show_location: false })).expect(202);
     const bidi = await ready({ city: `مدينة${cp(0x200f)}` });

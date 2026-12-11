@@ -30,7 +30,7 @@ export function client(baseUrl, fetchImpl = freshFetch) {
 
 export function materialBody(formVersion, title, extra = {}) {
   return {
-    title, material_types: ["report"], governorate: "gaza", city: "c", priority: "normal",
+    title, material_types: ["report"], governorate: "غزة", city: "c", priority: "normal",
     sensitivity: { minors: false, injured: false, graphic: false }, display_name: { mode: "network" },
     form_version: formVersion, dynamic_fields: {}, ...extra,
   };

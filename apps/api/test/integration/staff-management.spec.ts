@@ -31,7 +31,7 @@ describe('staff management from the UI (/v1/offices, POST /v1/users)', () => {
 
   describe('offices', () => {
     it('lists offices and creates one for the system administrator alone, audited without its name', async () => {
-      const name = { name_ar: `مكتب الشمال ${randomUUID().slice(0, 6)}`, name_en: `North office ${randomUUID().slice(0, 6)}`, governorate: 'north_gaza' };
+      const name = { name_ar: `مكتب الشمال ${randomUUID().slice(0, 6)}`, name_en: `North office ${randomUUID().slice(0, 6)}`, governorate: 'شمال غزة' };
       const created = await post(admin, '/v1/offices', name).expect(201);
       expect(created.body).toEqual({ id: expect.any(String), ...name });
       const valid = schemaValidator('Office');
@@ -45,6 +45,11 @@ describe('staff management from the UI (/v1/offices, POST /v1/users)', () => {
       // الاسم المستعمل، والجسم المخالف، ومن ليس مدير نظام
       expect((await post(admin, '/v1/offices', { ...name, name_en: 'Another' }).expect(409)).body.code).toBe('office_exists');
       for (const bad of [{ ...name, name_ar: ' مكتب ' }, { ...name, name_en: 'a\u202eb' }, { ...name, governorate: '' }, { name_ar: 'م' }, { ...name, extra: 1 }]) await post(admin, '/v1/offices', bad).expect(422);
+      // محافظة المكتب من القائمة المرجعية وحدها (ADR 0126): الرمز القديم والاسم غير الرسمي والإنجليزي 422 على /governorate
+      for (const governorate of ['north_gaza', 'رام الله', 'Gaza', 'غزة ']) {
+        const res = await post(admin, '/v1/offices', { ...name, name_ar: `مكتب ${randomUUID().slice(0, 6)}`, name_en: `Office ${randomUUID().slice(0, 6)}`, governorate }).expect(422);
+        expect(res.body).toMatchObject({ code: 'validation_failed', details: { fields: ['/governorate'] } });
+      }
       for (const other of [supervisor, chief]) {
         await get(other, '/v1/offices').expect(403);
         await post(other, '/v1/offices', { ...name, name_ar: 'مكتب آخر', name_en: 'Other office' }).expect(403);
@@ -90,9 +95,14 @@ describe('staff management from the UI (/v1/offices, POST /v1/users)', () => {
         { email: email(), role: 'reporter' },
         { email: email(), role: 'reporter', office_id: missing },
         { email: email(), role: 'reporter', office_id: office, work_name: 'مراسل' },
+        // نطاق المحافظة اسمٌ من القائمة المرجعية (ADR 0126)
+        { email: email(), role: 'supervisor', scope_kind: 'governorate', scope_id: 'gaza' },
+        { email: email(), role: 'supervisor', scope_kind: 'governorate', scope_id: 'رام الله' },
       ]) {
         expect((await post(admin, '/v1/users', bad).expect(422)).body.code).toBe('validation_failed');
       }
+      const byGovernorate = await post(admin, '/v1/users', { email: email(), role: 'supervisor', scope_kind: 'governorate', scope_id: 'رام الله والبيرة' }).expect(201);
+      expect((await h.pool.query(`SELECT scope_kind, scope_id FROM user_roles WHERE user_id = $1`, [byGovernorate.body.id])).rows).toEqual([{ scope_kind: 'governorate', scope_id: 'رام الله والبيرة' }]);
     });
 
     it('never creates a system administrator or a buyer, and answers 403 to anyone but a system administrator', async () => {

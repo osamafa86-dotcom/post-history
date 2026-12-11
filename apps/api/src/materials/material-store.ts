@@ -226,7 +226,8 @@ export async function toMaterialDtos(
       city: m.city,
       shot_at: iso(m.shotAt),
       priority: m.priority as MaterialDto['priority'],
-      sensitivity: { minors: m.sensitivityMinors, injured: m.sensitivityInjured, graphic: m.sensitivityGraphic },
+      // `null` = لم تُحدَّد (ADR 0126): الأعلام الثلاثة NULL معًا بقيد القاعدة
+      sensitivity: m.sensitivityMinors === null || m.sensitivityInjured === null || m.sensitivityGraphic === null ? null : { minors: m.sensitivityMinors, injured: m.sensitivityInjured, graphic: m.sensitivityGraphic },
       display_name: { mode: m.displayNameMode as 'real_name' | 'pseudonym' | 'network', pseudonym: m.displayNamePseudonym },
       form_version: m.formVersion,
       dynamic_fields: fields,

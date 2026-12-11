@@ -15,6 +15,7 @@ import { type RoleName, Roles } from './principal';
 import type { RateLimiter } from './rate-limiter';
 import { RateLimitsService } from './rate-limits.service';
 import { audit } from './recovery-approval';
+import { assertGovernorate } from '../places/places';
 
 type Office = components['schemas']['Office'];
 type OfficeInput = components['schemas']['OfficeInput'];
@@ -53,6 +54,8 @@ export class StaffManagementService {
 
   async createOffice(adminId: string, input: OfficeInput): Promise<Office> {
     for (const field of ['name_ar', 'name_en', 'governorate'] as const) if (!displayText(input[field])) throw invalid(field);
+    // محافظة المكتب من القائمة المرجعية (ADR 0126)، فتطابق محافظات المواد ونطاقات المشرفين
+    assertGovernorate(input.governorate);
     await this.spend(adminId);
     return this.db.transaction(async (tx) => {
       // إنشاءان متزامنان بالاسم نفسه: الثاني ينتظر ثم يرى الأول فيُرفض
@@ -76,6 +79,8 @@ export class StaffManagementService {
     if (role !== 'supervisor' && scopeKind !== 'all') throw invalid('scope_kind');
     if ((scopeKind === 'all') !== (scopeId === '')) throw invalid('scope_id');
     if (scopeKind === 'office' && !UUID.test(scopeId)) throw invalid('scope_id');
+    // نطاق المشرف بالمحافظة اسمٌ من القائمة المرجعية، كمحافظة المكتب والمادة (ADR 0126)
+    if (scopeKind === 'governorate') assertGovernorate(scopeId, '/scope_id');
     if (role === 'reporter' && !officeId) throw invalid('office_id');
     // اسم العمل للطاقم وحده (ADR 0035)
     if (role === 'reporter' && workName !== null) throw invalid('work_name');

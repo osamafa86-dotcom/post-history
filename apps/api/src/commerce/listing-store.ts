@@ -82,9 +82,24 @@ export async function revokeMaterialLicenses(tx: Tx, materialId: string, actorId
   return revoked.length;
 }
 
+type SensitivityFlags = { sensitivityMinors: boolean | null; sensitivityInjured: boolean | null; sensitivityGraphic: boolean | null };
+
 /** المواد الموسومة بالحساسية (قاصرون، مصابون، مشاهد صادمة) خارج الكتالوج (threat-model-commercial، ملاحظة الأمن على #253). */
-export function isSensitive(m: { sensitivityMinors: boolean; sensitivityInjured: boolean; sensitivityGraphic: boolean }): boolean {
-  return m.sensitivityMinors || m.sensitivityInjured || m.sensitivityGraphic;
+export function isSensitive(m: SensitivityFlags): boolean {
+  return m.sensitivityMinors === true || m.sensitivityInjured === true || m.sensitivityGraphic === true;
+}
+
+/** حساسية «لم تُحدَّد» (ADR 0126): الأعلام الثلاثة NULL معًا. */
+export function sensitivityNotStated(m: SensitivityFlags): boolean {
+  return m.sensitivityMinors === null || m.sensitivityInjured === null || m.sensitivityGraphic === null;
+}
+
+/**
+ * شرط البيع من جهة الحساسية: حُدّدت ولا علم فيها. «لم تُحدَّد» لا تُعرض ولا تُرخَّص ولا تُنزَّل حتى يحدّدها المكتب (ADR 0126)؛ الفشل
+ * مغلق كما في محفّزات القاعدة (027 بعد 055، و047).
+ */
+export function sensitivityClear(m: SensitivityFlags): boolean {
+  return !sensitivityNotStated(m) && !isSensitive(m);
 }
 
 /** أصل متحقق جديد لمادة معروضة: يُلمس الإدراج ويُكتب حدثه بـ `source_file_id` الجديد، في معاملة التحقق نفسها. */

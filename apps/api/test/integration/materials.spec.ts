@@ -63,7 +63,7 @@ describe('materials (/v1/materials)', () => {
   const createBody = (over: object = {}) => ({
     title: 'Press conference at noon',
     material_types: ['report'],
-    governorate: 'gaza',
+    governorate: 'غزة',
     city: 'gaza',
     priority: 'normal',
     sensitivity: { minors: false, injured: false, graphic: false },

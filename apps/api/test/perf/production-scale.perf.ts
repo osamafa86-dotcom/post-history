@@ -203,7 +203,7 @@ describe('performance at production scale', () => {
     const body = () => ({
       title: 'perf material',
       material_types: ['report'],
-      governorate: 'gaza',
+      governorate: 'غزة',
       city: 'gaza',
       priority: 'normal',
       sensitivity: { minors: false, injured: false, graphic: false },
@@ -243,7 +243,7 @@ describe('performance at production scale', () => {
       const res = await call(reporter, 'POST', '/materials', {
         title: 'perf material',
         material_types: ['report'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority: 'urgent',
         sensitivity: { minors: false, injured: false, graphic: false },

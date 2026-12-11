@@ -27,7 +27,7 @@ import { validTimestamp } from '../uploads/uploads.service';
 import { applicableRule, type AppliedRule } from './commission-rules';
 import { requestDelivery } from './delivery';
 import { postEntry, type AccountRef } from './ledger';
-import { isSensitive } from './listing-store';
+import { sensitivityClear } from './listing-store';
 import { type Currency, money, type Money } from './money';
 import { type ItemShares, itemSharesToDetails, splitItem } from './sale-shares';
 import type { CheckoutLocale } from './sandbox-page';
@@ -558,7 +558,7 @@ async function revalidate(tx: Tx, items: ItemRow[]): Promise<'exclusivity_lost' 
       .from(materials)
       .where(eq(materials.id, item.materialId))
       .for('no key update');
-    if (!m || m.rights !== 'sellable' || m.editorial !== 'published' || m.version !== item.materialVersion || m.technical !== 'verified' || isSensitive(m)) {
+    if (!m || m.rights !== 'sellable' || m.editorial !== 'published' || m.version !== item.materialVersion || m.technical !== 'verified' || !sensitivityClear(m)) {
       return 'rights_changed';
     }
     if (item.licenseType === 'exclusive_temporary') {

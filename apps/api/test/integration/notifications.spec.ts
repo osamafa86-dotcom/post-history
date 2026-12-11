@@ -44,7 +44,7 @@ describe('notifications and events', () => {
       await post(reporter, '/v1/materials', {
         title: 'Secret meeting with a named source',
         material_types: ['report'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority,
         sensitivity: { minors: false, injured: false, graphic: false },

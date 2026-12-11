@@ -137,7 +137,7 @@ test("material-state-independence requires two separate tracks and an unchanged 
  * and the verified original (the mock database records them), as the server's assertListable does. `gate: false` is a server that lists on
  * rights alone; `seeds: false` a database write that does not reach the material.
  */
-function sensitiveMock({ leak = false, catalogStatus = 200, gate = true, seeds = true, tell404 = false, stray404Id = false } = {}) {
+function sensitiveMock({ leak = false, catalogStatus = 200, gate = true, seeds = true, tell404 = false, stray404Id = false, notStated = true } = {}) {
   // the server's 404: the contract's Error with a fresh request_id per response, the same value as the x-request-id header
   let requests = 0;
   const missing = (message = "Not found.") => () => {
@@ -168,14 +168,20 @@ function sensitiveMock({ leak = false, catalogStatus = 200, gate = true, seeds =
     "GET /auth/me": { status: 200, body: { user_id: "buyer-1", organization_id: "org-1" } },
     "GET /buyer-organizations/org-1": { status: 200, body: { id: "org-1", status: "active" } },
     "GET /forms/current": { status: 200, body: { version: 1 } },
-    "POST /materials": (body) => ({ status: 201, body: material(body.title.endsWith("control") ? "control-1" : "sensitive-1") }),
+    "POST /materials": (body) => body.title.endsWith("unstated")
+      // الجسم كما يصل على الشبكة (JSON): المفتاح بقيمة undefined لا يُرسل
+      ? { status: 201, body: { ...material("unstated-1"), sensitivity: JSON.parse(JSON.stringify(body)).sensitivity ?? null } }
+      : { status: 201, body: material(body.title.endsWith("control") ? "control-1" : "sensitive-1") },
     "POST /materials/control-1/transitions": { status: 200, body: material("control-1") },
     "POST /materials/sensitive-1/transitions": { status: 200, body: material("sensitive-1") },
+    "POST /materials/unstated-1/transitions": { status: 200, body: material("unstated-1") },
     "POST /license-templates": { status: 201, body: { id: "licence-1" } },
     "GET /materials/control-1": read("control-1"),
     "GET /materials/sensitive-1": read("sensitive-1"),
+    "GET /materials/unstated-1": read("unstated-1"),
     "POST /materials/control-1/listing": listing("control-1", "listing-control"),
     "POST /materials/sensitive-1/listing": listing("sensitive-1", "listing-sensitive"),
+    "POST /materials/unstated-1/listing": notStated ? { status: 422, body: { code: "validation_failed", details: { fields: ["/state"] } } } : listing("unstated-1", "listing-unstated"),
     "PATCH /materials/sensitive-1": { status: 200, body: { ...material("sensitive-1"), sensitivity: { graphic: true } } },
     "GET /materials/sensitive-1/listing": { status: 200, body: { state: "suspended", suspended_reason: "sensitive_flagged" } },
     "GET /catalog": { status: catalogStatus, body: { items: leak ? [item("listing-control"), item("listing-sensitive")] : [item("listing-control")] } },
@@ -195,6 +201,7 @@ test("sensitive-material-visibility proves buyer exclusion with a visible offere
   assert.equal(out.metrics.sensitive_id_occurrences, 0);
   assert.equal(out.metrics.catalog_checks, 4);
   assert.equal(out.metrics.listing_gate_refused_unmet, true);
+  assert.equal(out.metrics.not_stated_listing_refused, true);
 });
 
 test("sensitive-material-visibility lists through the sale gate: refused on rights alone, then listed once both materials meet the three conditions", async () => {
@@ -202,16 +209,27 @@ test("sensitive-material-visibility lists through the sale gate: refused on righ
   const out = await checkSensitiveVisibility({ http, db, tokens: sensitiveTokens });
   assert.deepEqual(out.fails, []);
   const listings = http.calls.filter((c) => c.method === "POST" && c.path.endsWith("/listing")).map((c) => c.path);
-  assert.deepEqual(listings, ["/materials/control-1/listing", "/materials/control-1/listing", "/materials/sensitive-1/listing"]);
-  for (const id of ["control-1", "sensitive-1"]) {
+  assert.deepEqual(listings, ["/materials/control-1/listing", "/materials/unstated-1/listing", "/materials/control-1/listing", "/materials/sensitive-1/listing"]);
+  // الثالثة أُرسلت بلا سؤال الحساسية (ADR 0126): لا مفتاح sensitivity في جسمها
+  const sent = http.calls.filter((c) => c.method === "POST" && c.path === "/materials").map((c) => JSON.parse(JSON.stringify(c.options.body)));
+  assert.equal(sent.length, 3);
+  assert.ok(sent.some((b) => b.title.endsWith("unstated")) && sent.filter((b) => b.title.endsWith("unstated")).every((b) => !("sensitivity" in b)));
+  for (const id of ["control-1", "sensitive-1", "unstated-1"]) {
     assert.ok(db.queries.some((q) => q.text.startsWith("UPDATE materials") && q.params[0] === id), `${id} approved and verified`);
     assert.ok(db.queries.some((q) => q.text.startsWith("INSERT INTO material_files") && q.params[0] === id), `${id} has a verified original`);
   }
   // rights stay with the API transitions: documented then sellable for each material, and no SQL touches rights_state
-  assert.equal(http.calls.filter((c) => c.method === "POST" && c.path.endsWith("/transitions")).length, 4);
+  assert.equal(http.calls.filter((c) => c.method === "POST" && c.path.endsWith("/transitions")).length, 6);
   assert.ok(db.queries.every((q) => !/rights_state/.test(q.text)));
   const firstSeed = http.calls.findIndex((c) => c.path === "/materials/control-1"), firstListing = http.calls.findIndex((c) => c.path === "/materials/control-1/listing");
   assert.ok(firstListing < firstSeed, "the refused attempt comes before the conditions are met");
+});
+
+test("sensitive-material-visibility fails a server that lists a material whose sensitivity is not stated (ADR 0126)", async () => {
+  const out = await checkSensitiveVisibility({ ...sensitiveMock({ notStated: false }), tokens: sensitiveTokens });
+  assert.equal(out.metrics.not_stated_listing_refused, false);
+  assert.ok(out.fails.some((f) => f.includes("listing a material whose sensitivity is not stated is refused")));
+  assert.ok(out.fails.some((f) => f.includes("refusal is validation_failed on /state")));
 });
 
 test("sensitive-material-visibility measures nothing without the database for the sale conditions", async () => {

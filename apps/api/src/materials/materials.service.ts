@@ -18,6 +18,7 @@ import type { components } from '../generated/api';
 import { hasRole, type Principal } from '../identity/principal';
 import { isSensitive, revokeMaterialLicenses, suspendListing } from '../commerce/listing-store';
 import { writeOutboxEvent } from '../outbox/outbox';
+import { assertGovernorate } from '../places/places';
 import { legalNamePermission, ReporterIdentitySettings } from '../settings/reporter-identity.service';
 import {
   applyTransition,
@@ -166,10 +167,8 @@ export class MaterialsService implements OnApplicationBootstrap, OnApplicationSh
   // ---------- الإنشاء والتعديل ----------
 
   async create(p: Principal, body: MaterialCreate): Promise<MaterialDto> {
-    // العقد يقبل غياب الحساسية منذ ADR 0126 («لم تُحدَّد»)، وأعمدتها هنا NOT NULL حتى ترحيل الخادم الذي يميّزها؛ إلى ذلك
-    // الحين يبقى غيابها 422 كما كان، ولا تُكتب الأعلام الثلاثة false مكانه
-    const sensitivity = body.sensitivity;
-    if (!sensitivity) throw ApiError.validation({ fields: ['/sensitivity'] });
+    // المحافظة من القائمة المرجعية (ADR 0126)، والمنطقة (`city`) نص حر: القائمة قد تفوتها تجمعات صغيرة، فلا يُمنع إرسال بسببها
+    assertGovernorate(body.governorate);
     const form = await this.forms.byVersion(body.form_version);
     if (!form) throw ApiError.validation({ fields: ['/form_version'] });
     const check = validateDynamicFields(form, body.material_types, body.dynamic_fields);
@@ -190,9 +189,10 @@ export class MaterialsService implements OnApplicationBootstrap, OnApplicationSh
           city: body.city,
           shotAt: body.shot_at ?? null,
           priority: body.priority,
-          sensitivityMinors: sensitivity.minors,
-          sensitivityInjured: sensitivity.injured,
-          sensitivityGraphic: sensitivity.graphic,
+          // الغائب «لم تُحدَّد» (ADR 0126): الأعلام الثلاثة NULL، لا false الذي لم يقله أحد
+          sensitivityMinors: body.sensitivity?.minors ?? null,
+          sensitivityInjured: body.sensitivity?.injured ?? null,
+          sensitivityGraphic: body.sensitivity?.graphic ?? null,
           ...displayName,
           gpsEnc: body.gps ? this.fieldKeys.encrypt(Buffer.from(JSON.stringify(body.gps))) : null,
           formVersion: body.form_version,
@@ -213,6 +213,7 @@ export class MaterialsService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async update(p: Principal, id: string, body: MaterialUpdate, ifMatch?: string): Promise<MaterialDto> {
+    assertGovernorate(body.governorate);
     return this.write(p, async (tx) => {
       const m = await findScoped(tx, p, id, { forUpdate: true });
       if (!m) throw ApiError.notFound();

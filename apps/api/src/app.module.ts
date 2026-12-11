@@ -28,6 +28,7 @@ import { PermissionsModule } from './permissions/permissions.module';
 import { SettingsModule } from './settings/settings.module';
 import { AssignmentsModule } from './assignments/assignments.module';
 import { TagsModule } from './tags/tags.module';
+import { PlacesModule } from './places/places.controller';
 import { RetentionModule } from './retention/retention.worker';
 import { MetricsModule, requestMetrics, ServerMetrics } from './metrics/server-metrics';
 
@@ -37,7 +38,7 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [DatabaseModule, RedisModule, MetricsModule, IdentityModule, OutboxModule, UploadsModule, FormsModule, MaterialsModule, NotificationsModule, EventsModule, PushDevicesModule, VerificationModule, PermissionsModule, MediaModule, AttestationModule, PushModule, DashboardModule, SettingsModule, CommerceModule, AssignmentsModule, TagsModule, RetentionModule],
+      imports: [DatabaseModule, RedisModule, MetricsModule, IdentityModule, OutboxModule, UploadsModule, FormsModule, MaterialsModule, NotificationsModule, EventsModule, PushDevicesModule, VerificationModule, PermissionsModule, MediaModule, AttestationModule, PushModule, DashboardModule, SettingsModule, CommerceModule, AssignmentsModule, TagsModule, PlacesModule, RetentionModule],
       controllers: [HealthController],
       providers: [
         { provide: APP_CONFIG, useValue: config },

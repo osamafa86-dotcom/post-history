@@ -17,7 +17,7 @@ import { iso } from '../materials/material-store';
 import { validTimestamp } from '../uploads/uploads.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../verification/object-storage';
 import { licenseTerms } from './license-templates.service';
-import { isSensitive } from './listing-store';
+import { sensitivityClear } from './listing-store';
 import type { Currency } from './money';
 
 type License = components['schemas']['License'];
@@ -121,7 +121,7 @@ export class LicensesService {
         })
         .from(materials)
         .where(eq(materials.id, l.materialId));
-      const sellable = m !== undefined && m.rightsState === 'sellable' && !isSensitive(m);
+      const sellable = m !== undefined && m.rightsState === 'sellable' && sensitivityClear(m);
       if (l.status !== 'active' || lapsed || !sellable) throw new ApiError(409, 'license_not_active', 'The license is not active.');
       const [file] = await tx
         .select({ storageKey: materialFiles.storageKey })

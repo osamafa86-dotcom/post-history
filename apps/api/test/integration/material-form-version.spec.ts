@@ -60,7 +60,7 @@ describe('material edits keep the form version and the hidden fields (PATCH /v1/
         .send({
           title: 'Interview with a witness',
           material_types: ['report'],
-          governorate: 'gaza',
+          governorate: 'غزة',
           city: 'gaza',
           priority: 'normal',
           sensitivity: { minors: false, injured: false, graphic: false },

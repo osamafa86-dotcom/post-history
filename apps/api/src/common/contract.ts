@@ -9,7 +9,7 @@ import { ApiError } from './errors';
 const CONTRACTS_DIR = resolve(__dirname, '../../../../contracts');
 // بهذا المعرّف تُحل الإحالات النسبية في العقد (./schemas/x.json) إلى معرّفات ملفات المخططات نفسها ($id)
 const CONTRACT_ID = 'https://post-history/contracts/openapi.yaml';
-const SCHEMA_FILES = ['upload-form.json', 'outbox-event.json', 'notification-channel-payload.json'];
+const SCHEMA_FILES = ['upload-form.json', 'outbox-event.json', 'notification-channel-payload.json', 'places.json'];
 
 let doc: Record<string, any> | undefined;
 let ajv: Ajv2020 | undefined;

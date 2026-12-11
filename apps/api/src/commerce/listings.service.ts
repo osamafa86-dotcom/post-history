@@ -8,7 +8,7 @@ import type { components } from '../generated/api';
 import { hasRole, type Principal } from '../identity/principal';
 import { iso, lockMaterial } from '../materials/material-store';
 import { materials } from '../database/schema/schema';
-import { isSensitive, writeListingEvent } from './listing-store';
+import { isSensitive, sensitivityNotStated, writeListingEvent } from './listing-store';
 
 export type CatalogListing = components['schemas']['CatalogListing'];
 export type CatalogListingInput = components['schemas']['CatalogListingInput'];
@@ -208,19 +208,20 @@ async function audited(tx: Tx, actorId: string, action: string, row: ListingRow)
 /**
  * شروط العرض، الثلاثة المستقلة في الخطة (ADR 0118، تعديل 0025): حقوق قابلة للبيع (409 rights_not_sellable)، واعتماد تحريري
  * للإصدار المعروض (published، والإدراج يثبّت الإصدار الحالي) وأصل متحقق (technical_state = verified) وإلا 409
- * listing_conditions_unmet بما فشل، ومادة غير موسومة بالحساسية (422 على /state؛ threat-model-commercial). ومحفّزات القاعدة تعيدها
- * كلها (020 و027 و047).
+ * listing_conditions_unmet بما فشل، ومادة محدَّدة الحساسية بلا علم (422 على /state؛ threat-model-commercial، و«لم تُحدَّد» منذ ADR 0126).
+ * ومحفّزات القاعدة تعيدها كلها (020 و027 بعد 055، و047).
  */
 function assertListable(m: {
   rightsState: string;
   editorialState: string;
   technicalState: string;
-  sensitivityMinors: boolean;
-  sensitivityInjured: boolean;
-  sensitivityGraphic: boolean;
+  sensitivityMinors: boolean | null;
+  sensitivityInjured: boolean | null;
+  sensitivityGraphic: boolean | null;
 }): void {
   if (m.rightsState !== 'sellable') throw notSellable();
-  if (isSensitive(m)) throw ApiError.validation({ fields: ['/state'] });
+  // موسومة بالحساسية، أو لم تُحدَّد حساسيتها بعد (ADR 0126): 422 على /state حتى يحدّدها المكتب. لا رمز خطأ جديد في العقد
+  if (isSensitive(m) || sensitivityNotStated(m)) throw ApiError.validation({ fields: ['/state'] });
   const failed = [...(m.editorialState !== 'published' ? ['editorial_state'] : []), ...(m.technicalState !== 'verified' ? ['technical_state'] : [])];
   if (failed.length > 0) throw new ApiError(409, 'listing_conditions_unmet', 'A listed material needs editorial approval of its version and a verified original.', { failed });
 }

@@ -78,7 +78,7 @@ test("remoteSeed makes the fixtures through the API only and keeps the other off
     const seed = await remoteSeed({ apiUrl: s.url, accounts, adminNeeded: true });
     assert.deepEqual(Object.keys(seed.tokens).sort(), ["producer", "reporter", "system_admin"]);
     assert.equal(seed.allTokens.reporter_b, "tok-reporter_b");
-    assert.equal(seed.fixtures.other_reporter_material_id, "m-khan_younis");
+    assert.equal(seed.fixtures.other_reporter_material_id, "m-خانيونس");
     assert.equal(seed.fixtures.other_reporter_notification_id, "n-1");
     assert.equal(seed.fixtures.other_reporter_upload_id, "u-1");
     assert.equal(seed.canaries.coordinates.length, 4);

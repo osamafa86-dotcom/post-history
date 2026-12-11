@@ -32,7 +32,7 @@ describe('upload sessions (/v1/uploads)', () => {
       await write(a, '/v1/materials', {
         title: 'Footage for upload',
         material_types: ['report'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority: 'normal',
         sensitivity: { minors: false, injured: false, graphic: false },
@@ -149,7 +149,7 @@ describe('upload sessions (/v1/uploads)', () => {
     const materialBody = {
       title: 'Checksum required',
       material_types: ['report'],
-      governorate: 'gaza',
+      governorate: 'غزة',
       city: 'gaza',
       priority: 'normal',
       sensitivity: { minors: false, injured: false, graphic: false },
@@ -244,7 +244,7 @@ describe('upload sessions (/v1/uploads)', () => {
         await post('/v1/materials', {
           title: 'Direct upload by its owner',
           material_types: ['report'],
-          governorate: 'gaza',
+          governorate: 'غزة',
           city: 'gaza',
           priority: 'normal',
           sensitivity: { minors: false, injured: false, graphic: false },
@@ -277,7 +277,7 @@ describe('upload sessions (/v1/uploads)', () => {
         await post('/v1/materials', {
           title: 'Direct upload material',
           material_types: ['report'],
-          governorate: 'gaza',
+          governorate: 'غزة',
           city: 'gaza',
           priority: 'normal',
           sensitivity: { minors: false, injured: false, graphic: false },

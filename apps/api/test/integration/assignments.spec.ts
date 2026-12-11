@@ -50,7 +50,7 @@ describe('material assignments', () => {
       .post('/materials', {
         title: 'عنوان تجريبي',
         material_types: ['report'],
-        governorate: 'محافظة',
+        governorate: 'غزة',
         city: 'مدينة',
         priority,
         sensitivity: { minors: false, injured: false, graphic: false },

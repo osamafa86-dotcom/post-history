@@ -47,7 +47,7 @@ describe('a task with no recipient in its scope goes to the first rung of the es
       await write(a)('/materials', {
         title: 'Material with no one in scope',
         material_types: ['report'],
-        governorate: 'gaza',
+        governorate: 'غزة',
         city: 'gaza',
         priority,
         sensitivity: { minors: false, injured: false, graphic: false },
