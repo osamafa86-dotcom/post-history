@@ -189,7 +189,7 @@ let loginThrottle = 0;
 // (`/__test/refresh-fault`): ردّ معروف بلا تنفيذ، فالرمز لا يُستهلك.
 const authFaults = { accessTtl: 0, refreshStatus: 503, refreshFails: 0 };
 function profile(email: string): Me {
-  const names: Record<string, Me["roles"]> = { chief: [{ name: "editor_in_chief", scopes: [] }], reviewer: ["supervisor", "rights_officer", "producer"].map(name => ({ name: name as Me["roles"][number]["name"], scopes: [] })), admin: [{ name: "system_admin", scopes: [] }], reporter: [{ name: "reporter", scopes: [] }], buyeradmin: [{ name: "buyer_admin", scopes: [] }], buyer: [{ name: "buyer_member", scopes: [] }], finance: [{ name: "finance", scopes: [] }],
+  const names: Record<string, Me["roles"]> = { chief: [{ name: "editor_in_chief", scopes: [] }], reviewer: ["supervisor", "rights_officer", "producer"].map(name => ({ name: name as Me["roles"][number]["name"], scopes: [] })), admin: [{ name: "system_admin", scopes: [] }], producer: [{ name: "producer", scopes: [] }], reporter: [{ name: "reporter", scopes: [] }], buyeradmin: [{ name: "buyer_admin", scopes: [] }], buyer: [{ name: "buyer_member", scopes: [] }], finance: [{ name: "finance", scopes: [] }],
     // الحساب الاصطناعي العام (مراسل المواد كلها في البذرة) وحساب الصلاحيات المنفصلة: مراسل يقرأ المواد كالخادم الحقيقي، لا حساب بلا دور
     // يقرأ ما يرفضه `x-roles` (الحساب بلا دور يهبط في التنبيهات، ADR 0119).
     fixture: [{ name: "reporter", scopes: [] }], permissions: [{ name: "reporter", scopes: [] }] };

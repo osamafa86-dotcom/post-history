@@ -17,6 +17,7 @@ import { conflictWrite } from "./invite-conflicts";
 import { earningsPath, earningsWrite } from "./earnings";
 import { orderWrite } from "./orders";
 import { renderWrite } from "./renders";
+import { productionDecide, productionWrite } from "./productions";
 import { assignmentPath, assignmentWrite } from "./assignments";
 import { identityAccesses, identityReasons, permissions, reasonLimits } from "@/lib/admin-policy";
 import { safeIdentitySetting } from "@/lib/admin-privacy";
@@ -62,6 +63,8 @@ export const actionRoutes = [
   { path: "/buyer-organizations/{org_id}/members/{user_id}", methods: ["put"] },
   { path: "/buyer-organizations/{org_id}/members/{user_id}/invitation", methods: ["post", "delete"] },
   { path: "/materials/{id}/renders", methods: ["post"] },
+  { path: "/materials/{id}/production-drafts", methods: ["post"] },
+  { path: "/materials/{id}/production-drafts/{production_id}/decision", methods: ["post"] },
   { path: "/materials/{id}/assignments", methods: ["post"] },
   { path: "/assignments/{assignment_id}/transitions", methods: ["post"] },
   { path: "/materials/{id}/export", methods: ["post"] },
@@ -142,6 +145,9 @@ export async function reviewAction(request: Request, path: string, api: Api, me:
   // نسخة بقالب «مواد متداولة» (ADR 0091): طلب جديد لكل مفتاح، بلا If-Match لأن الحالات الثلاث لا تتغيّر.
   const renderPath = /^materials\/([^/]+)\/renders$/.exec(path);
   if (renderPath && request.method === "POST") return renderWrite(renderPath[1], api, me, body, header);
+  // المسودة الآلية (ADR 0127): الطلب وإعادة الإنتاج والقرار، بلا If-Match لأن الحالات الثلاث لا تتغيّر.
+  const draftPath = /^materials\/([^/]+)\/production-drafts(?:\/([^/]+)\/decision)?$/.exec(path);
+  if (draftPath && request.method === "POST") return draftPath[2] ? productionDecide(draftPath[1], draftPath[2], api, me, body, header) : productionWrite(draftPath[1], api, me, body, header);
   // إسناد المادة وانتقالات المهمة وطلب حزمة التصدير (ADR 0096، ADR 0097): بلا If-Match، فالحالات الثلاث لا تتغيّر.
   if (assignmentPath(path)) return assignmentWrite(request, path, api, me, body, header);
   const workNamePath = /^users\/([^/]+)\/work-name$/.exec(path);

@@ -2782,6 +2782,180 @@
       "line": "Shorten the line or move a word to the next one. “Prepare copy” stays disabled until it is fixed."
     }
   },
+  "production": {
+    "title": "Automatic draft",
+    "rule": "Prepared automatically, never published; it stays a draft until a producer approves it",
+    "internalBadge": "Internal",
+    "understanding": "Automatic understanding in progress: transcript, shot detection and quality",
+    "understandingFailed": "Shot and quality detection failed on the original, so no automatic draft can be made from it",
+    "empty": "No automatic draft yet",
+    "emptyHint": "A draft is made automatically once the material is accepted or urgent and its understanding is complete, or you can request one now.",
+    "request": "Produce a draft",
+    "regenerate": "Regenerate",
+    "approve": "Approve",
+    "reject": "Reject",
+    "listLabel": "Drafts",
+    "templates": {
+      "news_report": "News report · 16:9",
+      "news_reportCaption": "For bulletins and the website",
+      "vertical_story": "Vertical story · 9:16",
+      "vertical_storyCaption": "Centre crop with burned-in Arabic captions"
+    },
+    "view": {
+      "requested": "In the queue",
+      "rendering": "Rendering",
+      "pending": "Ready for review",
+      "approved": "Approved as the produced version",
+      "rejected": "Rejected: {reason}",
+      "failed": "Failed"
+    },
+    "badge": {
+      "requested": "Queued",
+      "rendering": "Rendering",
+      "pending": "To review",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "failed": "Failed"
+    },
+    "renderingAria": "Rendering",
+    "trigger": {
+      "auto": "Automatic",
+      "on_demand": "On request"
+    },
+    "rowSub": "{trigger} · {time}",
+    "failure": {
+      "source_unavailable": "The original is not available to the worker",
+      "no_usable_footage": "No usable shots after exclusions",
+      "title_overflow": "The material title does not fit in the lower third",
+      "render_failed": "Rendering failed after retries"
+    },
+    "blocked": {
+      "editorial_state": "The material's editorial state does not allow it",
+      "rights_state": "Rights are blocked or withdrawn",
+      "source": "No verified video original within the limit",
+      "understanding": "Automatic understanding is not complete",
+      "limit": "Three drafts are already in production for this material",
+      "warning_card": "The material is flagged sensitive and this draft has no warning card; regenerate it so it starts with the card",
+      "state": "The draft changed state, so it was reloaded"
+    },
+    "sensitive": "The material is flagged sensitive: no automatic draft; drafts are made on request and start with a warning card",
+    "warningCard": "Starts with a warning card",
+    "titleChanged": "The material title changed after this draft",
+    "materialChanged": "The material changed after this draft",
+    "audioEnergy": "Cut by sound level: this draft has no transcript and no burned-in captions",
+    "verticalHelp": "Centre crop with no tracking: a 1080p landscape source is scaled up about 1.78×, so it looks softer",
+    "cover": "Cover",
+    "coverAlt": "Draft cover",
+    "coverUnavailable": "Cover unavailable",
+    "duration": "Duration {duration} of {target} targeted",
+    "seconds": "{s} s",
+    "loudness": "Measured loudness {x} LUFS",
+    "loudnessSkipped": "The audio is too quiet to normalise, so it was left as is",
+    "summary": "Soundbites {soundbites} · B-roll {broll} · Excluded {excluded}",
+    "edl": {
+      "title": "Edit decision list",
+      "caption": "Each clip from the original with its timecodes and why it was chosen. No trimming or reordering here: approve, reject or regenerate.",
+      "number": "#",
+      "role": "Type",
+      "range": "From–to in the original",
+      "duration": "Duration",
+      "why": "Why",
+      "excluded": "Excluded ({n})",
+      "noClips": "No clips",
+      "unavailable": "The edit decision list is unavailable",
+      "notes": {
+        "short_source": "The original is shorter than the template minimum: nothing is padded or looped",
+        "no_speech": "No speech in the original: the draft is B-roll only",
+        "no_shot_boundaries": "No shot boundaries were found: the original was treated as one shot",
+        "soundbite_over_body": "The only soundbite is a little longer than the duration, so it was kept whole",
+        "quality_unknown": "Shot quality was not measured for this original",
+        "no_audio_signal": "No audio signal in the original"
+      },
+      "qualityNote": "Kept with a quality note"
+    },
+    "roles": {
+      "soundbite": "Soundbite",
+      "b_roll": "B-roll"
+    },
+    "reasons": {
+      "soundbite_whole": "Whole soundbite at word boundaries",
+      "voiced_range": "A voiced range found by sound level, without a transcript",
+      "shortest_soundbite": "The shortest soundbite close to the target",
+      "best_remaining_shot": "Best remaining shot by sharpness, stability and exposure",
+      "chronological": "In shooting order",
+      "merged": "Merged with the next clip"
+    },
+    "exclusions": {
+      "silence": "Silence longer than 0.7 s",
+      "shaky": "Shaky",
+      "blurry": "Blurry",
+      "overexposed": "Over-exposed",
+      "underexposed": "Under-exposed",
+      "repeated_shot": "Repeated shot",
+      "repeated_take": "Repeated take",
+      "false_start": "False start",
+      "too_short": "Too short to use",
+      "poor_visual": "Black, white or doubly flawed picture",
+      "over_budget": "Over the target duration",
+      "other": "Excluded"
+    },
+    "speech": {
+      "title": "Soundbite speech",
+      "hint": "From the automatic transcript; it may get words wrong.",
+      "restricted": "The transcript is for material edit roles only",
+      "unavailable": "The transcript is not available for this draft",
+      "clip": "Soundbite {n}",
+      "empty": "No speech in the soundbites"
+    },
+    "timeline": {
+      "title": "Draft history",
+      "requested": "Requested",
+      "started": "Rendering started",
+      "ready": "Ready",
+      "failed": "Failed",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "auto": "Automatic",
+      "regenerated": "Regenerated from an earlier draft"
+    },
+    "dialog": {
+      "title": "Produce a draft",
+      "regenerateTitle": "Regenerate",
+      "subtitle": "{title} · the original is untouched",
+      "close": "Close",
+      "templateLegend": "Template",
+      "duration": "Target duration (seconds) {min}–{max}",
+      "durationHint": "Includes the intro and outro, two seconds each.",
+      "durationError": "Enter a whole number from {min} to {max}.",
+      "note": "Assembled from the original by fixed rules; the original is untouched and nothing leaves the server.",
+      "sensitive": "The material is flagged sensitive: the draft starts with a warning card.",
+      "footer": "Rendering can take minutes; you are notified when it is ready.",
+      "cancel": "Cancel",
+      "submit": "Produce"
+    },
+    "decision": {
+      "approveTitle": "Approve the draft",
+      "approveText": "Approve the draft as the material's produced version? Nothing is published, and the editorial flow stays as it is",
+      "approveSubmit": "Approve",
+      "rejectTitle": "Reject the draft",
+      "reasonLegend": "Reason",
+      "note": "Note (optional)",
+      "noteHint": "Kept on the draft for staff; it never goes into a notification or the audit log.",
+      "noteCount": "{count}/500",
+      "rejectSubmit": "Reject",
+      "cancel": "Cancel",
+      "close": "Close"
+    },
+    "rejectReasons": {
+      "wrong_selection": "The clip selection does not serve the story",
+      "poor_quality": "Picture or sound quality",
+      "captions_wrong": "The burned-in captions are wrong",
+      "duration": "The duration is wrong",
+      "sensitive_content": "Sensitive content",
+      "title_or_location": "Title or location",
+      "other": "Another reason"
+    }
+  },
   "tasks": {
     "nav": "Tasks",
     "title": "My tasks",
