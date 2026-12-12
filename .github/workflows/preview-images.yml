@@ -1,11 +1,15 @@
 name: preview-images
 
-# Light preview on a shared server (ADR 0023, 0092): the API, web, media worker and media-render images are built here, never
-# on the server. media-render is the `render` target of workers/media with the circulated template bundled from its named build
-# context and Chrome Headless Shell pinned by sha256 (ADR 0091 §5): nothing is downloaded when it runs. Every run brings the
-# preview compose up on the freshly built images (health, a demo login through the web, a desktop upload, the media worker's
-# proxy and thumbnail read through a signed link, a circulated-template render read the same way and a title_overflow case, no
-# host port, the memory limits and actual use under 6952 MB) and measures the worker and media-render on synthetic 60 s clips.
+# Light preview on a shared server (ADR 0023, 0092): the API, web, media worker, media-render and AI worker images are built here,
+# never on the server, each labelled net.palpost.post-history.preview=<name> so the server's prune-own.sh can tell its own from
+# other projects'. media-render is the `render` target of workers/media with the circulated template bundled from its named build
+# context and Chrome Headless Shell pinned by sha256 (ADR 0091 §5): nothing is downloaded when it runs. The AI worker is the
+# `runtime` target of workers/ai with no weights (the preview's ai-models fetches them by sha256; here the pinned tiny model).
+# Every run brings the preview compose up on the freshly built images (health, a demo login through the web, a desktop upload,
+# the media worker's proxy and thumbnail read through a signed link, a circulated-template render read the same way and a
+# title_overflow case, the AI worker under the "ai" profile with the feeder never running a render beside it and the transcript
+# kept out of the database, the logs and the edge, no host port, the memory limits and actual use under 9640 MB) and measures
+# the worker, media-render and the AI worker on synthetic clips.
 # On main (and by hand) the images then go as gzipped tars, with their sha256, onto the fixed prerelease "preview-latest": the
 # repository is public, so the server downloads them with no token and runs `docker load`. No registry: personal packages are
 # private by default.
@@ -22,6 +26,9 @@ on:
       - "infra/proxy/**"
       - "infra/tusd/**"
       - "workers/media/**"
+      # The AI worker's image and the weights it is given (ADR 0127; addendum to ADR 0092, 2026-12-12).
+      - "workers/ai/**"
+      - "infra/ai/**"
       - "docs/design/redesign-2026-11/motion/circulated-template/**"
       - ".github/workflows/preview-images.yml"
   pull_request:
@@ -35,6 +42,9 @@ on:
       - "infra/proxy/**"
       - "infra/tusd/**"
       - "workers/media/**"
+      # The AI worker's image and the weights it is given (ADR 0127; addendum to ADR 0092, 2026-12-12).
+      - "workers/ai/**"
+      - "infra/ai/**"
       - "docs/design/redesign-2026-11/motion/circulated-template/**"
       - ".github/workflows/preview-images.yml"
   workflow_dispatch:
@@ -48,7 +58,7 @@ concurrency:
 
 jobs:
   images:
-    name: preview images (build, smoke, media worker and renders under 6952 MB, publish on main)
+    name: preview images (build, smoke, media worker, renders and AI worker under 9640 MB, publish on main)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -62,17 +72,28 @@ jobs:
           df -h / | tail -1
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
           df -h / | tail -1
-      - name: Build the API, web, media worker and media-render images
+      # The feeder's rules (a render never beside AI work) and the server's own-artifact cleanup, on a fake docker: seconds, before
+      # any image is built.
+      - name: Feeder rules and prune-own.sh (no Docker needed)
         run: |
-          docker build -q -f infra/preview/api.Dockerfile -t post-history-preview-api:latest .
-          docker build -q -f infra/preview/web.Dockerfile -t post-history-preview-web:latest .
-          docker build -q --target runtime -t post-history-preview-media:latest workers/media
-          docker build -q --target render -t post-history-preview-render:latest \
+          node --test infra/preview/test/*.test.mjs
+          infra/preview/test/prune-own.test.sh
+      - name: Build the API, web, media worker, media-render and AI worker images
+        run: |
+          L=net.palpost.post-history.preview
+          docker build -q --label "$L=api" -f infra/preview/api.Dockerfile -t post-history-preview-api:latest .
+          docker build -q --label "$L=web" -f infra/preview/web.Dockerfile -t post-history-preview-web:latest .
+          docker build -q --label "$L=media" --target runtime -t post-history-preview-media:latest workers/media
+          docker build -q --label "$L=render" --target render -t post-history-preview-render:latest \
             --build-context template=docs/design/redesign-2026-11/motion/circulated-template workers/media
+          docker build -q --label "$L=ai" --target runtime -t post-history-preview-ai:latest workers/ai
           docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep post-history-preview
+          for i in api web media render ai; do
+            [ "$(docker image inspect -f "{{index .Config.Labels \"$L\"}}" "post-history-preview-$i:latest")" = "$i" ] || { echo "$i: no $L label"; exit 1; }
+          done
       - name: Images run as a non-root user and carry no secret-looking environment
         run: |
-          for i in api:node web:node media:media render:media; do
+          for i in api:node web:node media:media render:media ai:10002:10002; do
             img=post-history-preview-${i%%:*}:latest
             [ "$(docker image inspect -f '{{.Config.User}}' "$img")" = "${i#*:}" ] || { echo "$img: not the ${i#*:} user"; exit 1; }
             # GPG_KEY in the python base image is the public fingerprint of the Python release signing key, not a secret.
@@ -94,10 +115,15 @@ jobs:
               sys.exit("the browser is not executable or the bundle has no index.html")
           node = subprocess.run([r.node, "--version"], capture_output=True, text=True, check=True).stdout.strip()
           print(f"node {node}, bundle and browser in the image: ok")'
-      - name: Preview compose on these images (web, desktop upload, media worker, renders, memory under 6952 MB; measured on 60 s clips)
+      # A synthetic Arabic voice for the AI checks (espeak-ng; nobody's recording): the transcript's words are then looked for in the
+      # database dump and the logs (threat-model §9.1).
+      - name: espeak-ng for the synthetic speech clip
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends espeak-ng
+      - name: Preview compose on these images (web, desktop upload, media worker, renders, AI worker, memory under 9640 MB; measured on 60 s clips)
         env:
           MEASURE_HOST: GitHub-hosted runner (ubuntu-24.04, 4 vCPU)
           MEDIA_PROFILES: 1080p 2160p
+          PREVIEW_AI_MODEL: faster-whisper-tiny
         run: |
           df -h / | tail -1
           infra/preview/smoke-preview.sh --json "$RUNNER_TEMP/preview-memory.json" --media-json "$RUNNER_TEMP/preview-media"
@@ -111,11 +137,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           out="$RUNNER_TEMP/preview" && mkdir -p "$out"
-          for i in api web media render; do docker save "post-history-preview-$i:latest" | gzip -6 > "$out/post-history-preview-$i.tar.gz"; done
+          for i in api web media render ai; do docker save "post-history-preview-$i:latest" | gzip -6 > "$out/post-history-preview-$i.tar.gz"; done
           printf 'commit %s\nbuilt %s\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" > "$out/preview-manifest.txt"
           (cd "$out" && sha256sum post-history-preview-api.tar.gz post-history-preview-web.tar.gz post-history-preview-media.tar.gz \
-            post-history-preview-render.tar.gz preview-manifest.txt > SHA256SUMS)
+            post-history-preview-render.tar.gz post-history-preview-ai.tar.gz preview-manifest.txt > SHA256SUMS)
           gh release view preview-latest >/dev/null 2>&1 || gh release create preview-latest --prerelease --target "$GITHUB_SHA" \
-            --title "preview-latest" --notes "Light preview images (ADR 0023, 0092: API, web, media worker, media-render), rebuilt on every change to main; the commit is in preview-manifest.txt. Not for the field trial."
+            --title "preview-latest" --notes "Light preview images (ADR 0023, 0092: API, web, media worker, media-render, AI worker), rebuilt on every change to main; the commit is in preview-manifest.txt. Not for the field trial."
           gh release upload preview-latest "$out"/*.tar.gz "$out/preview-manifest.txt" "$out/SHA256SUMS" --clobber
           cat "$out/SHA256SUMS"

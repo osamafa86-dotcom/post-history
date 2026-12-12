@@ -7,6 +7,8 @@
 #   ./gen-env.sh --add-storage    # .env قائم من قبل مستخدمي tusd والخادم في MinIO (كانا بالجذر): مفاتيحهما الأربعة، كذلك
 #   ./gen-env.sh --add-media-tls  # tls/ قائم من قبل معاينات الويب (ملحق ADR 0092): شهادة الحافة لاسم المعاينة نفسه، ولا يمس الموجود
 #   ./gen-env.sh --add-payments   # اختياري (ADR 0032، ملحق ADR 0023 بتاريخ 2026-12-10): المزوّد التجريبي للدفع وسر توقيعه، كذلك
+#   ./gen-env.sh --add-ai         # .env قائم من قبل الفهم الآلي (ملحق ADR 0092 بتاريخ 2026-12-12): رمز عامل الذكاء الاصطناعي
+#                                 # ومستخدمه في MinIO وعنوانه، كذلك. لا يشغّله: COMPOSE_PROFILES=ai تضعه خطوة النشر بعد قياس الذاكرة
 # أسرار عشوائية بصلاحية 0600 لا تُطبع. يرفض الكتابة فوق .env قائم (الأسرار تُدار مرة، ولا تُستبدل بإعادة تشغيل).
 # شهادة api.lib.internal من سلطة يُحذف مفتاحها بعد التوقيع، فلا تصدر شهادة ثانية منها. وشهادة اسم المعاينة (media_tls) من سلطة
 # ثانية يُحذف مفتاحها كذلك، وtls/ca.crt يحمل السلطتين.
@@ -36,6 +38,15 @@ render_env() {
   echo "S3_RENDER_ACCESS_KEY=preview-render-$(hex 6)"
   echo "S3_RENDER_SECRET_KEY=$(hex 24)"
   sed -n '/^PREVIEW_RENDER_IP=/p' preview.env.example
+}
+# مفاتيح عامل الذكاء الاصطناعي (ملحق ADR 0092 بتاريخ 2026-12-12): رمزه نحو /internal/media/files/ (64 خانة ست عشرية، والخادم
+# يشترط 32 إلى 256 من [A-Za-z0-9_-])، ومستخدمه في MinIO (يقرأ النسخة الخفيفة وصوت 16 kHz، ويقرأ ويكتب ملفات مسوداته الأربعة؛
+# ينشئه minio-init.sh)، وعنوانه الثابت.
+ai_env() {
+  echo "AI_WORKER_TOKEN=$(hex 32)"
+  echo "S3_AI_ACCESS_KEY=preview-ai-$(hex 6)"
+  echo "S3_AI_SECRET_KEY=$(hex 24)"
+  sed -n '/^PREVIEW_AI_IP=/p' preview.env.example
 }
 # مستخدما tusd والخادم في MinIO (minio-init.sh): tusd يقرأ ويكتب حاوية الرفع وحدها، والخادم يقرأ الحاويتين ويحذف كائنات tus،
 # والجذر (S3_ACCESS_KEY) لـ minio-init وحده.
@@ -103,6 +114,7 @@ case "${1:-}" in
   --add-media) add_keys "media worker" media_env; exit 0 ;;
   --add-render) add_keys "media-render" render_env; exit 0 ;;
   --add-storage) add_keys "tusd and API storage user" storage_env; exit 0 ;;
+  --add-ai) add_keys "AI worker" ai_env; exit 0 ;;
   --add-payments)
     add_keys "sandbox payment" payments_env
     # A provider already written in .env is kept like any other key: say which case this is (the name alone, never the secret).
@@ -146,6 +158,7 @@ ENV
   media_env
   render_env
   storage_env
+  ai_env
 } > .env.tmp
 mv .env.tmp .env
 

@@ -65,3 +65,6 @@ dump.rdb
 
 # motion projects: render outputs and stills
 docs/design/redesign-2026-11/motion/*/out/
+
+# Light preview: image ids recorded by fetch-images.sh for prune-own.sh (host state, not the repository)
+infra/preview/.state/
