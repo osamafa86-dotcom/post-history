@@ -1080,15 +1080,20 @@ SELECT pg_temp.expect_error($q$
 SELECT pg_temp.expect_error($q$
   UPDATE material_files SET aligned_at = NULL WHERE id = '00000000-0000-4000-8000-000000000302' $q$, '23514');
 -- حزمة تسليم المشتري (ADR 0025 الجزء 9): لكل ترخيص حزمته، وlicense_id للتسليم وحده
--- تسجيل المشتق المتساوي الأثر يستدل الفهرس الجزئي بشرطه الكامل (ترحيلا 026 و038، media.service)؛ الشرطان القديمان لا
--- يطابقانه
+-- تسجيل المشتق المتساوي الأثر يستدل الفهرس الجزئي بشرطه الكامل (ترحيلات 026 و038 و057، media.service)؛ الشروط القديمة لا
+-- تطابقه
 INSERT INTO material_files (material_id, kind, state, derived_from_id)
 VALUES ('00000000-0000-4000-8000-000000000101', 'proxy', 'received', '00000000-0000-4000-8000-000000000301')
-ON CONFLICT (derived_from_id, kind) WHERE derived_from_id IS NOT NULL AND kind NOT IN ('delivery', 'circulated_render') DO NOTHING;
+ON CONFLICT (derived_from_id, kind)
+  WHERE derived_from_id IS NOT NULL AND kind NOT IN ('delivery', 'circulated_render', 'production_draft', 'production_cover') DO NOTHING;
 SELECT pg_temp.expect_error($q$
   INSERT INTO material_files (material_id, kind, state, derived_from_id)
   VALUES ('00000000-0000-4000-8000-000000000101', 'proxy', 'received', '00000000-0000-4000-8000-000000000301')
   ON CONFLICT (derived_from_id, kind) WHERE derived_from_id IS NOT NULL DO NOTHING $q$, '42P10');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_files (material_id, kind, state, derived_from_id)
+  VALUES ('00000000-0000-4000-8000-000000000101', 'proxy', 'received', '00000000-0000-4000-8000-000000000301')
+  ON CONFLICT (derived_from_id, kind) WHERE derived_from_id IS NOT NULL AND kind NOT IN ('delivery', 'circulated_render') DO NOTHING $q$, '42P10');
 SELECT pg_temp.expect_error($q$
   INSERT INTO material_files (material_id, kind, state, derived_from_id)
   VALUES ('00000000-0000-4000-8000-000000000101', 'proxy', 'received', '00000000-0000-4000-8000-000000000301')
@@ -1903,6 +1908,246 @@ SELECT pg_temp.expect_error($q$
   INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, payload)
   VALUES ('permission.granted', 'user', '00000000-0000-4000-8000-000000000012', 'permission.granted:smoke:reason',
           '{"user_id": "00000000-0000-4000-8000-000000000012", "permission": "protected_source:read", "reason": "x"}') $q$, '23514');
+-- ---------- الإنتاج الذاتي للمواد (ADR 0127؛ ترحيل 057) ----------
+-- مادة عاجلة بأصلها المتحقق، تُحذف في الآخر فيثبت أن المسودات وملفاتها وحالة فهمها تسقط معها
+INSERT INTO materials (id, reporter_id, office_id, title, material_types, governorate, city, priority,
+                       sensitivity_minors, sensitivity_injured, sensitivity_graphic, display_name_mode, form_version, dynamic_fields)
+VALUES ('00000000-0000-4000-8000-000000005701', '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000001',
+        'مادة للإنتاج الذاتي', '{report}', 'غزة', 'غزة', 'urgent', false, false, false, 'network', 1, '{}');
+INSERT INTO material_files (id, material_id, kind, state, storage_key, size_bytes, sha256, verified_at)
+VALUES ('00000000-0000-4000-8000-000000005702', '00000000-0000-4000-8000-000000005701', 'original', 'verified',
+        'uploads/autoprod', 1048576, sha256('autoprod'::bytea), now());
+-- ملف اللقطات واحد لكل أصل؛ والمسودة وغلافها مشتقان دائمًا، وعدة مسودات للأصل الواحد
+INSERT INTO material_files (id, material_id, kind, state, derived_from_id, mime_type, sha256, verified_at)
+VALUES ('00000000-0000-4000-8000-000000005703', '00000000-0000-4000-8000-000000005701', 'shots', 'verified',
+        '00000000-0000-4000-8000-000000005702', 'application/json', sha256('shots'::bytea), now());
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_files (material_id, kind, state, derived_from_id, mime_type, sha256, verified_at)
+  VALUES ('00000000-0000-4000-8000-000000005701', 'shots', 'verified', '00000000-0000-4000-8000-000000005702',
+          'application/json', sha256('shots 2'::bytea), now()) $q$, '23505');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_files (material_id, kind, state, mime_type, sha256, verified_at)
+  VALUES ('00000000-0000-4000-8000-000000005701', 'production_draft', 'verified', 'video/mp4', sha256('draft'::bytea), now()) $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_files (material_id, kind, state, mime_type, sha256, verified_at)
+  VALUES ('00000000-0000-4000-8000-000000005701', 'production_cover', 'verified', 'image/jpeg', sha256('cover'::bytea), now()) $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_files (material_id, kind, state) VALUES ('00000000-0000-4000-8000-000000005701', 'production_edl', 'received') $q$, '23514');
+INSERT INTO material_files (id, material_id, kind, state, derived_from_id, storage_key, mime_type, sha256, verified_at) VALUES
+  ('00000000-0000-4000-8000-000000005711', '00000000-0000-4000-8000-000000005701', 'production_draft', 'verified',
+   '00000000-0000-4000-8000-000000005702', 'derived/p/a/productions/1/news_report-horizontal.mp4', 'video/mp4', sha256('draft 1'::bytea), now()),
+  ('00000000-0000-4000-8000-000000005712', '00000000-0000-4000-8000-000000005701', 'production_cover', 'verified',
+   '00000000-0000-4000-8000-000000005702', 'derived/p/a/productions/1/cover-horizontal.jpg', 'image/jpeg', sha256('cover 1'::bytea), now()),
+  ('00000000-0000-4000-8000-000000005713', '00000000-0000-4000-8000-000000005701', 'production_draft', 'verified',
+   '00000000-0000-4000-8000-000000005702', 'derived/p/a/productions/3/vertical_story-vertical.mp4', 'video/mp4', sha256('draft 3'::bytea), now()),
+  ('00000000-0000-4000-8000-000000005715', '00000000-0000-4000-8000-000000005701', 'production_cover', 'verified',
+   '00000000-0000-4000-8000-000000005702', 'derived/p/a/productions/3/cover-vertical.jpg', 'image/jpeg', sha256('cover 3'::bytea), now());
+-- تسجيل المشتق يستدل الفهرس الجزئي بشرطه الجديد (DERIVED_KIND_UNIQUE)، وشرطا 026 و038 لا يطابقانه
+INSERT INTO material_files (material_id, kind, state, derived_from_id)
+VALUES ('00000000-0000-4000-8000-000000005701', 'shots', 'received', '00000000-0000-4000-8000-000000005702')
+ON CONFLICT (derived_from_id, kind)
+  WHERE derived_from_id IS NOT NULL AND kind NOT IN ('delivery', 'circulated_render', 'production_draft', 'production_cover') DO NOTHING;
+SELECT pg_temp.assert((SELECT count(*) = 1 FROM material_files WHERE derived_from_id = '00000000-0000-4000-8000-000000005702' AND kind = 'shots'),
+  'one shots file per original');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_files (material_id, kind, state, derived_from_id)
+  VALUES ('00000000-0000-4000-8000-000000005701', 'shots', 'received', '00000000-0000-4000-8000-000000005702')
+  ON CONFLICT (derived_from_id, kind) WHERE derived_from_id IS NOT NULL AND kind NOT IN ('delivery', 'circulated_render') DO NOTHING $q$, '42P10');
+
+-- حالة الفهم: لكل أصل من مادته، حالات وحدها، وتُستبدل
+INSERT INTO material_understandings (file_id, material_id, transcript_state, shots_state)
+VALUES ('00000000-0000-4000-8000-000000005702', '00000000-0000-4000-8000-000000005701', 'disabled', 'failed');
+INSERT INTO material_understandings (file_id, material_id, transcript_state, shots_state)
+VALUES ('00000000-0000-4000-8000-000000005702', '00000000-0000-4000-8000-000000005701', 'ready', 'ready')
+ON CONFLICT (file_id) DO UPDATE SET transcript_state = EXCLUDED.transcript_state, shots_state = EXCLUDED.shots_state, completed_at = now();
+SELECT pg_temp.assert((SELECT transcript_state = 'ready' AND shots_state = 'ready' FROM material_understandings
+                        WHERE file_id = '00000000-0000-4000-8000-000000005702'), 'understanding is replaced by the latest report');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_understandings (file_id, material_id, transcript_state, shots_state)
+  VALUES ('00000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000005701', 'ready', 'ready') $q$, '23503');
+SELECT pg_temp.expect_error($q$
+  UPDATE material_understandings SET transcript_state = 'pending' WHERE file_id = '00000000-0000-4000-8000-000000005702' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE material_understandings SET shots_state = 'disabled' WHERE file_id = '00000000-0000-4000-8000-000000005702' $q$, '23514');
+
+-- المسودة: القالب يحدد المقاس والمدة، والآلية بلا طالب وواحدة لكل (أصل، قالب)، وEDL يوافق صفّه
+INSERT INTO production_drafts (id, material_id, material_version, source_file_id, template, aspect, target_duration_ms, trigger,
+                               title_text, location_text, edl, rules_version)
+VALUES ('00000000-0000-4000-8000-000000005721', '00000000-0000-4000-8000-000000005701', 1, '00000000-0000-4000-8000-000000005702',
+        'news_report', 'horizontal', 90000, 'auto', 'مادة للإنتاج الذاتي', 'غزة',
+        '{"template": "news_report", "aspect": "horizontal", "rules_version": "assembly-v1", "overlays": {"warning_card": false}}', 'assembly-v1');
+SELECT pg_temp.assert((SELECT state = 'requested' AND review = 'pending' AND loudness_target_lufs = -14 AND requested_by IS NULL
+                         AND NOT warning_card FROM production_drafts WHERE id = '00000000-0000-4000-8000-000000005721'),
+  'an automatic draft starts requested, pending, at -14 LUFS, without a requester');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO production_drafts (material_id, material_version, source_file_id, template, aspect, target_duration_ms, trigger,
+                                 title_text, edl, rules_version)
+  VALUES ('00000000-0000-4000-8000-000000005701', 1, '00000000-0000-4000-8000-000000005702', 'news_report', 'horizontal', 60000, 'auto',
+          'مادة للإنتاج الذاتي', '{"template": "news_report", "aspect": "horizontal", "rules_version": "assembly-v1", "overlays": {"warning_card": false}}',
+          'assembly-v1') $q$, '23505');
+INSERT INTO production_drafts (id, material_id, material_version, source_file_id, template, aspect, target_duration_ms, trigger,
+                               regenerate_of, requested_by, warning_card, title_text, edl, rules_version)
+VALUES ('00000000-0000-4000-8000-000000005722', '00000000-0000-4000-8000-000000005701', 1, '00000000-0000-4000-8000-000000005702',
+        'vertical_story', 'vertical', 45000, 'on_demand', '00000000-0000-4000-8000-000000005721', '00000000-0000-4000-8000-000000000013',
+        true, 'مادة للإنتاج الذاتي',
+        '{"template": "vertical_story", "aspect": "vertical", "rules_version": "assembly-v1", "overlays": {"warning_card": true}}', 'assembly-v1'),
+       ('00000000-0000-4000-8000-000000005723', '00000000-0000-4000-8000-000000005701', 1, '00000000-0000-4000-8000-000000005702',
+        'vertical_story', 'vertical', 30000, 'on_demand', NULL, '00000000-0000-4000-8000-000000000012',
+        false, 'مادة للإنتاج الذاتي',
+        '{"template": "vertical_story", "aspect": "vertical", "rules_version": "assembly-v1", "overlays": {"warning_card": false}}', 'assembly-v1');
+-- مصدر من مادة أخرى
+SELECT pg_temp.expect_error($q$
+  INSERT INTO production_drafts (material_id, material_version, source_file_id, template, aspect, target_duration_ms, trigger, requested_by,
+                                 title_text, edl, rules_version)
+  VALUES ('00000000-0000-4000-8000-000000005701', 1, '00000000-0000-4000-8000-000000000301', 'news_report', 'horizontal', 60000, 'on_demand',
+          '00000000-0000-4000-8000-000000000013', 'مادة للإنتاج الذاتي',
+          '{"template": "news_report", "aspect": "horizontal", "rules_version": "assembly-v1", "overlays": {"warning_card": false}}',
+          'assembly-v1') $q$, '23503');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET requested_by = '00000000-0000-4000-8000-000000000013' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET requested_by = NULL WHERE id = '00000000-0000-4000-8000-000000005722' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET trigger = 'scheduled' WHERE id = '00000000-0000-4000-8000-000000005722' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET aspect = 'vertical', edl = jsonb_set(edl, '{aspect}', '"vertical"') WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET target_duration_ms = 59999 WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET target_duration_ms = 60001 WHERE id = '00000000-0000-4000-8000-000000005722' $q$, '23514');
+UPDATE production_drafts SET target_duration_ms = 120000 WHERE id = '00000000-0000-4000-8000-000000005721';
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET template = 'interview', edl = jsonb_set(edl, '{template}', '"interview"') WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET title_text = E'‮مادة' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET title_text = E'مادة\nللإنتاج' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET title_text = repeat('م', 81) WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+UPDATE production_drafts SET title_text = repeat('م', 80) WHERE id = '00000000-0000-4000-8000-000000005721';
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET location_text = repeat('د', 45) WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET edl = '[]' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET edl = jsonb_set(edl, '{template}', '"vertical_story"') WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET edl = edl || jsonb_build_object('notes', repeat('x', 262144)) WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET warning_card = true WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET rules_version = 'v1', edl = jsonb_set(edl, '{rules_version}', '"v1"') WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET loudness_target_lufs = -23 WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET regenerate_of = '00000000-0000-4000-8000-000000005722' WHERE id = '00000000-0000-4000-8000-000000005722' $q$, '23514');
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET material_version = 0 WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+-- الإنتاج: requested ← rendering ← ready بملفها وقياسها، أو failed بسبب مرمّز
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET state = 'rendering' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET cover_file_id = '00000000-0000-4000-8000-000000005712' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+UPDATE production_drafts SET state = 'rendering', started_at = now() WHERE id = '00000000-0000-4000-8000-000000005721';
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET state = 'ready', file_id = '00000000-0000-4000-8000-000000005711', completed_at = now()
+   WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET state = 'ready', output_duration_ms = 88000, loudness_normalized = true, completed_at = now()
+   WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+UPDATE production_drafts SET state = 'ready', file_id = '00000000-0000-4000-8000-000000005711', cover_file_id = '00000000-0000-4000-8000-000000005712',
+       output_duration_ms = 88000, loudness_i_lufs = -14.1, loudness_tp_dbtp = -1.3, loudness_normalized = true, completed_at = now()
+ WHERE id = '00000000-0000-4000-8000-000000005721';
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET state = 'failed', completed_at = now() WHERE id = '00000000-0000-4000-8000-000000005722' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET state = 'failed', failure_reason = 'ffmpeg exited 1', completed_at = now() WHERE id = '00000000-0000-4000-8000-000000005722' $q$, '23514');
+UPDATE production_drafts SET state = 'failed', failure_reason = 'no_usable_footage', completed_at = now() WHERE id = '00000000-0000-4000-8000-000000005722';
+UPDATE production_drafts SET state = 'rendering', started_at = now() WHERE id = '00000000-0000-4000-8000-000000005723';
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET state = 'ready', file_id = '00000000-0000-4000-8000-000000005711', output_duration_ms = 30000,
+         loudness_normalized = false, completed_at = now() WHERE id = '00000000-0000-4000-8000-000000005723' $q$, '23505');
+UPDATE production_drafts SET state = 'ready', file_id = '00000000-0000-4000-8000-000000005713', cover_file_id = '00000000-0000-4000-8000-000000005715',
+       output_duration_ms = 30000, loudness_normalized = false, completed_at = now()
+ WHERE id = '00000000-0000-4000-8000-000000005723';
+-- المراجعة: الجاهزة وحدها تُحسم، والاعتماد يلازم نسخة produced مشتقة من ملف المسودة (واحدة لكل مسودة)، والرفض سببه
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET review = 'rejected', reject_reason = 'duration', decided_by = '00000000-0000-4000-8000-000000000013', decided_at = now()
+   WHERE id = '00000000-0000-4000-8000-000000005722' $q$, '23514');
+INSERT INTO material_files (id, material_id, kind, state, derived_from_id, storage_key, mime_type, sha256, verified_at)
+VALUES ('00000000-0000-4000-8000-000000005714', '00000000-0000-4000-8000-000000005701', 'produced', 'verified',
+        '00000000-0000-4000-8000-000000005711', 'derived/p/a/productions/1/news_report-horizontal.mp4', 'video/mp4', sha256('draft 1'::bytea), now());
+SELECT pg_temp.expect_error($q$
+  INSERT INTO material_files (material_id, kind, state, derived_from_id, mime_type, sha256, verified_at)
+  VALUES ('00000000-0000-4000-8000-000000005701', 'produced', 'verified', '00000000-0000-4000-8000-000000005711', 'video/mp4',
+          sha256('draft 1 again'::bytea), now()) $q$, '23505');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET review = 'approved', decided_by = '00000000-0000-4000-8000-000000000013', decided_at = now()
+   WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET review = 'approved', produced_file_id = '00000000-0000-4000-8000-000000005714'
+   WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET decided_by = '00000000-0000-4000-8000-000000000013', decided_at = now() WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+UPDATE production_drafts SET review = 'approved', produced_file_id = '00000000-0000-4000-8000-000000005714',
+       decided_by = '00000000-0000-4000-8000-000000000013', decided_at = now()
+ WHERE id = '00000000-0000-4000-8000-000000005721';
+SELECT pg_temp.expect_error($q$ UPDATE production_drafts SET reject_note = 'ملاحظة' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET review = 'rejected', decided_by = '00000000-0000-4000-8000-000000000012', decided_at = now()
+   WHERE id = '00000000-0000-4000-8000-000000005723' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET review = 'rejected', reject_reason = 'boring', decided_by = '00000000-0000-4000-8000-000000000012', decided_at = now()
+   WHERE id = '00000000-0000-4000-8000-000000005723' $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  UPDATE production_drafts SET review = 'rejected', reject_reason = 'captions_wrong', reject_note = E'⁧الترجمة',
+         decided_by = '00000000-0000-4000-8000-000000000012', decided_at = now() WHERE id = '00000000-0000-4000-8000-000000005723' $q$, '23514');
+UPDATE production_drafts SET review = 'rejected', reject_reason = 'captions_wrong', reject_note = 'الترجمة خاطئة في الثانية العاشرة',
+       decided_by = '00000000-0000-4000-8000-000000000012', decided_at = now()
+ WHERE id = '00000000-0000-4000-8000-000000005723';
+-- الأحداث الخمسة: معرّفات ورموز وحدها؛ لا عنوان ولا قائمة قص ولا ملاحظة رفض
+INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, actor_id, payload) VALUES
+  ('production.requested', 'material', '00000000-0000-4000-8000-000000005701', 'production.requested:smoke:auto', NULL,
+   '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005721",
+     "source_file_id": "00000000-0000-4000-8000-000000005702", "trigger": "auto"}'),
+  ('production.requested', 'material', '00000000-0000-4000-8000-000000005701', 'production.requested:smoke:on_demand', '00000000-0000-4000-8000-000000000013',
+   '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005722",
+     "source_file_id": "00000000-0000-4000-8000-000000005702", "requested_by": "00000000-0000-4000-8000-000000000013", "trigger": "on_demand"}'),
+  ('production.started', 'material', '00000000-0000-4000-8000-000000005701', 'production.started:smoke', NULL,
+   '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005721"}'),
+  ('production.completed', 'material', '00000000-0000-4000-8000-000000005701', 'production.completed:smoke', NULL,
+   '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005721",
+     "file_id": "00000000-0000-4000-8000-000000005711"}'),
+  ('production.failed', 'material', '00000000-0000-4000-8000-000000005701', 'production.failed:smoke', NULL,
+   '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005722",
+     "failure_reason": "no_usable_footage"}'),
+  ('production.decided', 'material', '00000000-0000-4000-8000-000000005701', 'production.decided:smoke:approve', '00000000-0000-4000-8000-000000000013',
+   '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005721",
+     "decision": "approve", "file_id": "00000000-0000-4000-8000-000000005714"}'),
+  ('production.decided', 'material', '00000000-0000-4000-8000-000000005701', 'production.decided:smoke:reject', '00000000-0000-4000-8000-000000000012',
+   '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005723",
+     "decision": "reject", "reason_code": "captions_wrong"}');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, payload)
+  VALUES ('production.requested', 'material', '00000000-0000-4000-8000-000000005701', 'production.requested:smoke:title',
+          '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005721",
+            "title_text": "مادة للإنتاج الذاتي"}') $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, payload)
+  VALUES ('production.decided', 'material', '00000000-0000-4000-8000-000000005701', 'production.decided:smoke:note',
+          '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005723",
+            "decision": "reject", "reason_code": "captions_wrong", "note": "الترجمة خاطئة"}') $q$, '23514');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO outbox_events (type, aggregate_type, aggregate_id, idempotency_key, payload)
+  VALUES ('production.started', 'material', '00000000-0000-4000-8000-000000005701', 'production.started:smoke:edl',
+          '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005721", "edl": {}}') $q$, '23514');
+-- التدقيق: معرّف المسودة وقالبها ومحفّزها وقرارها مقبولة، ولا عنوان ولا ملاحظة
+INSERT INTO audit_log (actor_id, action, target_type, target_id, details)
+VALUES ('00000000-0000-4000-8000-000000000013', 'production_draft.approved', 'material', '00000000-0000-4000-8000-000000005701',
+        '{"material_id": "00000000-0000-4000-8000-000000005701", "production_id": "00000000-0000-4000-8000-000000005721",
+          "template": "news_report", "trigger": "auto", "decision": "approve", "file_id": "00000000-0000-4000-8000-000000005714"}');
+SELECT pg_temp.expect_error($q$
+  INSERT INTO audit_log (actor_id, action, details)
+  VALUES ('00000000-0000-4000-8000-000000000012', 'production_draft.rejected',
+          '{"production_id": "00000000-0000-4000-8000-000000005723", "reject_note": "الترجمة خاطئة"}') $q$, '23514');
+-- قاعدة نص العنوان تعمل بمسار بحث فارغ (الاستعادة)
+SET LOCAL search_path = '';
+SELECT pg_temp.expect_error($q$
+  UPDATE public.production_drafts SET title_text = E'‮مادة' WHERE id = '00000000-0000-4000-8000-000000005721' $q$, '23514');
+SET LOCAL search_path TO DEFAULT;
+-- حذف المادة يُسقط مسوداتها وملفاتها وحالة فهمها
+DELETE FROM materials WHERE id = '00000000-0000-4000-8000-000000005701';
+SELECT pg_temp.assert((SELECT count(*) = 0 FROM production_drafts WHERE material_id = '00000000-0000-4000-8000-000000005701')
+                  AND (SELECT count(*) = 0 FROM material_understandings WHERE material_id = '00000000-0000-4000-8000-000000005701')
+                  AND (SELECT count(*) = 0 FROM material_files WHERE material_id = '00000000-0000-4000-8000-000000005701'),
+  'deleting the material removes its drafts, their files and its understanding');
+SET CONSTRAINTS ALL DEFERRED;
+
 SET CONSTRAINTS ALL DEFERRED;
 -- الدوال تعمل بمسار بحث فارغ (الاستعادة)
 SET LOCAL search_path = '';

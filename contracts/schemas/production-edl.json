@@ -1,0 +1,927 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://post-history/contracts/schemas/production-edl.json",
+  "title": "ProductionEdl",
+  "description": "قائمة قرارات القص (EDL) للمسودة الآلية (ADR 0127): ما اختاره التجميع بالقواعد من أصل المادة المتحقق، وأين يقع في الناتج، ولماذا، وما استبعده ولماذا. يكتبها الخادم مع المسودة ويعرضها للمنتج كما هي، ويبني منها عامل الوسائط الفيديو. لا نص كلام فيها ولا عنوان ولا مكان ولا اسم: أرقام ومعرّفات ورموز مغلقة وحدها، فنص الترجمة المحروقة لا يُخزَّن هنا بل يُحسب عند قراءة العامل للمهمة (MediaProductionJob.captions). الأزمنة بالملّي ثانية: in_ms وout_ms على خط زمن الأصل (الصفر = source_start_pts_us، كما في timeline.json)، وat_ms على خط زمن الناتج كاملًا (بطاقة التحذير والمقدمة محسوبتان). مسودة دائمًا ومحلية دائمًا.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "rules_version",
+    "status",
+    "route",
+    "template",
+    "aspect",
+    "target_duration_ms",
+    "source_start_pts_us",
+    "speech_source",
+    "inputs",
+    "output",
+    "clips",
+    "excluded",
+    "overlays",
+    "cover",
+    "finishing",
+    "notes"
+  ],
+  "properties": {
+    "format_version": {
+      "const": 1
+    },
+    "rules_version": {
+      "description": "إصدار قواعد التجميع التي أنتجتها (assembly-v1 في الإصدار الأول)؛ الإدخال نفسه بالقواعد نفسها يعطي القائمة نفسها بايتًا ببايت",
+      "type": "string",
+      "pattern": "^assembly-v[1-9][0-9]{0,2}$"
+    },
+    "status": {
+      "const": "draft"
+    },
+    "route": {
+      "const": "local",
+      "description": "التجميع والإنتاج على خوادمنا وحدها؛ لا مزوّد خارجي في أي خطوة"
+    },
+    "template": {
+      "description": "news_report «تقرير إخباري» 16:9 من 60 إلى 120 ث، وvertical_story «قصة عمودية» 9:16 من 30 إلى 60 ث بقص من الوسط وترجمة عربية محروقة",
+      "enum": [
+        "news_report",
+        "vertical_story"
+      ]
+    },
+    "aspect": {
+      "enum": [
+        "horizontal",
+        "vertical"
+      ],
+      "description": "يتبع القالب: news_report أفقي 16:9، وvertical_story عمودي 9:16"
+    },
+    "target_duration_ms": {
+      "description": "المدة المستهدفة للفيديو كله بمقدمته وخاتمته وبطاقة التحذير إن وُجدت: 60–120 ث لـ news_report و30–60 ث لـ vertical_story",
+      "type": "integer",
+      "minimum": 30000,
+      "maximum": 120000
+    },
+    "source_start_pts_us": {
+      "$ref": "#/$defs/ptsUs"
+    },
+    "speech_source": {
+      "description": "من أين جاءت المقتطفات الصوتية: transcript من التفريغ بحدود الكلمات، أو audio_energy من مديات الصوت في shots.json (activity) حين لا تفريغ (التفريغ مطفأ أو بلا صوت). مع audio_energy لا ترجمة محروقة ولا حدود كلمات (قرار المنسّق، ADR 0127)",
+      "enum": [
+        "transcript",
+        "audio_energy"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_file_id",
+        "source_duration_ms",
+        "transcript_file_id",
+        "transcript_sha256",
+        "shots_file_id",
+        "shots_sha256"
+      ],
+      "description": "المدخلات بمعرّفاتها وبصماتها كما سُجّلت مشتقاتٍ، فيُعرف أيّ ملفين قرأهما التجميع",
+      "properties": {
+        "source_file_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "source_duration_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transcript_file_id": {
+          "$ref": "#/$defs/nullableUuid"
+        },
+        "transcript_sha256": {
+          "$ref": "#/$defs/nullableSha256"
+        },
+        "shots_file_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "shots_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "duration_ms",
+        "body_ms",
+        "sequence"
+      ],
+      "properties": {
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "مدة الناتج كله كما خطّط لها التجميع"
+        },
+        "body_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "مجموع مدد المقاطع (المتن)"
+        },
+        "sequence": {
+          "description": "ترتيب أجزاء الناتج: بطاقة التحذير (إن وُجدت) ثم المقدمة ثم المتن ثم الخاتمة",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/productionEdlPart"
+          }
+        }
+      }
+    },
+    "clips": {
+      "description": "المقاطع المختارة بترتيبها في الناتج، وهو ترتيب التصوير. فارغة حين لا يبقى شيء صالح بعد الاستبعاد (المسودة failed بسبب no_usable_footage)",
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "$ref": "#/$defs/productionEdlClip"
+      }
+    },
+    "excluded": {
+      "description": "ما استُبعد من الأصل بسببه؛ المديات المتجاورة بالسبب نفسه تُدمج",
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/productionEdlExclusion"
+      }
+    },
+    "overlays": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logo",
+        "lower_third",
+        "captions",
+        "warning_card"
+      ],
+      "properties": {
+        "logo": {
+          "type": "boolean"
+        },
+        "lower_third": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "at_ms",
+            "duration_ms",
+            "title",
+            "location"
+          ],
+          "description": "الشريط السفلي: عنوان المادة كما كتبه الإنسان (لا عنوان آليًا أبدًا) والمكان من المحافظة والمنطقة إن وُجد",
+          "properties": {
+            "at_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "title": {
+              "const": "from_material"
+            },
+            "location": {
+              "type": "boolean"
+            }
+          }
+        },
+        "captions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "burned_in",
+            "source"
+          ],
+          "description": "ترجمة محروقة في قصة عمودية من التفريغ وحده؛ لا ترجمة في تقرير إخباري ولا مع audio_energy",
+          "properties": {
+            "burned_in": {
+              "type": "boolean"
+            },
+            "source": {
+              "enum": [
+                "transcript",
+                null
+              ]
+            }
+          },
+          "if": {
+            "type": "object",
+            "properties": {
+              "burned_in": {
+                "const": true
+              }
+            },
+            "required": [
+              "burned_in"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "const": "transcript"
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "const": null
+              }
+            }
+          }
+        },
+        "warning_card": {
+          "type": "boolean",
+          "description": "تبدأ المسودة ببطاقة تحذير (مادة موسومة بالحساسية، بطلب صريح وحده)"
+        }
+      }
+    },
+    "cover": {
+      "description": "لقطة الغلاف من مقطع مختار؛ null حين لا مقطع",
+      "$ref": "#/$defs/productionEdlCover"
+    },
+    "finishing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "loudness_target_lufs",
+        "true_peak_max_dbtp",
+        "color"
+      ],
+      "properties": {
+        "loudness_target_lufs": {
+          "const": -14,
+          "description": "هدف الجهارة للقالبين في الإصدار الأول (ADR 0127)؛ تغييره لقالب بعينه تغيير في العقد"
+        },
+        "true_peak_max_dbtp": {
+          "const": -1
+        },
+        "color": {
+          "enum": [
+            "normalize_only",
+            "conservative"
+          ],
+          "description": "normalize_only: تسوية النطاق والمصفوفة إلى BT.709 وحدها (الإصدار الأول). conservative: تصحيح محافظ لا يُفعَّل إلا بعد قياس يثبت أنه لا يضر"
+        }
+      }
+    },
+    "notes": {
+      "description": "ملاحظات مرمّزة للمنتج: short_source الناتج أقصر من حدّ القالب الأدنى (لا حشو ولا تكرار)، no_speech لا مقتطف صوتي صالح فالمتن لقطات تغطية، no_shot_boundaries لا حدود لقطات فعومل الأصل لقطة واحدة، soundbite_over_body لم يتسع مقتطف للمتن فأُخذ أقصرها (≤ 1.25 من المتن)، quality_unknown لا قياسات جودة v2 (shots.json v1) فعوملت المجهولة سليمة، no_audio_signal لا تفريغ ولا قياس للصوت (لا activity ولا silences) فالمتن لقطات تغطية",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "short_source",
+          "no_speech",
+          "no_shot_boundaries",
+          "soundbite_over_body",
+          "quality_unknown",
+          "no_audio_signal"
+        ]
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "const": "news_report"
+          }
+        },
+        "required": [
+          "template"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "aspect": {
+            "const": "horizontal"
+          },
+          "target_duration_ms": {
+            "type": "integer",
+            "minimum": 60000,
+            "maximum": 120000
+          },
+          "overlays": {
+            "type": "object",
+            "properties": {
+              "captions": {
+                "type": "object",
+                "properties": {
+                  "burned_in": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "const": "vertical_story"
+          }
+        },
+        "required": [
+          "template"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "aspect": {
+            "const": "vertical"
+          },
+          "target_duration_ms": {
+            "type": "integer",
+            "minimum": 30000,
+            "maximum": 60000
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "speech_source": {
+            "const": "transcript"
+          }
+        },
+        "required": [
+          "speech_source"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "transcript_file_id": {
+                "type": "string"
+              },
+              "transcript_sha256": {
+                "type": "string"
+              }
+            }
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "if": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "const": "soundbite"
+                  }
+                },
+                "required": [
+                  "role"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "required": [
+                  "speech"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "transcript_file_id": {
+                "type": "null"
+              },
+              "transcript_sha256": {
+                "type": "null"
+              }
+            }
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "not": {
+                "type": "object",
+                "required": [
+                  "speech"
+                ]
+              }
+            }
+          },
+          "overlays": {
+            "type": "object",
+            "properties": {
+              "captions": {
+                "type": "object",
+                "properties": {
+                  "burned_in": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "overlays": {
+            "type": "object",
+            "properties": {
+              "warning_card": {
+                "const": true
+              }
+            },
+            "required": [
+              "warning_card"
+            ]
+          }
+        },
+        "required": [
+          "overlays"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "object",
+            "properties": {
+              "sequence": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "warning_card"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "intro"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "body"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "outro"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "object",
+            "properties": {
+              "sequence": {
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "intro"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "body"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "outro"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "nullableUuid": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "nullableSha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+    },
+    "ptsUs": {
+      "type": "integer",
+      "minimum": -4503599627370496,
+      "maximum": 4503599627370496
+    },
+    "nullableIndex": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "shotIndexes": {
+      "description": "أرقام اللقطات (index في shots.json) التي يمسّها المدى",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 1000,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "productionEdlPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "description": "جزء من الناتج: warning_card بطاقة التحذير، intro المقدمة، body المتن (مدته output.body_ms فلا مدة له هنا)، outro الخاتمة",
+      "properties": {
+        "kind": {
+          "enum": [
+            "warning_card",
+            "intro",
+            "body",
+            "outro"
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "if": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "body"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "not": {
+          "type": "object",
+          "required": [
+            "duration_ms"
+          ]
+        }
+      },
+      "else": {
+        "type": "object",
+        "required": [
+          "duration_ms"
+        ]
+      }
+    },
+    "productionEdlClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "source_file_id",
+        "in_ms",
+        "out_ms",
+        "at_ms",
+        "role",
+        "reasons",
+        "shots"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_file_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "in_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "out_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000
+        },
+        "at_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "role": {
+          "enum": [
+            "soundbite",
+            "b_roll"
+          ],
+          "description": "soundbite «مقتطف صوتي» بصوته كاملًا، وb_roll «لقطة تغطية»"
+        },
+        "reasons": {
+          "description": "soundbite_whole مقتطف كامل عند حدود الكلمات، voiced_range مدى صوتي كامل (audio_energy)، shortest_soundbite أقصر مقتطف حين لم يتسع غيره، best_remaining_shot أفضل لقطة متبقية بالحدة والثبات والتعريض، chronological بترتيب التصوير، merged دُمج مقطعان بينهما أقل من 300 ms",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "soundbite_whole",
+              "voiced_range",
+              "shortest_soundbite",
+              "best_remaining_shot",
+              "chronological",
+              "merged"
+            ]
+          }
+        },
+        "speech": {
+          "description": "حدود المقتطف بأرقام المقاطع والكلمات في transcript.json (بعد حذف الفارغة)، وعدد كلماته؛ لا نص",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "segment_from",
+            "word_from",
+            "segment_to",
+            "word_to",
+            "words"
+          ],
+          "properties": {
+            "segment_from": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "word_from": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "segment_to": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "word_to": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "words": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "shots": {
+          "$ref": "#/$defs/shotIndexes"
+        },
+        "quality": {
+          "description": "ملاحظة الجودة على المقتطف المُبقى رغم علَم (null = مجهول، أي shots.json v1)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "shaky",
+            "blurry",
+            "exposure"
+          ],
+          "properties": {
+            "shaky": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "blurry": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "exposure": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "ok",
+                "under",
+                "over",
+                "black",
+                "white",
+                null
+              ]
+            }
+          }
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "description": "درجة الاختيار بقواعد التجميع (للتفسير، لا مقياس جودة)"
+        }
+      },
+      "if": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "const": "b_roll"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "not": {
+          "type": "object",
+          "required": [
+            "speech"
+          ]
+        }
+      }
+    },
+    "productionEdlExclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_file_id",
+        "in_ms",
+        "out_ms",
+        "reason"
+      ],
+      "properties": {
+        "source_file_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "in_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "out_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000
+        },
+        "reason": {
+          "description": "silence صمت بين كلمتين أطول من 0.7 ث، shaky اهتزاز، blurry ضبابية، overexposed تعريض زائد أو إطارات بيضاء، underexposed تعريض ناقص أو إطارات سوداء، repeated_shot لقطة مكررة، repeated_take إعادة للعبارة نفسها (يبقى الأخير)، false_start بداية متعثرة، too_short أقصر من حدّ القاعدة، poor_visual مقتطف نصفه أو أكثر في لقطات سوداء أو بيضاء أو بعلَمين، over_budget خارج المدة المستهدفة",
+          "enum": [
+            "silence",
+            "shaky",
+            "blurry",
+            "overexposed",
+            "underexposed",
+            "repeated_shot",
+            "repeated_take",
+            "false_start",
+            "too_short",
+            "poor_visual",
+            "over_budget"
+          ]
+        },
+        "duplicate_of_shot": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "مع repeated_shot وحده: اللقطة السابقة التي تكررها"
+        },
+        "shots": {
+          "$ref": "#/$defs/shotIndexes"
+        }
+      },
+      "if": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "const": "repeated_shot"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "duplicate_of_shot"
+        ]
+      },
+      "else": {
+        "type": "object",
+        "not": {
+          "type": "object",
+          "required": [
+            "duplicate_of_shot"
+          ]
+        }
+      }
+    },
+    "productionEdlCover": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "source_file_id",
+        "at_ms",
+        "shot_index",
+        "reasons"
+      ],
+      "properties": {
+        "source_file_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "at_ms": {
+          "$ref": "#/$defs/ms",
+          "description": "على خط زمن الأصل"
+        },
+        "shot_index": {
+          "$ref": "#/$defs/nullableIndex"
+        },
+        "reasons": {
+          "description": "sharpest_well_exposed أعلى حدة بتعريض سليم بين لقطات المقاطع المختارة (التغطية أولًا)، first_selected_shot وسط أول لقطة مختارة حين لا قياس للحدة",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "sharpest_well_exposed",
+              "first_selected_shot"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "4405",
+  "type": "production.failed",
+  "aggregate_type": "material",
+  "aggregate_id": "7b4a1f6e-3c2d-4e8f-9a1b-2c3d4e5f6a7b",
+  "occurred_at": "2026-12-12T10:00:00Z",
+  "idempotency_key": "production.failed:7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e",
+  "actor_id": null,
+  "payload": {
+    "material_id": "7b4a1f6e-3c2d-4e8f-9a1b-2c3d4e5f6a7b",
+    "production_id": "7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e",
+    "failure_reason": "ffmpeg exited 1"
+  },
+  "published_at": null,
+  "attempts": 0
+}

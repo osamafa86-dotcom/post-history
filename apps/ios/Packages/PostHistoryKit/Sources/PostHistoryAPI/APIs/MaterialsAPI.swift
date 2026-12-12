@@ -53,6 +53,59 @@ open class MaterialsAPI {
     }
 
     /**
+     اعتماد المسودة نسخةً مُنتَجة أو رفضها بسبب (ADR 0127)
+     
+     - parameter idempotencyKey: (header) مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على &#x60;/auth/_*&#x60;: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. 
+     - parameter id: (path) معرّف المادة 
+     - parameter productionId: (path) معرّف المسودة الآلية (&#x60;ProductionDraft.id&#x60;) 
+     - parameter productionDecision: (body)  
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: ProductionDraftDetail
+     */
+    open class func decideMaterialProductionDraft(idempotencyKey: String, id: UUID, productionId: UUID, productionDecision: ProductionDecision, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) async throws(ErrorResponse) -> ProductionDraftDetail {
+        return try await decideMaterialProductionDraftWithRequestBuilder(idempotencyKey: idempotencyKey, id: id, productionId: productionId, productionDecision: productionDecision, apiConfiguration: apiConfiguration).execute().body
+    }
+
+    /**
+     اعتماد المسودة نسخةً مُنتَجة أو رفضها بسبب (ADR 0127)
+     - POST /materials/{id}/production-drafts/{production_id}/decision
+     - - **الاعتماد** (`approve`): المسودة `ready` و`pending`، والحقوق غير `blocked` ولا `withdrawn`، والحالة التحريرية `accepted`   أو `in_production` أو `final_review` أو `published`، وإن صارت المادة موسومة بالحساسية فالمسودة ببطاقة التحذير؛ وإلا   `409 production_not_allowed` و`details.failed` من `editorial_state` و`rights_state` و`warning_card`. الأثر في معاملة واحدة:   ملف `produced` جديد للمادة (ADR 0104) بمفتاح تخزين ملف المسودة وبصمته بلا نسخ، مشتق منه (`derived_from_id`) ومتحقق،   و`review = approved` و`produced_file_id`، وحدث `production.decided` بـ `file_id`، والتدقيق. **لا نشر:** لا انتقال تحريري ولا   رفع لإصدار المادة؛ المسار التحريري كما هو. - **الرفض** (`reject`): `reason` إلزامي، و`note` اختيارية تُحفظ على المسودة وحدها ولا تدخل حدثًا ولا تدقيقًا ولا إشعارًا.   الأثر: `review = rejected` وحدث `production.decided` بـ `reason_code`، والتدقيق. - **التكرار:** القرار نفسه على مسودة حُسمت به يعيدها `200` دون أثر جديد. المسودة غير الجاهزة، أو المحسومة بقرار آخر،   `409 production_state_conflict`. 
+     - Bearer Token:
+       - type: http
+       - name: bearerAuth
+     - parameter idempotencyKey: (header) مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على &#x60;/auth/_*&#x60;: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. 
+     - parameter id: (path) معرّف المادة 
+     - parameter productionId: (path) معرّف المسودة الآلية (&#x60;ProductionDraft.id&#x60;) 
+     - parameter productionDecision: (body)  
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: RequestBuilder<ProductionDraftDetail> 
+     */
+    open class func decideMaterialProductionDraftWithRequestBuilder(idempotencyKey: String, id: UUID, productionId: UUID, productionDecision: ProductionDecision, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) -> RequestBuilder<ProductionDraftDetail> {
+        var localVariablePath = "/materials/{id}/production-drafts/{production_id}/decision"
+        let idPreEscape = "\(APIHelper.mapValueToPathItem(id))"
+        let idPostEscape = idPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        localVariablePath = localVariablePath.replacingOccurrences(of: "{id}", with: idPostEscape, options: .literal, range: nil)
+        let productionIdPreEscape = "\(APIHelper.mapValueToPathItem(productionId))"
+        let productionIdPostEscape = productionIdPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        localVariablePath = localVariablePath.replacingOccurrences(of: "{production_id}", with: productionIdPostEscape, options: .literal, range: nil)
+        let localVariableURLString = apiConfiguration.basePath + localVariablePath
+        let localVariableParameters = JSONEncodingHelper.encodingParameters(forEncodableObject: productionDecision, codableHelper: apiConfiguration.codableHelper)
+
+        let localVariableUrlComponents = URLComponents(string: localVariableURLString)
+
+        let localVariableNillableHeaders: [String: (any Sendable)?] = [
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey.asParameter(codableHelper: apiConfiguration.codableHelper),
+        ]
+
+        let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
+
+        let localVariableRequestBuilder: RequestBuilder<ProductionDraftDetail>.Type = apiConfiguration.requestBuilderFactory.getBuilder()
+
+        return localVariableRequestBuilder.init(method: "POST", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: true, apiConfiguration: apiConfiguration)
+    }
+
+    /**
      قراءة مادة
      
      - parameter id: (path) معرّف المادة 
@@ -196,7 +249,7 @@ open class MaterialsAPI {
     /**
      رابط قراءة موقّع قصير العمر لمشتق من المادة (v0.1)
      - GET /materials/{id}/files/{file_id}/download-url
-     - للمشتقات وحدها (`proxy` و`hls` و`audio` و`thumbnail` و`transcript` و`captions` و`shot_list`، و`circulated_render` بشرطه أدناه) في حالة `verified`. الأصل والملاحظة الصوتية وحزمة التصدير لا تُعطى رابطًا هنا (`404`؛ الحزمة من `/materials/{id}/export/download-url`)، وكذلك ملف لا يخص المادة أو مادة خارج نطاق المستدعي، بلا تفريق. الرابط موقّع من التخزين ومدته ≤ 10 دقائق (`expires_at`)، يخص هذا الملف وحده، ولا يحمل بيانات كاشفة: لا اسم ملف أصلي ولا اسم مراسل ولا معرّف جهاز، ومفتاح التخزين بالمعرّفات وحدها. يُعاد طلبه عند الانتهاء ولا يُخزَّن (`Cache-Control: no-store`). **المشتقات النصية حساسة افتراضيًا (`transcript` و`captions` و`shot_list`، threat-model §9.1):** رابطها لأدوار تعديل المادة وحدها، أي `x-roles` على `PATCH /materials/{id}` ضمن النطاق (`reporter` مالك المادة، و`supervisor` و`editor_in_chief` و`system_admin`). غيرهم يُرد `404` بالشكل نفسه للملف المفقود، لا `403`. وكل إصدار رابط لها يُسجَّل في التدقيق قراءةً حساسة `material.sensitive_read` (`material_id` و`file_id` و`field_keys: [<النوع>]`). **مشتقات الملاحظة الصوتية تأخذ حكم تفريغها:** كل مشتق مصدره (`derived_from_id`) ملف `voice_note`، ومنه `audio`، رابطه لأدوار تعديل المادة وحدها كالمشتقات النصية، وغيرهم `404` بالشكل نفسه، وإصداره قراءة حساسة (`material.sensitive_read`، `field_keys: [voice_note]`). **نسخة قالب «مواد متداولة» أو «الشاهد» (`circulated_render`، ADR 0091 و0109، أُضيف بعد v0.3):** `file_id` من `MaterialRender.file_id` (لا تظهر في `Material.files`). رابطها لأدوار طلب النسخة وحدها (`x-roles` على `POST /materials/{id}/renders` ضمن النطاق)، وغيرهم `404` بالشكل نفسه. وإن لم تعد المادة تستوفي شروط النسخة الحقوقية والتحريرية (حقوق `blocked` أو `withdrawn`، أو حالة تحريرية خارج `accepted` و`in_production` و`final_review` و`published`) فـ `409 render_not_allowed`: المشتق يسقط بسقوط أصله. الحساسية لا تمنع الرابط (قرار المالك 2026-11-02). كل إصدار رابط يُسجَّل في التدقيق كغيره (`material_file.download_url_issued`، `material_id` و`file_id`). **النسخة المُنتَجة (`produced`، ADR 0104، أُضيف بعد v0.3):** المرفوعة من المونتير ومشتق العامل معًا، لأدوار الإنتاج وحدها: `producer` و`supervisor` في نطاقه و`editor_in_chief` و`system_admin`. غيرهم `404` بالشكل نفسه، ويُسجَّل الإصدار كغيره.
+     - للمشتقات وحدها (`proxy` و`hls` و`audio` و`thumbnail` و`transcript` و`captions` و`shot_list`، و`circulated_render` و`production_draft` و`production_cover` بشرطها أدناه) في حالة `verified`. الأصل والملاحظة الصوتية وحزمة التصدير لا تُعطى رابطًا هنا (`404`؛ الحزمة من `/materials/{id}/export/download-url`)، وكذلك ملف لا يخص المادة أو مادة خارج نطاق المستدعي، بلا تفريق. الرابط موقّع من التخزين ومدته ≤ 10 دقائق (`expires_at`)، يخص هذا الملف وحده، ولا يحمل بيانات كاشفة: لا اسم ملف أصلي ولا اسم مراسل ولا معرّف جهاز، ومفتاح التخزين بالمعرّفات وحدها. يُعاد طلبه عند الانتهاء ولا يُخزَّن (`Cache-Control: no-store`). **المشتقات النصية حساسة افتراضيًا (`transcript` و`captions` و`shot_list`، threat-model §9.1):** رابطها لأدوار تعديل المادة وحدها، أي `x-roles` على `PATCH /materials/{id}` ضمن النطاق (`reporter` مالك المادة، و`supervisor` و`editor_in_chief` و`system_admin`). غيرهم يُرد `404` بالشكل نفسه للملف المفقود، لا `403`. وكل إصدار رابط لها يُسجَّل في التدقيق قراءةً حساسة `material.sensitive_read` (`material_id` و`file_id` و`field_keys: [<النوع>]`). **مشتقات الملاحظة الصوتية تأخذ حكم تفريغها:** كل مشتق مصدره (`derived_from_id`) ملف `voice_note`، ومنه `audio`، رابطه لأدوار تعديل المادة وحدها كالمشتقات النصية، وغيرهم `404` بالشكل نفسه، وإصداره قراءة حساسة (`material.sensitive_read`، `field_keys: [voice_note]`). **نسخة قالب «مواد متداولة» أو «الشاهد» (`circulated_render`، ADR 0091 و0109، أُضيف بعد v0.3):** `file_id` من `MaterialRender.file_id` (لا تظهر في `Material.files`). رابطها لأدوار طلب النسخة وحدها (`x-roles` على `POST /materials/{id}/renders` ضمن النطاق)، وغيرهم `404` بالشكل نفسه. وإن لم تعد المادة تستوفي شروط النسخة الحقوقية والتحريرية (حقوق `blocked` أو `withdrawn`، أو حالة تحريرية خارج `accepted` و`in_production` و`final_review` و`published`) فـ `409 render_not_allowed`: المشتق يسقط بسقوط أصله. الحساسية لا تمنع الرابط (قرار المالك 2026-11-02). كل إصدار رابط يُسجَّل في التدقيق كغيره (`material_file.download_url_issued`، `material_id` و`file_id`). **النسخة المُنتَجة (`produced`، ADR 0104، أُضيف بعد v0.3):** المرفوعة من المونتير ومشتق العامل معًا، لأدوار الإنتاج وحدها: `producer` و`supervisor` في نطاقه و`editor_in_chief` و`system_admin`. غيرهم `404` بالشكل نفسه، ويُسجَّل الإصدار كغيره. وما صار `produced` باعتماد مسودة `vertical_story` (ADR 0127) يحمل ترجمة محروقة، فيُسجَّل إصدار رابطه قراءةً حساسة كالمسودة نفسها. **المسودة الآلية وغلافها (`production_draft` و`production_cover`، ADR 0127، أُضيف بعد v0.3):** `file_id` من `ProductionDraft.file_id` و`cover_file_id` (لا يظهران في `Material.files`). رابطهما لأدوار المراجعة وحدها (`x-roles` على `POST /materials/{id}/production-drafts` ضمن النطاق)، وغيرهم `404` بالشكل نفسه؛ والعلم `PRODUCTION_DRAFTS_ENABLED` مطفأ `404` كذلك. حقوق `blocked` أو `withdrawn` `409 production_not_allowed`: المشتق يسقط بسقوط أصله. الحساسية لا تمنع الرابط. كل إصدار رابط يُسجَّل في التدقيق (`material_file.download_url_issued`)، إلا فيديو مسودة `vertical_story` ففيه ترجمة محروقة من التفريغ: يُسجَّل قراءةً حساسة `material.sensitive_read` (`material_id` و`file_id` و`field_keys: [captions]`، تعديل R11 في ADR 0127).
      - Bearer Token:
        - type: http
        - name: bearerAuth
@@ -226,6 +279,54 @@ open class MaterialsAPI {
         let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
 
         let localVariableRequestBuilder: RequestBuilder<FileDownloadUrl>.Type = apiConfiguration.requestBuilderFactory.getBuilder()
+
+        return localVariableRequestBuilder.init(method: "GET", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: true, apiConfiguration: apiConfiguration)
+    }
+
+    /**
+     مسودة آلية بقائمة قصها كاملة (ADR 0127)
+     
+     - parameter id: (path) معرّف المادة 
+     - parameter productionId: (path) معرّف المسودة الآلية (&#x60;ProductionDraft.id&#x60;) 
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: ProductionDraftDetail
+     */
+    open class func getMaterialProductionDraft(id: UUID, productionId: UUID, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) async throws(ErrorResponse) -> ProductionDraftDetail {
+        return try await getMaterialProductionDraftWithRequestBuilder(id: id, productionId: productionId, apiConfiguration: apiConfiguration).execute().body
+    }
+
+    /**
+     مسودة آلية بقائمة قصها كاملة (ADR 0127)
+     - GET /materials/{id}/production-drafts/{production_id}
+     - المسودة كما في القائمة ومعها قائمة القص (`edl`) بمخطط `schemas/production-edl.json`: أي ملف، ومن أين إلى أين، وأين يقع في الناتج، ولماذا، وما استُبعد ولماذا. لا نص كلام فيها. بأدوار المراجعة وضمن نطاقها كالقائمة؛ المسودة من مادة أخرى أو خارج النطاق `404`.
+     - Bearer Token:
+       - type: http
+       - name: bearerAuth
+     - parameter id: (path) معرّف المادة 
+     - parameter productionId: (path) معرّف المسودة الآلية (&#x60;ProductionDraft.id&#x60;) 
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: RequestBuilder<ProductionDraftDetail> 
+     */
+    open class func getMaterialProductionDraftWithRequestBuilder(id: UUID, productionId: UUID, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) -> RequestBuilder<ProductionDraftDetail> {
+        var localVariablePath = "/materials/{id}/production-drafts/{production_id}"
+        let idPreEscape = "\(APIHelper.mapValueToPathItem(id))"
+        let idPostEscape = idPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        localVariablePath = localVariablePath.replacingOccurrences(of: "{id}", with: idPostEscape, options: .literal, range: nil)
+        let productionIdPreEscape = "\(APIHelper.mapValueToPathItem(productionId))"
+        let productionIdPostEscape = productionIdPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        localVariablePath = localVariablePath.replacingOccurrences(of: "{production_id}", with: productionIdPostEscape, options: .literal, range: nil)
+        let localVariableURLString = apiConfiguration.basePath + localVariablePath
+        let localVariableParameters: [String: any Sendable]? = nil
+
+        let localVariableUrlComponents = URLComponents(string: localVariableURLString)
+
+        let localVariableNillableHeaders: [String: (any Sendable)?] = [
+            :
+        ]
+
+        let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
+
+        let localVariableRequestBuilder: RequestBuilder<ProductionDraftDetail>.Type = apiConfiguration.requestBuilderFactory.getBuilder()
 
         return localVariableRequestBuilder.init(method: "GET", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: true, apiConfiguration: apiConfiguration)
     }
@@ -275,6 +376,55 @@ open class MaterialsAPI {
         let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
 
         let localVariableRequestBuilder: RequestBuilder<ListMaterialDuplicates200Response>.Type = apiConfiguration.requestBuilderFactory.getBuilder()
+
+        return localVariableRequestBuilder.init(method: "GET", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: true, apiConfiguration: apiConfiguration)
+    }
+
+    /**
+     المسودات الآلية للمادة، الأحدث أولًا، وحالة الفهم الآلي لأصلها (ADR 0127)
+     
+     - parameter id: (path) معرّف المادة 
+     - parameter limit: (query) الحد الأقصى للمسودات المعادة، الأحدث أولًا (optional, default to 20)
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: ProductionDraftPage
+     */
+    open class func listMaterialProductionDrafts(id: UUID, limit: Int? = nil, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) async throws(ErrorResponse) -> ProductionDraftPage {
+        return try await listMaterialProductionDraftsWithRequestBuilder(id: id, limit: limit, apiConfiguration: apiConfiguration).execute().body
+    }
+
+    /**
+     المسودات الآلية للمادة، الأحدث أولًا، وحالة الفهم الآلي لأصلها (ADR 0127)
+     - GET /materials/{id}/production-drafts
+     - كل مسودة بقالبها ومدتها المستهدفة ومحفّزها وحالتي إنتاجها ومراجعتها وملخص قائمة القص، دون القائمة نفسها (من `GET /materials/{id}/production-drafts/{production_id}`). `understanding` حالة الفهم الآلي (التفريغ واللقطات وجودتها) لأصل المادة المرئي المتحقق، و`null` حين لا أصل مرئيًا متحققًا. الفيديو والغلاف برابط `GET /materials/{id}/files/{file_id}/download-url` بـ `file_id` و`cover_file_id` منها، ولا يظهران في `Material.files`. بأدوار المراجعة وضمن نطاقها: `editor_in_chief` كل المواد، و`supervisor` مواد نطاقه، و`producer` المقبولة للإنتاج فما بعدها؛ المادة خارج النطاق `404`، والعلم `PRODUCTION_DRAFTS_ENABLED` مطفأ `404` كذلك.
+     - Bearer Token:
+       - type: http
+       - name: bearerAuth
+     - parameter id: (path) معرّف المادة 
+     - parameter limit: (query) الحد الأقصى للمسودات المعادة، الأحدث أولًا (optional, default to 20)
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: RequestBuilder<ProductionDraftPage> 
+     */
+    open class func listMaterialProductionDraftsWithRequestBuilder(id: UUID, limit: Int? = nil, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) -> RequestBuilder<ProductionDraftPage> {
+        var localVariablePath = "/materials/{id}/production-drafts"
+        let idPreEscape = "\(APIHelper.mapValueToPathItem(id))"
+        let idPostEscape = idPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        localVariablePath = localVariablePath.replacingOccurrences(of: "{id}", with: idPostEscape, options: .literal, range: nil)
+        let localVariableURLString = apiConfiguration.basePath + localVariablePath
+        let localVariableParameters: [String: any Sendable]? = nil
+
+        var localVariableUrlComponents = URLComponents(string: localVariableURLString)
+        let localVariableQueryParameters: [String: (wrappedValue: (any Sendable)?, isExplode: Bool)] = [
+            "limit": (wrappedValue: limit?.asParameter(codableHelper: apiConfiguration.codableHelper), isExplode: true),
+        ]
+        localVariableUrlComponents?.queryItems = APIHelper.mapValuesToQueryItems(localVariableQueryParameters)
+
+        let localVariableNillableHeaders: [String: (any Sendable)?] = [
+            :
+        ]
+
+        let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
+
+        let localVariableRequestBuilder: RequestBuilder<ProductionDraftPage>.Type = apiConfiguration.requestBuilderFactory.getBuilder()
 
         return localVariableRequestBuilder.init(method: "GET", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: true, apiConfiguration: apiConfiguration)
     }
@@ -540,6 +690,54 @@ open class MaterialsAPI {
         let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
 
         let localVariableRequestBuilder: RequestBuilder<MaterialExport>.Type = apiConfiguration.requestBuilderFactory.getBuilder()
+
+        return localVariableRequestBuilder.init(method: "POST", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: true, apiConfiguration: apiConfiguration)
+    }
+
+    /**
+     «أنتج مسودة» أو «أعد الإنتاج» بقالب ومدة مستهدفة (ADR 0127)
+     
+     - parameter idempotencyKey: (header) مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على &#x60;/auth/_*&#x60;: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. 
+     - parameter id: (path) معرّف المادة 
+     - parameter productionDraftRequest: (body)  
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: ProductionDraft
+     */
+    open class func requestMaterialProductionDraft(idempotencyKey: String, id: UUID, productionDraftRequest: ProductionDraftRequest, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) async throws(ErrorResponse) -> ProductionDraft {
+        return try await requestMaterialProductionDraftWithRequestBuilder(idempotencyKey: idempotencyKey, id: id, productionDraftRequest: productionDraftRequest, apiConfiguration: apiConfiguration).execute().body
+    }
+
+    /**
+     «أنتج مسودة» أو «أعد الإنتاج» بقالب ومدة مستهدفة (ADR 0127)
+     - POST /materials/{id}/production-drafts
+     - الذكاء الاصطناعي يجهّز ولا ينشر: المسودة تجميع آلي بقواعد ثابتة قابلة للتفسير من أصل المادة المتحقق، يبقى مسودة حتى يعتمده مراجع. لا محرر (`CLAUDE.md` §1، وADR 0091 باقٍ كما هو): لا خط زمني ولا قص يدوي ولا ترتيب؛ ما بيد المراجع الاعتماد أو الرفض أو إعادة الإنتاج بقالب ومدة. الأصل لا يُمس، ولا تتغيّر أيٌّ من الحالات الثلاث للمادة ولا إصدارها. كل شيء محلي: لا يغادر خوادمنا شيء، ولا مشاهد مولَّدة.  - **القالب** (`template`): `news_report` «تقرير إخباري» 16:9، أو `vertical_story` «قصة عمودية» 9:16 بقص من الوسط وترجمة   عربية محروقة من التفريغ. **المدة المستهدفة** (`target_duration_s`) للفيديو كله بمقدمته وخاتمته: 60–120 ث للتقرير و30–60 ث   للقصة، وإلا `422 validation_failed` على `/target_duration_s`. - **المصدر:** أصل المادة المرئي المتحقق، وهو واحد لكل مادة (ADR 0081)، فلا يحمل الطلب `source_file_id`. - **الشروط** (وإلا `409 production_not_allowed` و`details.failed` بالشروط الفاشلة): أصل `original` بحالة `verified` فيه   مسار صورة وليس `media_check = invalid` ولا تتجاوز مدته الحدّ الساري (`source`)؛ واكتمل الفهم الآلي له باللقطات   (`understanding`)؛ والحالة التحريرية `accepted` أو `in_production`، أو المادة عاجلة غير `rejected` (`editorial_state`)؛   والحقوق غير `blocked` ولا `withdrawn` (`rights_state`). - **الحساسية لا تمنع الطلب:** المادة الموسومة بالحساسية تُنتج بطلب صريح وحده، وتبدأ مسودتها ببطاقة التحذير   (`warning_card`). وما لم تُحدَّد حساسيته يُنتج كغيره، ويراجعه المكتب قبل النشر. - **إعادة الإنتاج** (`regenerate_of`): مسودة سابقة من المادة نفسها، وإلا `422 validation_failed` على `/regenerate_of`. الطلب   الجديد مسودة جديدة؛ السابقة تبقى كما هي. - **مفتاح منع التكرار:** كل مفتاح جديد مسودة جديدة، والتكرار بالمفتاح نفسه يعيد المسودة نفسها دون حدث جديد. أكثر من ثلاث   مسودات غير منتهية (`requested` أو `rendering`) للمادة الواحدة `409 production_limit_reached`. - **الأثر:** يقرأ الخادم التفريغ واللقطات المسجلين ويجمع المسودة (قائمة القص) في الطلب نفسه، ثم يكتب صفها وحدث   `production.requested` (معرّفات ورمز المحفّز وحدها) وسجل التدقيق في معاملة واحدة. ثم `requested` ← `rendering` حين   يلتقطها عامل الوسائط ← `ready` أو `failed`، وكل انتقال بحدثه وتدقيقه. `failed` نهائية، وإعادة المحاولة طلب جديد. وإن   لم يبقَ بعد الاستبعاد ما يصلح فالمسودة `failed` بسبب `no_usable_footage` من فورها. - **المسودة الآلية بلا طلب:** حين يكتمل الفهم الآلي لأصل مادة مقبولة للإنتاج أو عاجلة (والعكس: حين تُقبل المادة أو تصير   عاجلة بعد اكتماله) يكتب الخادم مسودة لكل قالب في `PRODUCTION_AUTO_TEMPLATES` مرة واحدة لكل أصل (`trigger = auto` بلا   طالب)، بالشروط نفسها، إلا المادة الموسومة بالحساسية فلا مسودة آلية لها أبدًا. - **لا نص خارج المسودة:** العنوان والمكان والتفريغ لا تدخل حدثًا ولا إشعارًا ولا سجلًا. العلم `PRODUCTION_DRAFTS_ENABLED`   مطفأ `404`. 
+     - Bearer Token:
+       - type: http
+       - name: bearerAuth
+     - parameter idempotencyKey: (header) مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على &#x60;/auth/_*&#x60;: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. 
+     - parameter id: (path) معرّف المادة 
+     - parameter productionDraftRequest: (body)  
+     - parameter apiConfiguration: The configuration for the http request.
+     - returns: RequestBuilder<ProductionDraft> 
+     */
+    open class func requestMaterialProductionDraftWithRequestBuilder(idempotencyKey: String, id: UUID, productionDraftRequest: ProductionDraftRequest, apiConfiguration: PostHistoryAPIAPIConfiguration = PostHistoryAPIAPIConfiguration.shared) -> RequestBuilder<ProductionDraft> {
+        var localVariablePath = "/materials/{id}/production-drafts"
+        let idPreEscape = "\(APIHelper.mapValueToPathItem(id))"
+        let idPostEscape = idPreEscape.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        localVariablePath = localVariablePath.replacingOccurrences(of: "{id}", with: idPostEscape, options: .literal, range: nil)
+        let localVariableURLString = apiConfiguration.basePath + localVariablePath
+        let localVariableParameters = JSONEncodingHelper.encodingParameters(forEncodableObject: productionDraftRequest, codableHelper: apiConfiguration.codableHelper)
+
+        let localVariableUrlComponents = URLComponents(string: localVariableURLString)
+
+        let localVariableNillableHeaders: [String: (any Sendable)?] = [
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey.asParameter(codableHelper: apiConfiguration.codableHelper),
+        ]
+
+        let localVariableHeaderParameters = APIHelper.rejectNilHeaders(localVariableNillableHeaders)
+
+        let localVariableRequestBuilder: RequestBuilder<ProductionDraft>.Type = apiConfiguration.requestBuilderFactory.getBuilder()
 
         return localVariableRequestBuilder.init(method: "POST", URLString: (localVariableUrlComponents?.string ?? localVariableURLString), parameters: localVariableParameters, headers: localVariableHeaderParameters, requiresAuthentication: true, apiConfiguration: apiConfiguration)
     }

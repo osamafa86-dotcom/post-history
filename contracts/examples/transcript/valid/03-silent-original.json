@@ -1,0 +1,11 @@
+{
+  "duration_s": 30.0,
+  "engine": { "name": "faster-whisper" },
+  "format_version": 1,
+  "language": "ar",
+  "route": "local",
+  "segments": [],
+  "source": { "file_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "from": "proxy-480p.mp4" },
+  "start_pts_us": 2000000,
+  "status": "draft"
+}

@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { buyerInviteConflicts, buyerOrganizations, catalogListings, commissionRules, deviceAttestationKeys, exclusiveHolds, idempotencyKeys, journalEntries, ledgerAccounts, licenseDownloadGrants, licenseTemplateVersions, licenseTemplates, licenses, listingOffers, materialAssignments, materialContributors, materialExports, materialFiles, materialRenders, materialTransitions, materials, notificationDeliveries, notificationRuleEscalations, notificationRules, notifications, offices, orderItems, orders, outboxEvents, passkeys, paymentEvents, payoutApprovals, payoutPolicies, payoutRequests, platformSettings, postings, pushDevices, recoveryCodes, recoveryRequests, refreshTokens, refundItems, refunds, systemSettings, tagRewriteMaterials, tagRewrites, tagSuggestions, uploadForms, uploadSessions, userPermissions, userRoles, users, webauthnChallenges } from "./schema";
+import { buyerInviteConflicts, buyerOrganizations, catalogListings, commissionRules, deviceAttestationKeys, exclusiveHolds, idempotencyKeys, journalEntries, ledgerAccounts, licenseDownloadGrants, licenseTemplateVersions, licenseTemplates, licenses, listingOffers, materialAssignments, materialContributors, materialExports, materialFiles, materialRenders, materialTransitions, materialUnderstandings, materials, notificationDeliveries, notificationRuleEscalations, notificationRules, notifications, offices, orderItems, orders, outboxEvents, passkeys, paymentEvents, payoutApprovals, payoutPolicies, payoutRequests, platformSettings, postings, productionDrafts, pushDevices, recoveryCodes, recoveryRequests, refreshTokens, refundItems, refunds, systemSettings, tagRewriteMaterials, tagRewrites, tagSuggestions, uploadForms, uploadSessions, userPermissions, userRoles, users, webauthnChallenges } from "./schema";
 
 export const refreshTokensRelations = relations(refreshTokens, ({one, many}) => ({
 	refreshToken: one(refreshTokens, {
@@ -110,6 +110,12 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	}),
 	idempotencyKeys: many(idempotencyKeys),
 	licenseTemplateVersions: many(licenseTemplateVersions),
+	productionDrafts_decidedBy: many(productionDrafts, {
+		relationName: "productionDrafts_decidedBy_users_id"
+	}),
+	productionDrafts_requestedBy: many(productionDrafts, {
+		relationName: "productionDrafts_requestedBy_users_id"
+	}),
 }));
 
 export const pushDevicesRelations = relations(pushDevices, ({one}) => ({
@@ -175,6 +181,8 @@ export const materialsRelations = relations(materials, ({one, many}) => ({
 	notifications: many(notifications),
 	materialContributors: many(materialContributors),
 	tagRewriteMaterials: many(tagRewriteMaterials),
+	materialUnderstandings: many(materialUnderstandings),
+	productionDrafts: many(productionDrafts),
 }));
 
 export const uploadSessionsRelations = relations(uploadSessions, ({one, many}) => ({
@@ -246,6 +254,19 @@ export const materialFilesRelations = relations(materialFiles, ({one, many}) => 
 		relationName: "materialRenders_fileId_materialFiles_id"
 	}),
 	materialAssignments: many(materialAssignments),
+	materialUnderstandings: many(materialUnderstandings),
+	productionDrafts_coverFileId: many(productionDrafts, {
+		relationName: "productionDrafts_coverFileId_materialFiles_id"
+	}),
+	productionDrafts_fileId: many(productionDrafts, {
+		relationName: "productionDrafts_fileId_materialFiles_id"
+	}),
+	productionDrafts_producedFileId: many(productionDrafts, {
+		relationName: "productionDrafts_producedFileId_materialFiles_id"
+	}),
+	productionDrafts_materialId: many(productionDrafts, {
+		relationName: "productionDrafts_materialId_materialFiles_id"
+	}),
 }));
 
 export const recoveryRequestsRelations = relations(recoveryRequests, ({one, many}) => ({
@@ -790,5 +811,61 @@ export const platformSettingsRelations = relations(platformSettings, ({one}) => 
 	user: one(users, {
 		fields: [platformSettings.updatedBy],
 		references: [users.id]
+	}),
+}));
+
+export const materialUnderstandingsRelations = relations(materialUnderstandings, ({one}) => ({
+	materialFile: one(materialFiles, {
+		fields: [materialUnderstandings.fileId],
+		references: [materialFiles.id]
+	}),
+	material: one(materials, {
+		fields: [materialUnderstandings.materialId],
+		references: [materials.id]
+	}),
+}));
+
+export const productionDraftsRelations = relations(productionDrafts, ({one, many}) => ({
+	materialFile_coverFileId: one(materialFiles, {
+		fields: [productionDrafts.coverFileId],
+		references: [materialFiles.id],
+		relationName: "productionDrafts_coverFileId_materialFiles_id"
+	}),
+	user_decidedBy: one(users, {
+		fields: [productionDrafts.decidedBy],
+		references: [users.id],
+		relationName: "productionDrafts_decidedBy_users_id"
+	}),
+	materialFile_fileId: one(materialFiles, {
+		fields: [productionDrafts.fileId],
+		references: [materialFiles.id],
+		relationName: "productionDrafts_fileId_materialFiles_id"
+	}),
+	material: one(materials, {
+		fields: [productionDrafts.materialId],
+		references: [materials.id]
+	}),
+	materialFile_producedFileId: one(materialFiles, {
+		fields: [productionDrafts.producedFileId],
+		references: [materialFiles.id],
+		relationName: "productionDrafts_producedFileId_materialFiles_id"
+	}),
+	productionDraft: one(productionDrafts, {
+		fields: [productionDrafts.regenerateOf],
+		references: [productionDrafts.id],
+		relationName: "productionDrafts_regenerateOf_productionDrafts_id"
+	}),
+	productionDrafts: many(productionDrafts, {
+		relationName: "productionDrafts_regenerateOf_productionDrafts_id"
+	}),
+	user_requestedBy: one(users, {
+		fields: [productionDrafts.requestedBy],
+		references: [users.id],
+		relationName: "productionDrafts_requestedBy_users_id"
+	}),
+	materialFile_materialId: one(materialFiles, {
+		fields: [productionDrafts.materialId],
+		references: [materialFiles.id],
+		relationName: "productionDrafts_materialId_materialFiles_id"
 	}),
 }));

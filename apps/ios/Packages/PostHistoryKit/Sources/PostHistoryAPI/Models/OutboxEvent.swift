@@ -65,6 +65,11 @@ public struct OutboxEvent: Sendable, Codable, Hashable {
         case authPeriodPasskeyRevoked = "auth.passkey_revoked"
         case authPeriodRecoveryCodesGenerated = "auth.recovery_codes_generated"
         case permissionPeriodGranted = "permission.granted"
+        case productionPeriodRequested = "production.requested"
+        case productionPeriodStarted = "production.started"
+        case productionPeriodCompleted = "production.completed"
+        case productionPeriodFailed = "production.failed"
+        case productionPeriodDecided = "production.decided"
         case unknownDefaultOpenApi = "unknown_default_open_api"
     }
     public enum AggregateType: String, Sendable, Codable, CaseIterable, CaseIterableDefaultsLast {

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://post-history/contracts/schemas/transcript.json",
+  "title": "Transcript",
+  "description": "مسودة التفريغ التي يكتبها عامل الذكاء الاصطناعي مشتقًّا transcript (ADR 0020): المقاطع والكلمات بطوابعها بالثواني على خط زمن الأصل (الصفر = start_pts_us)، كما يكتبها captions.to_json اليوم بلا تغيير في الصيغة. حساسة افتراضيًا (threat-model §9.1): لا تدخل حدثًا ولا إشعارًا ولا تصديرًا ولا فهرس بحث. صارت مدخلًا للتجميع الآلي (ADR 0127)، فصيغتها عقد.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "status", "language", "route", "duration_s", "start_pts_us", "source", "engine", "segments"],
+  "properties": {
+    "format_version": { "const": 1 },
+    "status": { "const": "draft" },
+    "language": { "const": "ar" },
+    "route": { "const": "local" },
+    "duration_s": { "type": "number", "minimum": 0 },
+    "start_pts_us": { "type": "integer", "minimum": -4503599627370496, "maximum": 4503599627370496 },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file_id", "from"],
+      "properties": {
+        "file_id": { "type": "string", "format": "uuid", "description": "الأصل أو الملاحظة الصوتية" },
+        "from": { "enum": ["proxy-480p.mp4", "audio-16k.m4a"], "description": "المشتق الذي فُرّغ منه: النسخة الخفيفة للأصل، أو صوت الملاحظة الصوتية 16 kHz" }
+      }
+    },
+    "engine": {
+      "description": "وصف المحرّك وإعداداته وبصمة أوزانه كما يكتبها العامل؛ للتتبّع وحده، ومفاتيحه مفتوحة",
+      "type": "object",
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 64 } }
+    },
+    "segments": {
+      "description": "المقاطع غير الفارغة بترتيبها؛ أرقامها (من الصفر) هي ما تشير إليه shots.json (speech_segments) وproduction-edl.json (speech)",
+      "type": "array",
+      "items": { "$ref": "#/$defs/segment" }
+    }
+  },
+  "$defs": {
+    "seconds": { "type": "number", "minimum": 0 },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "text", "words"],
+      "properties": {
+        "start": { "$ref": "#/$defs/seconds" },
+        "end": { "$ref": "#/$defs/seconds" },
+        "text": { "type": "string", "minLength": 1 },
+        "words": {
+          "description": "فارغة حين لا يعطي المحرّك طوابع كلمات",
+          "type": "array",
+          "items": { "$ref": "#/$defs/word" }
+        }
+      }
+    },
+    "word": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "text"],
+      "properties": {
+        "start": { "$ref": "#/$defs/seconds" },
+        "end": { "$ref": "#/$defs/seconds" },
+        "text": { "type": "string", "minLength": 1 },
+        "probability": { "type": "number", "minimum": 0, "maximum": 1, "description": "ثقة المحرّك بالكلمة إن أعطاها" }
+      }
+    }
+  }
+}
