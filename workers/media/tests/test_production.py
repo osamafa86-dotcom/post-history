@@ -19,9 +19,10 @@ from media_worker.circulated import OverlayError, TitleOverflow
 from media_worker.ffmpeg import FFMPEG, FFPROBE, run
 from media_worker.jobs import Buckets, Jobs, ScratchFull, production_keys
 from media_worker.probe import Probe, probe
-from media_worker.production import (EdlMismatch, ProductionJob, ProductionRenderer, caption_track,
-                                     compose_graph, existing_loudness, geometry, make_production, parse_ebur128,
-                                     parse_loudnorm, pieces_spec, plan_production, stills_and_pieces)
+from media_worker import jobs as jobs_mod, production as production_mod
+from media_worker.production import (EdlMismatch, ProductionJob, ProductionRenderer, TruePeakOverCeiling,
+                                     caption_track, compose_graph, existing_loudness, geometry, make_production,
+                                     parse_ebur128, parse_loudnorm, pieces_spec, plan_production, stills_and_pieces)
 from media_worker.render import Segment
 from media_worker.service import Service
 
@@ -179,6 +180,10 @@ def test_graph_normalises_with_the_measured_values_and_keeps_silence_silent():
     assert "loudnorm" not in compose_graph(_probe(), plan, rel, None, ins)
     silent = compose_graph(_probe(audio_codec=None), plan, rel, None, ins)
     assert "[0:a" not in silent and "anullsrc=r=48000:cl=stereo,atrim=end_sample=384000" in silent
+    # خفض الذروة بعد الترميز: كسب ثابت بعد loudnorm وإعادة التشكيل، ومع الجسم غير المطبَّع أيضًا؛ ولا كسب بلا خفض
+    assert "aresample=48000,volume=-1.60dB,aformat=" in compose_graph(_probe(), plan, rel, measured, ins, -1.6)
+    assert "[c]volume=-0.50dB,aformat=" in compose_graph(_probe(), plan, rel, None, ins, -0.5)
+    assert "volume=" not in g
 
 
 def test_caption_track_fills_gaps_with_the_spacer_and_counts_frames():
@@ -370,6 +375,94 @@ def test_quiet_or_silent_bodies_are_not_normalised(tmp_path: Path):
                            tmp_path)
     assert made.video.audio_codec == "aac" and made.loudness == {
         "integrated_lufs": None, "true_peak_dbtp": None, "loudness_range_lu": None, "normalized": False}
+
+
+# ذروة حادّة تشبه الكلام بالجهارة: نبضات حنجرية ضيّقة 100 Hz في مقاطع 220 ms، وكلمات بفواصل 400 ms. loudnorm يحدّها عند −2 dBTP
+# فلا يمسك حدّه (نحو −1.1)، وترميز AAC يرفعها فوق حدّ الملف المسلَّم (−1)، كما رفع ترميزُ كلام espeak على المعاينة ذروتَه
+PEAKY = "0.9*lt(mod(t*100\\,1)\\,0.02)*lt(mod(t\\,0.3)\\,0.22)*lt(mod(t\\,1.6)\\,1.2)"
+
+
+@pytest.fixture(scope="module")
+def peaky_clip(tmp_path_factory) -> Path:
+    out = tmp_path_factory.mktemp("prod-peaky") / "peaky.mov"
+    _ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=14", "-f", "lavfi",
+        "-i", f"aevalsrc='{PEAKY}':s=48000:d=14", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "96k", "-ac", "1", str(out))
+    return out
+
+
+def test_a_true_peak_over_the_ceiling_after_encoding_is_cut_once_and_never_delivered(peaky_clip: Path,
+                                                                                     tmp_path: Path):
+    """يعيد إنتاج تجاوز الذروة بعد الترميز، ثم يُخفَض الكسب بالفارق + 0.3 dB ويُعاد الترميز مرة واحدة: الملف المسلَّم ≤ الحدّ،
+    والمرسَل قياسه هو، والقياس الأول والكسب في سطر السجل وحده."""
+    start = probe(peaky_clip).start_pts_us
+    api, storage, jobs = _production_setup(peaky_clip.read_bytes(), tmp_path, start)
+    outcome = jobs.handle(_requested())
+    m = re.fullmatch(r"production; true_peak first=(-?[\d.]+) ceiling=(-?[\d.]+) gain=(-?[\d.]+)dB "
+                     r"final=(-?[\d.]+) lufs=(-?[\d.]+)", outcome)
+    assert m, outcome
+    first, ceiling, gain, final, lufs = map(float, m.groups())
+    # التجاوز أُعيد إنتاجه، والكسب الفارق + 0.3 dB، والملف المسلَّم تحت الحدّ
+    assert ceiling == -1.0 and first > ceiling and gain == -round(first - ceiling + 0.3, 2) and final <= ceiling
+    (body,) = api.completions
+    loud = body["loudness"]
+    assert loud["true_peak_dbtp"] == final and loud["integrated_lufs"] == lufs and loud["normalized"]
+    # العقد مغلق: القياس الأول لا يدخل الإكمال
+    assert set(loud) == {"integrated_lufs", "true_peak_dbtp", "loudness_range_lu", "normalized"}
+    # المرفوع هو المقيس: إعادة التسليم تقيسه من التخزين بالقيم نفسها وتعيد تسجيله
+    api.production["state"] = "rendering"
+    api.completions.clear()
+    jobs.production_renderer = replace(FAKE, script=Path("/nonexistent-script"))
+    assert jobs.handle(_requested()) == "production-existing"
+    assert api.completions[0]["loudness"] == loud
+
+
+def test_a_true_peak_still_over_the_ceiling_fails_the_draft_without_a_file(speech_clip: Path, tmp_path: Path,
+                                                                          monkeypatch):
+    info = probe(speech_clip)
+    job = _job("news_report", edl=_edl("news_report", start_pts_us=info.start_pts_us))
+    calls = []
+
+    def stuck(path: Path, workdir: Path, timeout_s: float = 600) -> dict:
+        calls.append(path)
+        return {"integrated_lufs": -14.0, "true_peak_dbtp": -0.5, "loudness_range_lu": 3.0}
+
+    monkeypatch.setattr(production_mod, "measure_output", stuck)
+    video = tmp_path / "r.mp4"
+    with pytest.raises(TruePeakOverCeiling) as err:
+        make_production(speech_clip, video, tmp_path / "c.jpg", info, job, FAKE, tmp_path)
+    # قياسان وترميزان لا أكثر، والكسب الفارق + 0.3 dB، ولا ملف يبقى للتسليم
+    assert len(calls) == 2 and not video.exists()
+    assert (err.value.first_dbtp, err.value.final_dbtp, err.value.gain_db) == (-0.5, -0.5, -0.8)
+    assert str(err.value) == "true_peak first=-0.50 ceiling=-1.00 gain=-0.80dB final=-0.50"
+
+
+def test_the_job_fails_render_failed_naming_the_true_peak_and_uploads_nothing(speech_clip: Path, tmp_path: Path,
+                                                                             monkeypatch):
+    api, storage, jobs = _production_setup(speech_clip.read_bytes(), tmp_path, probe(speech_clip).start_pts_us)
+
+    def over(*_a, **_k):
+        raise TruePeakOverCeiling(-0.6, -0.7, -1.0, -0.7)
+
+    monkeypatch.setattr(jobs_mod, "make_production", over)
+    outcome = jobs.handle(_requested())
+    assert outcome == "production-failed:render_failed; true_peak first=-0.60 ceiling=-1.00 gain=-0.70dB final=-0.70"
+    assert api.calls == ["start", "fail:render_failed"] and not api.completions and not storage.puts
+
+
+def test_an_earlier_upload_over_the_ceiling_is_rendered_again_not_registered(speech_clip: Path, tmp_path: Path,
+                                                                             monkeypatch):
+    start = probe(speech_clip).start_pts_us
+    api, storage, jobs = _production_setup(speech_clip.read_bytes(), tmp_path, start)
+    video_key, _ = production_keys(ProductionJob.from_api(api.production))
+    storage.objects[("media", video_key)] = speech_clip.read_bytes()  # رُفع قبل ضمان الذروة
+    real = production_mod.existing_loudness
+    monkeypatch.setattr(jobs_mod, "existing_loudness",
+                        lambda p, w: {**real(p, w), "true_peak_dbtp": -0.4})
+    assert jobs.handle(_requested()) == "production"
+    (body,) = api.completions
+    assert body["loudness"]["true_peak_dbtp"] <= -1.0
+    assert storage.objects[("media", video_key)] != speech_clip.read_bytes()
 
 
 # ------------------------------------------------------------------------------------------------------ مهمة الطابور

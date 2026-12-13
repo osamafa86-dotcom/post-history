@@ -35,7 +35,8 @@ from .c2pa import WORKER_VERSION, Signing, sign, source_ref
 from .circulated import SIZES, TEMPLATES, OverlayRenderer, RenderJob, TitleOverflow, make_circulated, template_of
 from .delivery import build_delivery
 from .production import (TEMPLATES as PRODUCTION_TEMPLATES, EdlMismatch, ProductionJob, ProductionRenderer,
-                         cover_name, existing_loudness, make_production, output_name)
+                         TruePeakOverCeiling, cover_name, existing_loudness, make_production, output_name,
+                         true_peak_ceiling, true_peak_note)
 from .export import build_package
 from .watermark import make_watermarked_preview
 from .proxy import make_proxy
@@ -584,9 +585,16 @@ class Jobs:
         with tempfile.TemporaryDirectory(dir=self.scratch, prefix="job-") as tmp:
             work = Path(tmp)
             video, cover = work / output_name(job), work / cover_name(job)
+            reuse = None
             if self._exists(video_key):
                 v = _download(self.storage, self.buckets.derived, video_key, video)
-                made, loudness = probe(video), existing_loudness(video, work)
+                loudness = existing_loudness(video, work)
+                tp = loudness["true_peak_dbtp"]
+                # مرفوع قبل ضمان الذروة وفوق حدّها لا يُسجَّل: يُرسم من جديد ويحلّ محلّه
+                if tp is None or tp <= true_peak_ceiling(job):
+                    reuse = (v, probe(video), loudness)
+            if reuse:
+                v, made, loudness = reuse
                 c = _download(self.storage, self.buckets.derived, cover_key, cover) if self._exists(cover_key) else None
                 # JPEG لا يقرؤه `probe` المحصَّن؛ مقاسه مقاس القالب
                 cover_size = SIZES[PRODUCTION_TEMPLATES[job.template]] if c else None
@@ -606,6 +614,9 @@ class Jobs:
                     return self._fail_production(job, "title_overflow")
                 except EdlMismatch:
                     return self._fail_production(job, "render_failed")
+                except TruePeakOverCeiling as err:
+                    # لا تُسلَّم مسودة فوق حدّ الذروة: السبب المرمّز render_failed، وسطر السجل يسمّي الذروة بأرقامها
+                    return self._fail_production(job, "render_failed", str(err))
                 local.unlink(missing_ok=True)
                 made, loudness, cover_size = result.video, result.loudness, result.cover
                 v = digest_file(video)
@@ -615,6 +626,11 @@ class Jobs:
                     self.storage.put_file(self.buckets.derived, cover_key, cover, c.sha256, "image/jpeg")
                 self.storage.put_file(self.buckets.derived, video_key, video, v.sha256, "video/mp4")
                 outcome = "production"
+                if tp_fix := result.true_peak:
+                    # القياس الأول والكسب المطبَّق في سطر السجل، أرقامًا؛ والمرسَل قياس الملف المسلَّم
+                    outcome += "; " + true_peak_note(tp_fix["first_true_peak_dbtp"], tp_fix["ceiling_dbtp"],
+                                                     tp_fix["gain_db"], loudness["true_peak_dbtp"],
+                                                     loudness["integrated_lufs"])
             body = {
                 "video": {"storage_key": video_key, "sha256": v.sha256, "size_bytes": v.size_bytes,
                           "mime_type": "video/mp4", "technical": made.to_dict()},
@@ -632,12 +648,12 @@ class Jobs:
                 return "production-skip:finished"
         return outcome
 
-    def _fail_production(self, job: ProductionJob, reason: str) -> str:
+    def _fail_production(self, job: ProductionJob, reason: str, note: str = "") -> str:
         try:
             self.api.fail_production(job.production_id, reason)
         except ApiConflict:
             return "production-skip:finished"
-        return f"production-failed:{reason}"
+        return f"production-failed:{reason}" + (f"; {note}" if note else "")
 
     def _sign(self, src: Path, dst: Path, ref: FileRef, actions: list[str]) -> None:
         assert self.c2pa is not None and ref.sha256

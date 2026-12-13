@@ -19,6 +19,10 @@
   بالقيم المقيسة (`linear=true`). جسمٌ أخفت من −50 LUFS لا يُطبَّع
   (`normalized: false`). البطاقة والمقدّمة والخاتمة صامتة (لا موسيقى)، والمصدر بلا صوت مسار صامت. بعد الترميز يقيس
   `ebur128` الناتج نفسه، وهذه القيم تُرسل (الصمت لا يُقاس: null).
+- **الذروة الحقيقية مضمونة على الملف المسلَّم:** ترميز AAC يرفعها فوق ما حدّه loudnorm، ويرفعها أكثر كلما اشتدّ التحديد. فإن
+  قيست بعد الترميز فوق `true_peak_max_dbtp` يُخفَض كسب الجسم كله بفارقها + 0.3 dB (كسب ثابت بعد loudnorm، لا تحديد أشد)
+  ويُعاد الترميز مرة واحدة ثم يُقاس من جديد؛ وإن بقيت فوقه تفشل المسودة (`TruePeakOverCeiling` ← `render_failed`) ولا تُسلَّم.
+  لا قصّ أبدًا. القياس الأول والتصحيح في `Made.true_peak` (لسطر السجل والقياس)، والمرسَل قياس الملف المسلَّم.
 - **الترميز:** H.264 High (veryfast، CRF 20، سقف 8 Mb/s)، ومعدل `circulated.output_fps`، وAAC 48 kHz بقناتين (أحادي
   للمصدر الأحادي). بلا وسوم ولا فصول ولا SEI، و`bitexact` و`faststart`. اللون مطبَّع وحده (`color_chain`): لا تصحيح
   حتى يُقاس أنه لا يضر.
@@ -64,6 +68,8 @@ LRA_TARGET = 11.0
 # الذروة الحقيقية حدّ على الملف المسلَّم: ترميز AAC يرفع الذروة بين العيّنات حتى نصف ديسيبل مقيسًا، فيحدّ loudnorm دونه
 # بديسيبل (هامش نصف ديسيبل فوق المقيس)
 CODEC_HEADROOM_DB = 1.0
+# فوق الفارق المقيس حين يُخفَض الكسب بعد الترميز الأول: الترميز الثاني لا يعيد الذروة نفسها حرفيًا
+TRUE_PEAK_MARGIN_DB = 0.3
 # ebur128 يطبع هذه الجهارة المتكاملة حين لا تعبر أي كتلة بوّابته المطلقة (صمت): لا قياس، فالقيمة null
 UNGATED_LUFS = -70.0
 # تسامح اتساق الـ EDL: موضع المقطع في الناتج (ms)، ونهايته بعد مدة المصدر (إطار)
@@ -74,6 +80,24 @@ EXIT_TITLE_OVERFLOW = 3
 
 class EdlMismatch(ValueError):
     """الـ EDL لا يتسق مع نفسه أو مع الأصل أو مع ما تعرفه هذه الصورة: نهائي (`render_failed`)، لا يُعاد."""
+
+
+class TruePeakOverCeiling(RuntimeError):
+    """الذروة الحقيقية فوق الحدّ حتى بعد خفض الكسب وإعادة الترميز: لا تُسلَّم المسودة (`render_failed`). أرقام وحدها."""
+
+    def __init__(self, first_dbtp: float, final_dbtp: float, ceiling_dbtp: float, gain_db: float) -> None:
+        self.first_dbtp, self.final_dbtp, self.ceiling_dbtp, self.gain_db = first_dbtp, final_dbtp, ceiling_dbtp, gain_db
+        super().__init__(true_peak_note(first_dbtp, ceiling_dbtp, gain_db, final_dbtp))
+
+
+def true_peak_note(first_dbtp: float, ceiling_dbtp: float, gain_db: float, final_dbtp: float | None,
+                   final_lufs: float | None = None) -> str:
+    """سطر السجل: القياس الأول والحدّ والكسب المطبَّق والقياس الأخير، أرقامًا وحدها."""
+    note = f"true_peak first={first_dbtp:.2f} ceiling={ceiling_dbtp:.2f} gain={gain_db:.2f}dB final="
+    note += "null" if final_dbtp is None else f"{final_dbtp:.2f}"
+    if final_lufs is not None:
+        note += f" lufs={final_lufs:.2f}"
+    return note
 
 
 @dataclass(frozen=True)
@@ -501,7 +525,7 @@ def measure_output(path: Path, workdir: Path, timeout_s: float = 600) -> dict:
 
 
 def compose_graph(source: Probe, plan: ProductionPlan, pieces: Pieces, measured: dict | None,
-                  inputs: dict[str, int]) -> str:
+                  inputs: dict[str, int], gain_db: float = 0.0) -> str:
     """الرسم الواحد. `inputs` رقم كل مدخل (`src` و`intro` و`outro` و`logo` و`lower` و`captions` و`warning`)."""
     W, H = SIZES[plan.aspect]
     fps, nb = plan.fps, plan.body_frames
@@ -546,7 +570,9 @@ def compose_graph(source: Probe, plan: ProductionPlan, pieces: Pieces, measured:
         _, audio = cut_filters(list(plan.segments), True, CUT_FADE_S, out="c")
         g += audio
         norm = f"{loudnorm_filter(plan, measured)},aresample={AUDIO_RATE}," if measured else ""
-        g.append(f"[c]{norm}{fmt},apad=whole_len={nb * per_frame},atrim=end_sample={nb * per_frame}[abody]")
+        # خفض الذروة بعد الترميز الأول: كسب ثابت بعد loudnorm (لا قصّ، ولا تحديد أشد يزيد ما يضيفه AAC)
+        gain = f"volume={gain_db:.2f}dB," if gain_db else ""
+        g.append(f"[c]{norm}{gain}{fmt},apad=whole_len={nb * per_frame},atrim=end_sample={nb * per_frame}[abody]")
     else:
         g.append(f"anullsrc=r={AUDIO_RATE}:cl={layout},atrim=end_sample={nb * per_frame},{fmt}[abody]")
     for p, n in plan.sequence:
@@ -558,7 +584,7 @@ def compose_graph(source: Probe, plan: ProductionPlan, pieces: Pieces, measured:
 
 
 def compose_args(src: Path, dst: Path, source: Probe, plan: ProductionPlan, pieces: Pieces, measured: dict | None,
-                 captions_list: Path | None) -> list[str]:
+                 captions_list: Path | None, gain_db: float = 0.0) -> list[str]:
     fps = plan.fps
     # الصور مدخلات من إطار واحد (لا `-loop`): التكرار في الرسم بعد التحويل
     still = ["-framerate", str(fps), "-i"]
@@ -579,7 +605,7 @@ def compose_args(src: Path, dst: Path, source: Probe, plan: ProductionPlan, piec
         inputs["warning"], n = n, n + 1
     mono = channel_layout(source) == "mono"
     return [
-        *args, "-filter_complex", compose_graph(source, plan, pieces, measured, inputs), "-map", "[v]", "-map", "[a]",
+        *args, "-filter_complex", compose_graph(source, plan, pieces, measured, inputs, gain_db), "-map", "[v]", "-map", "[a]",
         "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", str(plan.total_frames), "-r", str(fps),
         "-c:v", "libx264", "-preset", PRESET, "-crf", CRF, "-maxrate", MAXRATE, "-bufsize", BUFSIZE,
         "-profile:v", "high", "-pix_fmt", "yuv420p",
@@ -622,12 +648,15 @@ class Made:
     loudness: dict  # integrated_lufs, true_peak_dbtp, loudness_range_lu, normalized
     cover: tuple[int, int] | None
     timings: dict  # ثوانٍ لكل خطوة (للقياس)
+    # حين خُفض الكسب: القياس الأول والحدّ والكسب المطبَّق (dB، سالب)؛ None حين لم يلزم
+    true_peak: dict | None = None
 
 
 def make_production(src: Path, video_out: Path, cover_out: Path, source: Probe, job: ProductionJob,
                     renderer: ProductionRenderer, workdir: Path) -> Made:
     """المسودة كاملة في مجلد المهمة: القطع، والجهارة (مرّتان)، والرسم الواحد، والقياس، والغلاف. فشل الغلاف لا يمنع
-    المسودة (الغلاف `None`)، وعدم اتساع العنوان `TitleOverflow` قبل أي ترميز."""
+    المسودة (الغلاف `None`)، وعدم اتساع العنوان `TitleOverflow` قبل أي ترميز. ذروة فوق الحدّ بعد الترميز يخفضها كسب أدنى
+    وترميز واحد آخر، وإن بقيت `TruePeakOverCeiling` ولا ملف."""
     src, video_out = Path(src), Path(video_out)
     if src.resolve() in (video_out.resolve(), Path(cover_out).resolve()):
         raise ValueError("production output must be a new file, never the original")
@@ -645,15 +674,21 @@ def make_production(src: Path, video_out: Path, cover_out: Path, source: Probe, 
     t1 = time.perf_counter()
     measured = two_pass_loudness(src, source, plan, workdir)
     t["loudness_pass1_s"] = time.perf_counter() - t1
-    partial = video_out.with_name(video_out.name + ".partial")
+    timeout_s = max(900.0, seconds * 15 + source.duration_ms / 1000 * 2)
+
+    def encode(gain_db: float) -> Probe:
+        partial = video_out.with_name(video_out.name + ".partial")
+        try:
+            run(compose_args(src, partial, source, plan, pieces, measured, captions_list, gain_db), timeout_s,
+                cwd=workdir)
+            result = probe(partial)
+            os.replace(partial, video_out)
+        finally:
+            partial.unlink(missing_ok=True)
+        return result
+
     t2 = time.perf_counter()
-    try:
-        run(compose_args(src, partial, source, plan, pieces, measured, captions_list),
-            max(900.0, seconds * 15 + source.duration_ms / 1000 * 2), cwd=workdir)
-        made = probe(partial)
-        os.replace(partial, video_out)
-    finally:
-        partial.unlink(missing_ok=True)
+    made = encode(0.0)
     t["encode_s"] = time.perf_counter() - t2
     W, H = SIZES[plan.aspect]
     if (made.width, made.height) != (W, H):
@@ -661,6 +696,21 @@ def make_production(src: Path, video_out: Path, cover_out: Path, source: Probe, 
     t3 = time.perf_counter()
     loud = {**measure_output(video_out, workdir), "normalized": measured is not None}
     t["measure_s"] = time.perf_counter() - t3
+    ceiling = plan.true_peak_max_dbtp
+    corrected = None
+    first = loud["true_peak_dbtp"]
+    if first is not None and first > ceiling:
+        # فوق الحدّ بعد الترميز: كسب أدنى بالفارق + الهامش، وترميز واحد آخر، وقياس من جديد
+        gain_db = -round(first - ceiling + TRUE_PEAK_MARGIN_DB, 2)
+        t5 = time.perf_counter()
+        made = encode(gain_db)
+        loud = {**measure_output(video_out, workdir), "normalized": measured is not None}
+        t["true_peak_reencode_s"] = time.perf_counter() - t5
+        final = loud["true_peak_dbtp"]
+        if final is not None and final > ceiling:
+            video_out.unlink(missing_ok=True)
+            raise TruePeakOverCeiling(first, final, ceiling, gain_db)
+        corrected = {"first_true_peak_dbtp": first, "ceiling_dbtp": ceiling, "gain_db": gain_db}
     cover = None
     t4 = time.perf_counter()
     if plan.cover_at_ms is not None:
@@ -673,7 +723,13 @@ def make_production(src: Path, video_out: Path, cover_out: Path, source: Probe, 
               pieces.spacer, captions_list, *pieces.captions):
         if p is not None:
             p.unlink(missing_ok=True)
-    return Made(video=made, loudness=loud, cover=cover, timings={k: round(v, 2) for k, v in t.items()})
+    return Made(video=made, loudness=loud, cover=cover, timings={k: round(v, 2) for k, v in t.items()},
+                true_peak=corrected)
+
+
+def true_peak_ceiling(job: ProductionJob) -> float:
+    """حدّ الذروة الحقيقية على الملف المسلَّم من الـ EDL (`finishing.true_peak_max_dbtp`)."""
+    return float((job.edl.get("finishing") or {}).get("true_peak_max_dbtp", -1))
 
 
 def output_name(job: ProductionJob) -> str:
@@ -692,7 +748,8 @@ def existing_loudness(path: Path, workdir: Path) -> dict:
     return {**m, "normalized": m["integrated_lufs"] is not None and m["integrated_lufs"] >= NORMALIZE_FLOOR_LUFS}
 
 
-__all__ = ["Cue", "EdlMismatch", "Made", "ProductionJob", "ProductionPlan", "ProductionRenderer", "Window",
-           "caption_track", "compose_args", "compose_graph", "cover_name", "existing_loudness", "geometry",
+__all__ = ["Cue", "EdlMismatch", "Made", "ProductionJob", "ProductionPlan", "ProductionRenderer", "TruePeakOverCeiling",
+           "Window", "caption_track", "compose_args", "compose_graph", "cover_name", "existing_loudness", "geometry",
            "loudnorm_filter", "make_cover", "make_production", "measure_output", "output_name", "parse_ebur128",
-           "parse_loudnorm", "pieces_spec", "plan_production", "stills_and_pieces", "two_pass_loudness"]
+           "parse_loudnorm", "pieces_spec", "plan_production", "stills_and_pieces", "true_peak_ceiling", "true_peak_note",
+           "two_pass_loudness"]
