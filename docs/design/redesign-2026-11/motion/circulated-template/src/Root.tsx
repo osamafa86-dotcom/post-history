@@ -2,6 +2,7 @@ import React from 'react';
 import { CalculateMetadataFunction, Composition, Folder } from 'remotion';
 import { Aspect, assertTitleFits, CirculatedProps, CirculatedTemplate } from './CirculatedTemplate';
 import { fontsReady } from './fonts';
+import { ProductionFolder } from './production/compositions';
 import { assertWitnessTitleFits, WitnessProps, WitnessRender, WitnessTemplate } from './WitnessTemplate';
 
 const SIZE: Record<Aspect, { width: number; height: number }> = {
@@ -121,5 +122,7 @@ export const Root: React.FC = () => (
         defaultProps={{ ...base, background: 'none' }}
       />
     </Folder>
+    {/* المسودة الآلية (ADR 0127): المقدّمة والخاتمة وصور يركّبها العامل */}
+    <ProductionFolder />
   </>
 );

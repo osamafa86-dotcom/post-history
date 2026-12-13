@@ -8,7 +8,7 @@
   من الخادم؛ أو رفض نهائي من الخادم أو خطأ غير متوقع عندنا): يُعزل الحدث في `media:dead` بسببه **دون بلاغ فشل للخادم**، كخطأ
   التهيئة، فتبقى جلسة الرفع `completed` وأصلها في التخزين، ويُكتب سطر خطأ للتنبيه. بعد زوال العطل يعيده
   `python -m media_worker requeue-dead <السبب>` (مثلًا `max_deliveries`) إلى الطابور (ملحق 2026-12-10 على ADR 0006). نسخة القالب
-  وحدها تُبلَّغ `render_failed` كما كانت: فشلها لا يمس أصلًا، وطالبها يعيد الطلب.
+  والمسودة الآلية وحدهما تُبلَّغان `render_failed`: فشلهما لا يمس أصلًا، ويُطلبان من جديد.
 - رفض المصادقة (401/403/404) خطأ تهيئة لا حكم على الحدث: يُعاد الحدث نفسه بتراجع أسّي حتى `MEDIA_AUTH_BACKOFF_MAX_S`
   دون إقرار ودون احتساب محاولة، فيمر تدوير `MEDIA_WORKER_TOKEN` دون فقد أحداث. إن طال (مجموع الانتظار ≥
   `MEDIA_AUTH_ISOLATE_AFTER_S`) يُعزل الحدث في `media:dead` بسبب `config_error` دون إبلاغ الخادم بفشل (الملف بريء)،
@@ -19,7 +19,8 @@
 - السجل: معرّف الحدث ونوعه والنتيجة فقط؛ لا حمولة ولا مفاتيح تخزين ولا رسائل ffmpeg.
 - `serve --queue renders` (حاوية `media-render`، ADR 0091): الطابور `media:renders` بمجموعة `render`، وطبقة القالب من
   الصورة نفسها؛ نقصها يمنع الإقلاع والعلم مفعّل. الموتى في `media:dead` نفسه بحقل `stream`، وتعيدهم `requeue-dead`
-  إلى طابورهم.
+  إلى طابورهم. والمسودة الآلية (`production.requested`، ADR 0127) في الطابور نفسه خلف `MEDIA_ENABLE_PRODUCTIONS`،
+  بمرسمها `render/production.mjs` من الصورة نفسها، وتُبلَّغ `render_failed` حين تُعزل كنسخة القالب.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ import redis
 from .api import REQUEST_ID, ApiAuthError, ApiConflict, ApiGone, ApiRejected, InternalApi
 from .c2pa import Signing, signing_from_env
 from .circulated import OverlayRenderer
+from .production import ProductionRenderer
 from .jobs import VERIFY_EVENTS, Buckets, Jobs
 from .metrics import Metrics
 from .probe import InvalidMediaError
@@ -104,6 +106,10 @@ class Config:
     enable_alignment: bool = False
     # نسخ قالب «مواد متداولة» (ADR 0091): مطفأ افتراضيًا، ويجوز في المعاينة والتجربة الميدانية وحدهما
     enable_renders: bool = False
+    # المسودة الآلية (ADR 0127): الشرط نفسه (ترخيص Remotion)، مطفأة افتراضيًا
+    enable_productions: bool = False
+    # تصحيح اللون في المسودة: `off` وحده حتى يُقاس أنه لا يضر (التطبيع وحده يجري دائمًا)
+    production_color: str = "off"
     watermark_key: bytes = field(default=b"", repr=False)
     # توقيع C2PA (ADR 0060) خلف MEDIA_ENABLE_C2PA؛ الإعداد الناقص يرفض الإقلاع
     c2pa: Signing | None = None
@@ -131,6 +137,8 @@ class Config:
             enable_delivery=e.get("MEDIA_ENABLE_DELIVERY", "false").lower() == "true",
             enable_alignment=e.get("MEDIA_ENABLE_ALIGNMENT", "false").lower() == "true",
             enable_renders=e.get("MEDIA_ENABLE_RENDERS", "false").lower() == "true",
+            enable_productions=e.get("MEDIA_ENABLE_PRODUCTIONS", "false").lower() == "true",
+            production_color=e.get("PRODUCTION_COLOR", "off").lower(),
             watermark_key=e.get("MEDIA_WATERMARK_KEY", "").encode(),
             c2pa=signing_from_env(dict(e)),
             otlp_endpoint=e.get("OTEL_EXPORTER_OTLP_ENDPOINT") or None,
@@ -190,8 +198,10 @@ class Service:
     @staticmethod
     def _not_the_file(event: object) -> str | None:
         """ما يُبلَّغ حين يُعزل حدث لما ليس عيبًا في ملفه: لا شيء لجلسة رفع (يبقى الأصل `completed` في التخزين ويُعاد الحدث بعد
-        زوال العطل)، و`render_failed` لنسخة القالب كما كانت (فشلها لا يمس أصلًا، وطالبها يعيد الطلب)."""
-        return "render_failed" if isinstance(event, dict) and event.get("type") == "render.requested" else None
+        زوال العطل)، و`render_failed` لنسخة القالب والمسودة الآلية (فشلهما لا يمس أصلًا، ويُطلبان من جديد)."""
+        if isinstance(event, dict) and event.get("type") in ("render.requested", "production.requested"):
+            return "render_failed"
+        return None
 
     def _wait(self, seconds: float) -> None:
         """انتظار يقطعه SIGTERM خلال ثانية، لا بعد انتهاء تراجع قد يبلغ دقائق."""
@@ -347,19 +357,27 @@ def main(queue: str = "events") -> None:
     if removed := clean_scratch(cfg.scratch):
         log.warning("removed %d stale job directories from scratch", removed)
     stream, group = QUEUES[queue]
-    renderer = None
+    renderer, production_renderer = None, None
     if queue == "renders":
         renderer = OverlayRenderer.from_env(dict(os.environ))
         if cfg.enable_renders and (missing := renderer.missing()):
             # يُغلق عند العطل: لا تنزيل متصفح ولا حزمة وقت التشغيل
             raise SystemExit(f"render image incomplete: {', '.join(missing)}")
+        production_renderer = ProductionRenderer.from_env(dict(os.environ))
+        if cfg.enable_productions and (missing := production_renderer.missing()):
+            raise SystemExit(f"render image incomplete: {', '.join(missing)}")
+        if cfg.enable_productions and cfg.production_color != "off":
+            # لا تصحيح لون لم يُقس (ADR 0127)؛ قيمة أخرى خطأ تهيئة لا يُتجاهل
+            raise SystemExit("PRODUCTION_COLOR supports only off")
     storage = S3Storage(cfg.s3_endpoint, cfg.s3_region, cfg.s3_access_key, cfg.s3_secret_key, cfg.bucket_derived)
     jobs = Jobs(InternalApi(cfg.api_url, cfg.token), storage, Buckets(cfg.bucket_uploads, cfg.bucket_derived),
                 cfg.scratch, enable_hls=cfg.enable_hls, enable_phash=cfg.enable_phash,
                 enable_export=cfg.enable_export,
                 enable_store_preview=cfg.enable_store_preview, watermark_key=cfg.watermark_key, c2pa=cfg.c2pa,
                 enable_delivery=cfg.enable_delivery, enable_alignment=cfg.enable_alignment,
-                enable_renders=cfg.enable_renders and queue == "renders", renderer=renderer)
+                enable_renders=cfg.enable_renders and queue == "renders", renderer=renderer,
+                enable_productions=cfg.enable_productions and queue == "renders",
+                production_renderer=production_renderer)
     svc = Service(redis.Redis.from_url(cfg.redis_url, decode_responses=True), jobs, cfg.consumer, cfg.block_ms,
                   cfg.claim_idle_ms, cfg.max_deliveries, cfg.auth_backoff_max_s,
                   auth_isolate_after_s=cfg.auth_isolate_after_s, stream=stream, group=group,

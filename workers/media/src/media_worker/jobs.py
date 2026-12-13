@@ -32,8 +32,10 @@ from .probe import InvalidMediaError, Probe, probe
 from .align import measure_offset
 from .audio import make_speech_audio
 from .c2pa import WORKER_VERSION, Signing, sign, source_ref
-from .circulated import TEMPLATES, OverlayRenderer, RenderJob, TitleOverflow, make_circulated, template_of
+from .circulated import SIZES, TEMPLATES, OverlayRenderer, RenderJob, TitleOverflow, make_circulated, template_of
 from .delivery import build_delivery
+from .production import (TEMPLATES as PRODUCTION_TEMPLATES, EdlMismatch, ProductionJob, ProductionRenderer,
+                         cover_name, existing_loudness, make_production, output_name)
 from .export import build_package
 from .watermark import make_watermarked_preview
 from .proxy import make_proxy
@@ -53,6 +55,8 @@ VERIFY_EVENTS = {"upload.original_received", "upload.proxy_received"}
 PRODUCED_KINDS = frozenset({"produced"})
 # ميزانية القرص لنسخة القالب: حجم الأصل + 1 GiB (الطبقة القصيرة والناتج وهامش؛ ADR 0091 البند 5)
 RENDER_SCRATCH_MARGIN = 1 << 30
+# وللمسودة الآلية: حجم الأصل + 1.5 GiB (المقدّمة والخاتمة ProRes، وصور الترجمة، والناتج والغلاف؛ ADR 0127)
+PRODUCTION_SCRATCH_MARGIN = 3 << 29
 
 
 class ScratchFull(RuntimeError):
@@ -113,6 +117,12 @@ def circulated_key(job: RenderJob) -> str:
     return f"{DERIVED_PREFIX}{job.material_id}/{job.source_file_id}/renders/{job.render_id}/{render_name(job)}"
 
 
+def production_keys(job: ProductionJob) -> tuple[str, str]:
+    """المسودة وغلافها بالمعرّفات وحدها تحت مساحة الأصل (ADR 0127)، والاسم من القالب والمقاس."""
+    prefix = f"{DERIVED_PREFIX}{job.material_id}/{job.source_file_id}/productions/{job.production_id}/"
+    return prefix + output_name(job), prefix + cover_name(job)
+
+
 def export_key(material_id: str, file_id: str) -> str:
     return f"{DERIVED_PREFIX}{material_id}/{file_id}/export.zip"
 
@@ -142,7 +152,8 @@ class Jobs:
                  enable_store_preview: bool = False, watermark_key: bytes = b"", c2pa: Signing | None = None,
                  enable_delivery: bool = False,
                  enable_alignment: bool = False, enable_renders: bool = False,
-                 renderer: OverlayRenderer | None = None):
+                 renderer: OverlayRenderer | None = None, enable_productions: bool = False,
+                 production_renderer: ProductionRenderer | None = None):
         # الأعلام مطفأة: البصمة الإدراكية حتى يقبلها العقد، والتصدير ومعاينة المتجر حتى شرطي الأمن (العلامة المائية
         # غير القابلة للعكس، ونزع البيانات المضمّنة)
         self.enable_store_preview = enable_store_preview
@@ -157,6 +168,10 @@ class Jobs:
         self.enable_renders = enable_renders
         self.renderer = renderer
         self.render_scratch_margin = RENDER_SCRATCH_MARGIN
+        # المسودة الآلية من الطابور نفسه (ADR 0127)؛ مطفأة حيث نسخ القالب مطفأة (الترخيص)
+        self.enable_productions = enable_productions
+        self.production_renderer = production_renderer
+        self.production_scratch_margin = PRODUCTION_SCRATCH_MARGIN
         self.enable_export = enable_export
         self.enable_hls = enable_hls
         self.enable_phash = enable_phash
@@ -169,6 +184,16 @@ class Jobs:
         """يبلّغ الخادم بفشل نهائي فتنتقل الجلسة إلى failed بدل أن تبقى completed بلا أثر. الخادم يرد 409 إن كانت
         الجلسة قد قُضي فيها (مثلًا تحققت ثم فشلت النسخة الخفيفة)، فلا يقلب تحققًا ناجحًا إلى فشل."""
         event = event if isinstance(event, dict) else {}
+        production_id = (event.get("payload") or {}).get("production_id")
+        if event.get("type") == "production.requested" and production_id:
+            # كنسخة القالب: ما ليس عيبًا في الأصل ولا في العنوان render_failed بعد المحاولات
+            try:
+                self.api.fail_production(production_id, "render_failed")
+            except ApiConflict:
+                return "already-decided"
+            except ApiGone:
+                return "gone"
+            return "reported:failed"
         render_id = (event.get("payload") or {}).get("render_id")
         if event.get("type") == "render.requested" and render_id:
             # النسخة تفشل بسبب مرمّز وحده؛ ما ليس عيبًا في الأصل ولا في العنوان render_failed بعد المحاولات
@@ -201,6 +226,8 @@ class Jobs:
                                  list(payload["deliverables"]), payload.get("produced_file_id"))
         if event.get("type") == "render.requested" and self.enable_renders:
             return self.circulated(payload["render_id"])
+        if event.get("type") == "production.requested" and self.enable_productions:
+            return self.production(payload["production_id"])
         if event.get("type") == "export.requested" and self.enable_export:
             return self.export(payload["material_id"], payload["source_file_id"])
         session_id = (event.get("payload") or {}).get("upload_session_id")
@@ -528,6 +555,89 @@ class Jobs:
         except ApiConflict:
             return "render-skip:finished"
         return f"render-failed:{reason}"
+
+    def production(self, production_id: str) -> str:
+        """المسودة الآلية (ADR 0127) من الأصل المتحقق بالـ EDL الذي جمّعه الخادم. الالتقاط قبل أي عمل، والنجاح ببلاغ
+        الإكمال (الملفان والجهارة المقيسة معًا). عيب الأصل `source_unavailable` وعنوان لا يتّسع `title_overflow` و EDL
+        لا يتسق `render_failed`، نهائية؛ وغيرها يُعاد حتى حدّ المحاولات ثم `render_failed`. المرفوعة في تسليم سابق تُسجَّل
+        كما هي بلا رسم جديد، وجهارتها تُقاس منها."""
+        if self.production_renderer is None:
+            raise ValueError("productions need the render image (production renderer)")
+        job = ProductionJob.from_api(self.api.get_production(production_id))
+        if job.state in ("ready", "failed"):
+            return f"production-skip:{job.state}"
+        if job.template not in PRODUCTION_TEMPLATES:
+            # قالب لا تعرفه هذه الصورة (العقد أحدث منها): فشل نهائي قبل الالتقاط، لا قالب بديل
+            return self._fail_production(job, "render_failed")
+        try:
+            ref = self.api.get_file(job.source_file_id)
+        except ApiGone:
+            return self._fail_production(job, "source_unavailable")
+        need = (ref.size_bytes or 0) + self.production_scratch_margin
+        if shutil.disk_usage(self.scratch or tempfile.gettempdir()).free < need:
+            raise ScratchFull("scratch below the production budget")
+        try:
+            self.api.start_production(production_id)
+        except ApiConflict:
+            return "production-skip:finished"
+        video_key, cover_key = production_keys(job)
+        with tempfile.TemporaryDirectory(dir=self.scratch, prefix="job-") as tmp:
+            work = Path(tmp)
+            video, cover = work / output_name(job), work / cover_name(job)
+            if self._exists(video_key):
+                v = _download(self.storage, self.buckets.derived, video_key, video)
+                made, loudness = probe(video), existing_loudness(video, work)
+                c = _download(self.storage, self.buckets.derived, cover_key, cover) if self._exists(cover_key) else None
+                # JPEG لا يقرؤه `probe` المحصَّن؛ مقاسه مقاس القالب
+                cover_size = SIZES[PRODUCTION_TEMPLATES[job.template]] if c else None
+                outcome = "production-existing"
+            else:
+                local = work / "source"
+                try:
+                    self._source(job.material_id, job.source_file_id, local, ref)
+                    info = probe(local)
+                except (ObjectMissing, ValueError, InvalidMediaError):
+                    return self._fail_production(job, "source_unavailable")
+                if info.video_codec is None:
+                    return self._fail_production(job, "source_unavailable")
+                try:
+                    result = make_production(local, video, cover, info, job, self.production_renderer, work)
+                except TitleOverflow:
+                    return self._fail_production(job, "title_overflow")
+                except EdlMismatch:
+                    return self._fail_production(job, "render_failed")
+                local.unlink(missing_ok=True)
+                made, loudness, cover_size = result.video, result.loudness, result.cover
+                v = digest_file(video)
+                c = digest_file(cover) if cover_size else None
+                # الغلاف أولًا: المسودة المرفوعة علامة التسليم السابق، فلا تُرفع قبل غلافها
+                if c:
+                    self.storage.put_file(self.buckets.derived, cover_key, cover, c.sha256, "image/jpeg")
+                self.storage.put_file(self.buckets.derived, video_key, video, v.sha256, "video/mp4")
+                outcome = "production"
+            body = {
+                "video": {"storage_key": video_key, "sha256": v.sha256, "size_bytes": v.size_bytes,
+                          "mime_type": "video/mp4", "technical": made.to_dict()},
+                "loudness": loudness,
+            }
+            if c and cover_size:
+                # بلا غلاف يغيب المفتاح (`MediaProductionCompletion.cover`)
+                body["cover"] = {"storage_key": cover_key, "sha256": c.sha256, "size_bytes": c.size_bytes,
+                                 "mime_type": "image/jpeg",
+                                 "technical": {"width": cover_size[0], "height": cover_size[1]}}
+            try:
+                self.api.complete_production(production_id, body)
+            except ApiConflict:
+                # سُجّل إكمال بملفات أخرى أو فشلٌ قبله: انتهت المسودة، ولا يُعاد الحدث
+                return "production-skip:finished"
+        return outcome
+
+    def _fail_production(self, job: ProductionJob, reason: str) -> str:
+        try:
+            self.api.fail_production(job.production_id, reason)
+        except ApiConflict:
+            return "production-skip:finished"
+        return f"production-failed:{reason}"
 
     def _sign(self, src: Path, dst: Path, ref: FileRef, actions: list[str]) -> None:
         assert self.c2pa is not None and ref.sha256
