@@ -3,15 +3,17 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { ApiError } from '../common/errors';
 import { DB, type Database } from '../database/database.module';
-import { auditLog, materialFiles } from '../database/schema/schema';
+import { auditLog, materialFiles, productionDrafts } from '../database/schema/schema';
 import type { components } from '../generated/api';
 import type { Principal } from '../identity/principal';
 import { downloadName, OBJECT_STORAGE, type ObjectStorage } from '../verification/object-storage';
 import { canEditMaterial, canSeeProduced, clientProxyHidden, EDITOR_ONLY_KINDS, findScoped, PRODUCTION_ONLY_KINDS, voiceNoteDerivative } from './material-store';
 import { canRequestRender, renderNotAllowed, renderStateFailures } from './renders.service';
+import { canReviewDrafts, productionNotAllowed, rightsBlocked } from '../productions/policy';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DERIVATIVE_KINDS = ['proxy', 'hls', 'audio', 'thumbnail', 'transcript', 'captions', 'shot_list', 'circulated_render', 'produced'];
+const DERIVATIVE_KINDS = ['proxy', 'hls', 'audio', 'thumbnail', 'transcript', 'captions', 'shot_list', 'circulated_render', 'produced', 'production_draft', 'production_cover'];
+const DRAFT_KINDS: readonly string[] = ['production_draft', 'production_cover'];
 const TTL_SECONDS = 600;
 
 /**
@@ -20,7 +22,9 @@ const TTL_SECONDS = 600;
  * مراسل. الرابط نفسه لا يُسجَّل ولا يدخل التدقيق؛ إصداره يُدقَّق، وللنوعين النصيين قراءةً حساسة بنوعهما. نسخة القالب
  * (circulated_render، ADR 0091) لأدوار طلبها وحدها، وتسقط بسقوط شرطي أصلها التحريري والحقوقي (409). ومشتق الملاحظة الصوتية
  * (ومنه audio) حكمه حكم التفريغ: لأدوار التعديل وحدها، وإصداره قراءة حساسة بمصدره (`voice_note`). والنسخة المُنتَجة
- * (produced، ADR 0104) لأدوار الإنتاج وحدها؛ المرفوعة من المونتير في حاوية الرفع، ومشتق العامل في حاوية الوسائط.
+ * (produced، ADR 0104) لأدوار الإنتاج وحدها؛ المرفوعة من المونتير في حاوية الرفع، ومشتق العامل في حاوية الوسائط. وملف المسودة الآلية
+ * وغلافها (ADR 0127) لأدوار المراجعة وحدها خلف PRODUCTION_DRAFTS_ENABLED، ويسقطان بسقوط الحقوق (409). المسودة العمودية تحمل ترجمة
+ * محروقة من التفريغ، فإصدار رابطها، ورابط النسخة المُنتَجة المعتمدة منها، قراءة حساسة بالترجمة (`captions`).
  */
 @Injectable()
 export class FileDownloadService {
@@ -56,14 +60,19 @@ export class FileDownloadService {
       const failed = renderStateFailures(material);
       if (failed.length > 0) throw renderNotAllowed(failed);
     }
+    if (DRAFT_KINDS.includes(file.kind)) {
+      if (!this.config.PRODUCTION_DRAFTS_ENABLED || !canReviewDrafts(p, material)) throw ApiError.notFound();
+      if (rightsBlocked(material)) throw productionNotAllowed(['rights_state']);
+    }
+    const captions = await this.burnedCaptions(file);
     // مشتقات العامل في حاوية الوسائط، والوكيل المرفوع من العميل في حاوية الرفع
     const bucket = file.derivedFromId ? this.config.S3_BUCKET_MEDIA : this.config.S3_BUCKET_UPLOADS;
     const now = new Date();
     // تنزيل لا عرض: الرابط يحمل اسم الملف (`attachment`)، فلا تنتقل الصفحة إلى الملف الخام. البث إلى المشغّل يمرّ بالـBFF ولا ينقل الترويسة.
     const url = this.storage.presignGet(bucket, file.storageKey, TTL_SECONDS, now, downloadName(file.storageKey, file.kind, materialId, file.mimeType));
-    const sensitive = EDITOR_ONLY_KINDS.includes(file.kind) || fromVoiceNote;
-    // المشتق النصي بنوعه، ومشتق الملاحظة الصوتية الآخر بمصدره
-    const fieldKey = EDITOR_ONLY_KINDS.includes(file.kind) ? file.kind : 'voice_note';
+    const sensitive = EDITOR_ONLY_KINDS.includes(file.kind) || fromVoiceNote || captions;
+    // المشتق النصي بنوعه، ومشتق الملاحظة الصوتية الآخر بمصدره، والمسودة العمودية بترجمتها المحروقة
+    const fieldKey = EDITOR_ONLY_KINDS.includes(file.kind) ? file.kind : captions ? 'captions' : 'voice_note';
     await this.db.insert(auditLog).values({
       actorId: p.userId,
       action: sensitive ? 'material.sensitive_read' : 'material_file.download_url_issued',
@@ -73,6 +82,17 @@ export class FileDownloadService {
       hash: Buffer.alloc(32),
     });
     return { url, expires_at: new Date(now.getTime() + TTL_SECONDS * 1000).toISOString() };
+  }
+
+  /** ملف مسودة عمودية (9:16)، أو نسخة مُنتَجة اعتُمدت منها: فيه ترجمة محروقة من التفريغ. */
+  private async burnedCaptions(file: { id: string; kind: string; derivedFromId: string | null }): Promise<boolean> {
+    const draftFile = file.kind === 'production_draft' ? file.id : file.kind === 'produced' ? file.derivedFromId : null;
+    if (!draftFile) return false;
+    const [d] = await this.db
+      .select({ template: productionDrafts.template })
+      .from(productionDrafts)
+      .where(eq(productionDrafts.fileId, draftFile));
+    return d?.template === 'vertical_story';
   }
 
   /** مصدر المشتق إن كان ملاحظة صوتية من المادة نفسها: مجموعة بمعرّفه، وإلا فارغة. */
