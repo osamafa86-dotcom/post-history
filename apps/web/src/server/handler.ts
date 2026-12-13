@@ -14,6 +14,7 @@ import { producedLink, streamDerivative } from "./media";
 import { listMaterials } from "./material-list";
 import { producedReaders } from "@/lib/assignment-policy";
 import { renderDownload, renderRead } from "./renders";
+import { productionDetail, productionMedia, productionRead, productionSpeech } from "./productions";
 import { assignmentPath, assignmentRead } from "./assignments";
 import { actionPath, reviewAction } from "./review-actions";
 import { hasRole, materialTag } from "@/lib/review";
@@ -189,6 +190,15 @@ async function respond(request: NextRequest, path: string, deps?: Deps): Promise
         try { query = materialQuery(request.nextUrl.searchParams); } catch { throw new WebError(400, "request_failed"); }
         const page = await listMaterials(api, query);
         return json({ items: page.items.map(m => safeMaterial(m, me.permissions, undefined, internalNames(me))), next_cursor: page.next_cursor });
+      }
+      // المسودة الآلية (ADR 0127): القائمة وحالة الفهم، والمسودة بقائمة القص، وفيديوها وغلافها عبر الأصل نفسه، وكلام مقتطفاتها لأدوار التعديل.
+      const drafts = /^materials\/([^/]+)\/production-drafts(?:\/([^/]+)(?:\/(content|cover|speech))?)?$/.exec(path);
+      if (drafts) {
+        const [, materialId, productionId, part] = drafts;
+        if (!productionId) return productionRead(request, materialId, api, me);
+        if (!part) return productionDetail(request, materialId, productionId, api, me);
+        if (part === "speech") return productionSpeech(request, materialId, productionId, api, me, config!, transport);
+        return productionMedia(request, materialId, productionId, part as "content" | "cover", api, me, config!, transport);
       }
       const renders = /^materials\/([^/]+)\/renders$/.exec(path);
       if (renders) return renderRead(request, renders[1], api, me);

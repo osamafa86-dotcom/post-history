@@ -1021,6 +1021,77 @@ input.switch:disabled { opacity: .5; }
   input.switch, input.switch::before { transition: none; }
 }
 
+/* بطاقة «المسودة الآلية» (ADR 0127): القائمة صفوف تُختار، والمسودة المختارة بمشغّلها وغلافها وقائمة قصّها وسجلّها. كل حالة كلمة وأيقونة ولون معًا. */
+.production-card { display: grid; gap: var(--v2-space-4); }
+.production-card h2, .production-card h3, .production-card h4 { margin: 0; }
+.production-card h3 { font-size: var(--v2-font-headline-size); line-height: var(--v2-font-headline-line); }
+.production-card h4 { font-size: var(--v2-font-label-size); line-height: var(--v2-font-label-line); font-weight: 700; }
+.production-notice { display: flex; align-items: flex-start; gap: var(--v2-space-3); margin: 0; padding: var(--v2-space-3) var(--v2-space-4); border-inline-start: 3px solid var(--v2-c-action-primary); border-radius: var(--v2-radius-chip); background: var(--v2-c-action-soft); font-size: var(--v2-font-label-size); line-height: var(--v2-font-label-line); }
+.production-notice.warn { border-color: var(--v2-c-sensitivity-border); background: var(--v2-c-sensitivity-bg); }
+.production-notice .icon, .production-notes .icon { flex: none; margin-block-start: 3px; }
+.production-empty { display: grid; gap: var(--v2-space-1); }
+.production-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v2-space-2); }
+button.production-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--v2-space-3); inline-size: 100%; min-block-size: var(--v2-size-touch-min); padding: var(--v2-space-3) var(--v2-space-4); border: var(--v2-border-field) solid var(--v2-c-border-line); border-radius: var(--v2-radius-sm); background: var(--v2-c-bg-raised); color: var(--v2-c-text-primary); font-weight: 400; text-align: start; }
+button.production-row[aria-pressed="true"] { border-width: 2px; border-color: var(--v2-c-action-primary); background: var(--v2-c-action-soft); }
+.production-panel { display: grid; gap: var(--v2-space-4); padding-block-start: var(--v2-space-4); border-block-start: var(--v2-border-hairline) solid var(--v2-c-border-line); }
+.production-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--v2-space-3); }
+.production-panel .danger-text { margin: 0; font-size: var(--v2-font-label-size); }
+.production-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v2-space-2); color: var(--v2-c-text-secondary); font-size: var(--v2-font-caption-size); line-height: var(--v2-font-caption-line); }
+.production-notes li { display: flex; align-items: flex-start; gap: var(--v2-space-2); }
+.production-notes .icon { margin-block-start: 1px; }
+.production-media { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 200px); align-items: start; gap: var(--v2-space-4); }
+.production-media.vertical { grid-template-columns: minmax(0, 280px) minmax(0, 160px); }
+.production-media .material-player { border-radius: var(--v2-radius-sm); }
+.production-cover { display: grid; gap: var(--v2-space-2); margin: 0; }
+.production-cover img { display: block; inline-size: 100%; block-size: auto; border-radius: var(--v2-radius-chip); }
+.production-duration-line, .production-short { margin: 0; }
+.production-short { color: var(--v2-c-state-warn); }
+.production-facts { display: flex; flex-wrap: wrap; gap: var(--v2-space-2) var(--v2-space-5); margin: 0; }
+.edl { display: grid; gap: var(--v2-space-2); }
+.edl .caption { margin: 0; }
+.edl-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v2-space-1); }
+.edl-scroll { border: var(--v2-border-hairline) solid var(--v2-c-border-line); border-radius: var(--v2-radius-sm); }
+table.edl-table { min-width: 560px; }
+.edl-table th, .edl-table td { height: auto; padding: var(--v2-space-3) var(--v2-space-4); font-size: var(--v2-font-caption-size); line-height: var(--v2-font-caption-line); }
+.edl-table .num { text-align: right; font-family: var(--v2-font-family-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.edl-table td.num { direction: ltr; }
+.edl-table .timecode { font-family: var(--v2-font-family-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clip-role { font-weight: 700; white-space: nowrap; }
+.clip-role.soundbite { color: var(--v2-c-text-brand); }
+.edl-note { display: block; color: var(--v2-c-state-warn); font-size: var(--v2-font-caption-size); }
+.edl-excluded summary, .production-speech summary { min-block-size: var(--v2-size-touch-min); display: flex; align-items: center; color: var(--v2-c-text-brand); font-size: var(--v2-font-label-size); font-weight: 600; cursor: pointer; }
+.edl-excluded ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v2-space-2); font-size: var(--v2-font-caption-size); line-height: var(--v2-font-caption-line); }
+.edl-excluded li { display: flex; flex-wrap: wrap; gap: var(--v2-space-2) var(--v2-space-4); }
+.edl-excluded .timecode { font-family: var(--v2-font-family-num); font-variant-numeric: tabular-nums; }
+.production-speech { display: grid; gap: var(--v2-space-2); }
+.speech-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--v2-space-3); }
+.speech-list li { display: grid; gap: var(--v2-space-1); padding-inline-start: var(--v2-space-4); border-inline-start: 3px solid var(--v2-c-border-line); font-size: var(--v2-font-label-size); line-height: var(--v2-font-label-line); }
+.speech-list p { margin: 0; overflow-wrap: anywhere; }
+.production-timeline { display: grid; gap: var(--v2-space-2); }
+.production-timeline ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v2-space-2); }
+.production-timeline li { display: grid; gap: 0; padding-inline-start: var(--v2-space-4); border-inline-start: 2px solid var(--v2-c-border-line); font-size: var(--v2-font-label-size); line-height: var(--v2-font-label-line); }
+.production-timeline .caption { margin: 0; }
+.production-actions { display: flex; flex-wrap: wrap; gap: var(--v2-space-3); }
+.production-actions button { min-block-size: var(--v2-size-touch-min); }
+/* حوارا الطلب والقرار: هيكل حوار النسخة (رأس وجسم وتذييل، وورقة على الهاتف) بعمود واحد بلا معاينة. */
+.modal.production-dialog { inline-size: min(560px, calc(100vw - 32px)); }
+.production-dialog .render-body { grid-template-columns: minmax(0, 1fr); }
+.production-dialog .aspect-shape { margin-inline: var(--v2-space-1); }
+.production-duration, .production-note { display: grid; gap: var(--v2-space-2); }
+.production-duration label, .production-note label { font-size: var(--v2-font-label-size); font-weight: 700; }
+.production-duration input { max-inline-size: 140px; min-block-size: var(--v2-size-field-min); font-family: var(--v2-font-family-num); font-size: var(--v2-font-headline-size); }
+.production-duration .field-error { display: flex; align-items: flex-start; gap: var(--v2-space-2); margin: 0; }
+.production-note .line-count { justify-self: end; }
+.line-count.over { color: var(--v2-c-state-danger); }
+.production-dialog.decision .label-options { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 767px) {
+  .production-media, .production-media.vertical { grid-template-columns: minmax(0, 1fr); }
+  .production-media.vertical .material-player { max-block-size: 70vh; }
+  .production-cover { max-inline-size: 200px; }
+  .modal.production-dialog { inline-size: 100vw; }
+  .production-actions button { flex: 1 1 auto; }
+}
+
 /* المهام (W5–W6، والجوال M3) وحوار «تحويل إلى المونتير» (W3)، ADR 0097. العاجل حدّ وشارة وكلمة، والحسّاسة شارة بكلمة. */
 .task-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v2-space-4); }
 .task-card { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; grid-template-areas: "thumb main when actions"; align-items: center; gap: var(--v2-space-4) var(--v2-space-6); padding: var(--v2-space-5); background: var(--v2-c-bg-raised); border: var(--v2-border-hairline) solid var(--v2-c-border-line); border-radius: var(--v2-radius-md); }

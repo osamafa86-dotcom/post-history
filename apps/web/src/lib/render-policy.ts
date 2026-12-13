@@ -136,14 +136,19 @@ export type PollResult = { items: MaterialRender[] } | { status: number };
  * العلم مطفأ أو الدور لا يطلب). الخطأ العابر يُعاد بعد المدة نفسها. يعيد دالة الإيقاف.
  */
 export function pollRenders(load: (signal: AbortSignal) => Promise<MaterialRender[]>, report: (result: PollResult) => void, statusOf: (error: unknown) => number, interval = renderPollMs) {
+  return pollWhile(load, result => report("value" in result ? { items: result.value } : result), statusOf, shouldPoll, interval);
+}
+
+/** الاستطلاع نفسه لأي قراءة: يعيدها كل `interval` ما دام `keep` صادقًا على آخر قيمة (المسودة الآلية تستطلع قائمتها وحالة الفهم معًا). */
+export function pollWhile<T>(load: (signal: AbortSignal) => Promise<T>, report: (result: { value: T } | { status: number }) => void, statusOf: (error: unknown) => number, keep: (value: T) => boolean, interval = renderPollMs) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tick = async () => {
     let again: boolean;
     try {
-      const items = await load(controller.signal);
+      const value = await load(controller.signal);
       if (controller.signal.aborted) return;
-      report({ items }); again = shouldPoll(items);
+      report({ value }); again = keep(value);
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = statusOf(error); report({ status }); again = ![401, 403, 404].includes(status);

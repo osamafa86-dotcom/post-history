@@ -39,6 +39,8 @@ const byType: Record<string, { word: KindWord; icon: IconName }> = {
   "material.accepted": { word: "accepted", icon: "check" }, "material.published": { word: "published", icon: "globe" }, "upload.verified": { word: "received", icon: "upload" },
   "material.created": { word: "incoming", icon: "inbox" }, "material.urgent_received": { word: "incoming", icon: "inbox" }, "material.resubmitted": { word: "resubmitted", icon: "refresh" },
   "material.accepted_for_production": { word: "production", icon: "film" }, "notification.escalated": { word: "escalated", icon: "alert" },
+  // اكتمال المسودة الآلية أو تعذّرها يصل طالبها أو المنتج الحاجز (ADR 0127): كلمة الإنتاج نفسها، بلا عنوان مادة.
+  "production.completed": { word: "production", icon: "film" }, "production.failed": { word: "production", icon: "film" },
   // منح صلاحية مستقلة يصل المديرين الآخرين ورئيس التحرير (ملحق ADR SEC-03)
   "permission.granted": { word: "permission", icon: "shield" },
 };

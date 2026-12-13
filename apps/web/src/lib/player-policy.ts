@@ -1,5 +1,6 @@
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const mediaPath = new RegExp(`^/api/bff/materials/${uuid}/files/${uuid}/content$`, "i");
+// النسخة الخفيفة للمادة، أو فيديو مسودتها الآلية (ADR 0127)، عبر الـBFF وحده.
+const mediaPath = new RegExp(`^/api/bff/materials/${uuid}/(?:files|production-drafts)/${uuid}/content$`, "i");
 export function playerSource(path: string, origin: string) {
   if (!mediaPath.test(path)) throw new Error("Invalid preview source");
   return new URL(path, origin).href;
