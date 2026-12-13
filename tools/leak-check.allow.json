@@ -583,6 +583,7 @@
         "infra/preview/docker-compose.preview.yml",
         "infra/preview/minio-init.sh",
         "infra/preview/smoke-ai-preview.sh",
+        "infra/preview/smoke-autoprod.sh",
         "infra/preview/smoke-preview.sh",
         "workers/ai/tests/test_jobs.py",
         "workers/ai/tests/test_service_unit.py",
@@ -672,6 +673,7 @@
         "infra/preview/docker-compose.preview.yml",
         "infra/preview/edge/edge.conf.in",
         "infra/preview/smoke-ai-preview.sh",
+        "infra/preview/smoke-autoprod.sh",
         "infra/preview/smoke-preview.sh"
       ]
     },

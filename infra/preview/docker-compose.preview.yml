@@ -131,7 +131,7 @@ services:
     depends_on:
       minio:
         condition: service_healthy
-    # Storage on the shared server (ADR 0023, 0092): hard quotas, uploads 10112 MiB and derived files 2048 MiB, and tusd's
+    # Storage on the shared server (ADR 0023, 0092): hard quotas, uploads 10112 MiB and derived files 4096 MiB (addendum to ADR 0092, 2026-12-12), and tusd's
     # temporary parts (at most the gate's 10 connections x 5 MiB) in 64 MiB outside them; and a least-privilege MinIO user
     # for each client: tusd (read and write the upload bucket only), the API (read both buckets, delete tus objects; no write,
     # no admin), the media worker (read the uploads but not their .info/.part, read and write media/derived/ only),
@@ -220,7 +220,7 @@ services:
       # media-render reaches what a render needs alone: its render and the source file, then the derivative registration.
       # The AI worker (ADR 0127; addendum to ADR 0092, 2026-12-12) reaches /internal/media/files/ alone: its derivatives and its
       # understanding report, with its own token (AI_WORKER_TOKEN, which the API accepts for those kinds alone).
-      INTERNAL_SOURCE_PATHS: "${PREVIEW_GATE_IP:-10.211.47.13}/32=/internal/ingest/;${PREVIEW_MEDIA_IP:-10.211.47.14}/32=/internal/media/;${PREVIEW_RENDER_IP:-10.211.47.15}/32=/internal/media/renders/|/internal/media/files/;${PREVIEW_AI_IP:-10.211.47.16}/32=/internal/media/files/"
+      INTERNAL_SOURCE_PATHS: "${PREVIEW_GATE_IP:-10.211.47.13}/32=/internal/ingest/;${PREVIEW_MEDIA_IP:-10.211.47.14}/32=/internal/media/;${PREVIEW_RENDER_IP:-10.211.47.15}/32=/internal/media/renders/|/internal/media/files/|/internal/media/productions/;${PREVIEW_AI_IP:-10.211.47.16}/32=/internal/media/files/"
       # One file at most 2 GiB (ADR 0023): POST /uploads answers 422 above it (#238), and tusd -max-size matches.
       UPLOAD_MAX_BYTES: "2147483648"
       UPLOAD_RECONCILE_ENABLED: "false"
@@ -231,6 +231,14 @@ services:
       # Circulated-template renders for evaluation (ADR 0091 §8: the free Remotion licence covers the preview and the trial, not
       # production; addendum to ADR 0092). Fixed here, not from .env, and set for this API and media-render alone.
       MEDIA_ENABLE_RENDERS: "true"
+      # Automatic drafts (ADR 0127; addendum to ADR 0092, 2026-12-12): on the preview alone, fixed here, not from .env. The trial
+      # and production keep them off (the Remotion licence gate of ADR 0091 §8 applies to automatic drafts too). Both templates
+      # for every eligible original, sources up to 10 minutes on this shared server.
+      PRODUCTION_DRAFTS_ENABLED: "true"
+      PRODUCTION_AUTO_ENABLED: "true"
+      PRODUCTION_AUTO_TEMPLATES: news_report,vertical_story
+      PRODUCTION_AUTO_INTERVAL_S: "15"
+      PRODUCTION_MAX_SOURCE_MS: "600000"
       # Signed read links for derived files are signed for the preview's own origin; the edge passes GET on
       # /<media bucket>/derived/<id>/<id>/{proxy-480p.mp4,poster.jpg} to MinIO with the Host unchanged (ADR 0092).
       S3_PUBLIC_ENDPOINT: https://${PREVIEW_DOMAIN}
@@ -524,8 +532,9 @@ services:
   # وChrome Headless Shell مثبّتًا مخبوزًا في الصورة؛ لا تنزيل وقت التشغيل ولا مفتاح ترخيص) على طابور media:renders، يعطيه
   # media-feeder نسخة واحدة على الأكثر بحارس قرص لكل مهمة (حجم الأصل + 1 GiB فوق PREVIEW_MEDIA_MIN_FREE_GIB). مهمة واحدة في
   # كل مرة، وRemotion بتوازٍ 1. تحصين عامل الوسائط نفسه: جذر للقراءة فقط، بلا صلاحيات ولا رفع امتيازات، مستخدم غير الجذر،
-  # الشبكة الداخلية وحدها، وعنوان ثابت يصل إلى /internal/media/renders/ و/internal/media/files/ وحدهما، ومستخدم MinIO يكتب
-  # derived/*/*/renders/ وحدها. 4096 MB بلا swap (ذروة القياس 3763 MB بتوازي Remotion الافتراضي على 4 vCPU)، ومعالجان،
+  # الشبكة الداخلية وحدها، وعنوان ثابت يصل إلى /internal/media/renders/ و/internal/media/files/ و/internal/media/productions/
+  # وحدها، ومستخدم MinIO يكتب derived/*/*/renders/ وderived/*/*/productions/ وحدهما. ويصنع المسودات الآلية (ADR 0127) على الطابور
+  # نفسه: مقاطع الأصل بقرار التجميع، والمقدمة والخاتمة والشعار والشريط السفلي والترجمة المحروقة للعمودية، والجهارة −14 LUFS، والغلاف. 4096 MB بلا swap (ذروة القياس 3763 MB بتوازي Remotion الافتراضي على 4 vCPU)، ومعالجان،
   # وأولوية دون الخادم وعامل الوسائط (cpu_shares 128)، وأول ما يقتله OOM المضيف (oom_score_adj 800).
   media-render:
     <<: *hardened
@@ -553,8 +562,11 @@ services:
       S3_BUCKET_UPLOADS: ${S3_BUCKET_UPLOADS}
       S3_BUCKET_MEDIA: ${S3_BUCKET_MEDIA}
       MEDIA_SCRATCH_DIR: /scratch
-      # Fixed here, not from .env: renders on (evaluation, ADR 0091 §8), one Remotion tab, and nothing else.
+      # Fixed here, not from .env: renders and automatic drafts on (evaluation, ADR 0091 §8; ADR 0127), one Remotion tab, colour
+      # correction off until measured, and nothing else.
       MEDIA_ENABLE_RENDERS: "true"
+      MEDIA_ENABLE_PRODUCTIONS: "true"
+      PRODUCTION_COLOR: "off"
       MEDIA_RENDER_CONCURRENCY: "1"
       MEDIA_ENABLE_HLS: "false"
       MEDIA_ENABLE_PHASH: "false"
@@ -585,7 +597,7 @@ services:
 
   # أوزان الفهم الآلي (ADR 0019؛ ملحق ADR 0092 بتاريخ 2026-12-12): تُنزَّل مرة بالبصمة (../ai/models.lock) إلى حجم ai-models ثم
   # تخرج الحاوية، وفي كل up بعدها تتحقق من الحجم والبصمة بلا تنزيل. وحدها على شبكة لها خروج (ai-fetch)، ولا تلمس مادة ولا
-  # شبكة internal. ملف لا يطابق البصمة لا يُكتب فلا يقوم العامل. 128 MB و0.25 معالج. النموذج PREVIEW_AI_MODEL (CI: tiny).
+  # شبكة internal. ملف لا يطابق البصمة لا يُكتب فلا يقوم العامل. 128 MB و0.25 معالج. النموذج PREVIEW_AI_MODEL (الكبير افتراضًا، وفي CI كذلك).
   ai-models:
     profiles: [ai]
     image: python:3.12-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1
