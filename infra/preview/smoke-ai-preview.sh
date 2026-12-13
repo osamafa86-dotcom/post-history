@@ -24,11 +24,15 @@ echo "before the ai profile: no AI group, the feeder gives it nothing: ok"
 # A synthetic Arabic voice (espeak-ng on the runner; nobody's recording) over a test pattern, uploaded as a reporter's material, so
 # the transcript has words to look for afterwards. Made before the AI comes up: its light copy is made in the feeder loop below.
 SPEECH="مؤتمر صحفي في المدينة اليوم حول توزيع المساعدات الغذائية على العائلات، وقال المتحدث إن الشاحنات وصلت صباحا"
+# Rare and invented names, said twice: whatever the model makes of them is in no seed, form, place or log before it ran, so the §9.1
+# check below has words to look for that only the transcript could have brought.
+NAMES="قال خنفشار الزمهريري إن قمطرير السلسبيلي وصل مع عنقاء الطرطوشي"
 speech_mid=""
 if command -v espeak-ng >/dev/null; then
-  espeak-ng -v ar -s 140 -w "$work/speech.wav" "$SPEECH $SPEECH" 2>/dev/null || fail "espeak-ng could not speak"
-  gen -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=14" -i /out/speech.wav -filter_complex "[1:a]apad=whole_dur=14[a]" \
-    -map 0:v -map "[a]" -t 14 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 96k /out/speech.mp4 \
+  # Slow, and whole sentences (about 33 s), for the tiny model to give words.
+  espeak-ng -v ar -s 120 -w "$work/speech.wav" "$NAMES. $NAMES. $SPEECH" 2>/dev/null || fail "espeak-ng could not speak"
+  gen -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=34" -i /out/speech.wav -filter_complex "[1:a]apad=whole_dur=34[a]" \
+    -map 0:v -map "[a]" -t 34 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 96k /out/speech.mp4 \
     || fail "could not make the speech clip"
   out="$(EMAIL="$(val PREVIEW_REPORTER_EMAIL)" PASSWORD="$(val PREVIEW_REPORTER_PASSWORD)" DOMAIN="$DOMAIN" probe <<<"$JS_LIB
 $(cat <<'JS'
@@ -44,7 +48,7 @@ JS
   sp_proxy="SELECT count(*) FROM material_files p JOIN material_files o ON o.id = p.derived_from_id WHERE o.material_id = '$speech_mid' AND p.kind = 'proxy' AND p.state = 'verified'"
   for _ in $(seq 1 60); do [ "$(sql "$sp_proxy")" = 1 ] && break; feed >/dev/null || true; sleep 3; done
   [ "$(sql "$sp_proxy")" = 1 ] || fail "no light copy of the speech clip within 3 min"
-  echo "synthetic Arabic speech clip (espeak-ng, 14 s) uploaded, verified and given its light copy: ok"
+  echo "synthetic Arabic speech clip (espeak-ng, 34 s) uploaded, verified and given its light copy: ok"
 elif [ "${CI:-}" = true ]; then
   fail "espeak-ng is missing on the runner: the transcript leak checks below would prove nothing"
 else
@@ -320,12 +324,15 @@ if [ -n "$speech_mid" ]; then
   docker run --rm --network post-history-preview_internal --env-file "$HERE/.env" --entrypoint sh "$mc_image" -c \
     'export MC_HOST_local="http://$S3_ACCESS_KEY:$S3_SECRET_KEY@minio:9000"; mc --config-dir /tmp/mc cat "local/$S3_BUCKET_MEDIA/$1"' sh "$sp_tr" \
     > "$work/speech-transcript.json" || fail "could not read the speech transcript as root"
-  python3 - "$work/speech-transcript.json" > "$work/speech-words" <<'PY' || fail "the speech transcript has too few words to look for"
+  python3 - "$work/speech-transcript.json" > "$work/speech-words" <<'PY' || fail "the speech transcript has fewer than 3 words to look for"
 import json, re, sys
 doc = json.load(open(sys.argv[1]))
-words = {re.sub(r"[^\w]", "", w["text"]) for s in doc["segments"] for w in s.get("words", [])}
-words = sorted(w for w in words if len(w) >= 4)
+# The words of each segment and its text: whatever the model heard (the tiny model on a synthetic voice varies run to run).
+tokens = [w["text"] for s in doc["segments"] for w in s.get("words", [])] + [t for s in doc["segments"] for t in s["text"].split()]
+words = sorted({re.sub(r"[^\w]", "", t) for t in tokens} - {""})
+words = [w for w in words if len(w) >= 4]
 print("\n".join(words))
+print(f"transcript: {len(doc['segments'])} segments, {len(words)} distinct words of 4 letters or more", file=sys.stderr)
 sys.exit(0 if len(words) >= 3 else 1)
 PY
   "${C[@]}" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' > "$work/db.sql" || fail "pg_dump failed"
@@ -333,6 +340,7 @@ PY
   all_logs="$("${CA[@]}" logs --no-color 2>&1)"
   while read -r w; do grep -qF -- "$w" "$work/db-before.sql" "$work/logs-before" || echo "$w"; done < "$work/speech-words" > "$work/speech-words-new"
   words_n="$(wc -l < "$work/speech-words-new")" words_all="$(wc -l < "$work/speech-words")"
+  echo "transcript words to look for: $words_n of $words_all (the others were in the database or the logs before the understanding)"
   [ "$words_n" -ge 3 ] || fail "only $words_n of the transcript's $words_all words were absent before the understanding: too few to look for"
   # if, not &&: a last grep that finds nothing would end the substitution with 1, and set -e the whole smoke with no message.
   leaked="$(while read -r w; do
@@ -389,7 +397,7 @@ json.dump({"schema_version": 1, "tool": "other", "role": "infra", "test_name": "
            "metrics": {"model": model, "ai_mem_limit_mib": 2560, "ai_cpus": 2, "ai_cpu_shares": 128, "model_resident": False,
                        "ai_idle_mib": mib(idle), "ai_memory_peak_mib": mib(peak), "originals_understood": int(n),
                        "feed_to_all_understood_s": int(secs)},
-           "notes": "infra/preview/smoke-ai-preview.sh: the AI worker under the preview's limits on a CI runner, on the smoke's synthetic clips (a 6 s tone, a 14 s espeak-ng Arabic voice and, with --media-json, the 60 s measurement clips), with the pinned tiny model. Not the preview's large model, and not the shared server."},
+           "notes": "infra/preview/smoke-ai-preview.sh: the AI worker under the preview's limits on a CI runner, on the smoke's synthetic clips (a 6 s tone, a 34 s espeak-ng Arabic voice and, with --media-json, the 60 s measurement clips), with the pinned tiny model. Not the preview's large model, and not the shared server."},
           open(out, "w"), indent=2)
 PY
 fi
