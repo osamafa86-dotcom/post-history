@@ -76,8 +76,9 @@ export function roleCovers(p: Principal, role: RoleName, m: MaterialRow): boolea
  */
 // shot_list يحمل مقتطفات من التفريغ (الوكيل 5)، فحكمه حكمهما
 // حزمة التصدير برابطها الخاص، ومعاينة المشتري المائية برابط الكتالوج وحده (v0.3)، ونسخة القالب من قائمة نسخها (ADR 0091)،
-// وحزمة تسليم الترخيص لمشترٍ بعينه برابط الترخيص وحده (ADR 0104): لا تظهر في Material.files لأحد
-const HIDDEN_FROM_FILES: readonly string[] = ['export', 'watermarked_preview', 'circulated_render', 'delivery'];
+// وحزمة تسليم الترخيص لمشترٍ بعينه برابط الترخيص وحده (ADR 0104)، وقائمة اللقطات وجودتها (`shots`) وملفا المسودة الآلية وغلافها من
+// قائمة المسودات (ADR 0127؛ ليست من أنواع MaterialFile في العقد فلا تكسر عملاء الهاتف): لا تظهر في Material.files لأحد
+const HIDDEN_FROM_FILES: readonly string[] = ['export', 'watermarked_preview', 'circulated_render', 'delivery', 'shots', 'production_draft', 'production_cover'];
 
 export const EDITOR_ONLY_KINDS: readonly string[] = ['transcript', 'captions', 'shot_list'];
 

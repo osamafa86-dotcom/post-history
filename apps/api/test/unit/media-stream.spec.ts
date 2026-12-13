@@ -21,4 +21,11 @@ describe('media:events selection', () => {
     expect(mediaStreamFor(row('export.requested'))).toBe(MEDIA_STREAM);
     for (const type of ['render.started', 'render.completed', 'render.failed']) expect(mediaStreamFor(row(type))).toBeNull();
   });
+
+  it('queues automatic-draft requests behind the renders on media:renders and keeps the other production events off both (ADR 0127)', () => {
+    expect(mediaStreamFor(row('production.requested'))).toBe(RENDER_STREAM);
+    for (const type of ['production.started', 'production.completed', 'production.failed', 'production.decided', 'ai.draft_ready']) {
+      expect(mediaStreamFor(row(type))).toBeNull();
+    }
+  });
 });

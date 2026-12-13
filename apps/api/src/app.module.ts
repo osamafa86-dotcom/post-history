@@ -29,6 +29,7 @@ import { SettingsModule } from './settings/settings.module';
 import { AssignmentsModule } from './assignments/assignments.module';
 import { TagsModule } from './tags/tags.module';
 import { PlacesModule } from './places/places.controller';
+import { ProductionsModule } from './productions/productions.module';
 import { RetentionModule } from './retention/retention.worker';
 import { MetricsModule, requestMetrics, ServerMetrics } from './metrics/server-metrics';
 
@@ -38,7 +39,7 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [DatabaseModule, RedisModule, MetricsModule, IdentityModule, OutboxModule, UploadsModule, FormsModule, MaterialsModule, NotificationsModule, EventsModule, PushDevicesModule, VerificationModule, PermissionsModule, MediaModule, AttestationModule, PushModule, DashboardModule, SettingsModule, CommerceModule, AssignmentsModule, TagsModule, PlacesModule, RetentionModule],
+      imports: [DatabaseModule, RedisModule, MetricsModule, IdentityModule, OutboxModule, UploadsModule, FormsModule, MaterialsModule, NotificationsModule, EventsModule, PushDevicesModule, VerificationModule, PermissionsModule, MediaModule, AttestationModule, PushModule, DashboardModule, SettingsModule, CommerceModule, AssignmentsModule, TagsModule, PlacesModule, RetentionModule, ProductionsModule],
       controllers: [HealthController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -92,6 +93,11 @@ export function configureApp(app: INestApplication, config: AppConfig, logger: L
       { path: 'internal/media/renders/:render_id', method: RequestMethod.GET },
       { path: 'internal/media/renders/:render_id/start', method: RequestMethod.POST },
       { path: 'internal/media/renders/:render_id/failure', method: RequestMethod.POST },
+      { path: 'internal/media/files/:file_id/understanding', method: RequestMethod.POST },
+      { path: 'internal/media/productions/:production_id', method: RequestMethod.GET },
+      { path: 'internal/media/productions/:production_id/start', method: RequestMethod.POST },
+      { path: 'internal/media/productions/:production_id/failure', method: RequestMethod.POST },
+      { path: 'internal/media/productions/:production_id/completion', method: RequestMethod.POST },
     ],
   });
   app.enableShutdownHooks();
