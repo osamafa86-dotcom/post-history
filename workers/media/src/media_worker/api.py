@@ -128,6 +128,24 @@ class InternalApi:
         """فشل بسبب مرمّز (`source_unavailable` أو `title_overflow` أو `render_failed`)؛ الجاهزة `409`."""
         self._call("POST", f"/internal/media/renders/{render_id}/failure", {"reason": reason})
 
+    def get_production(self, production_id: str) -> dict:
+        """`GET /internal/media/productions/{id}` (`MediaProductionJob`، ADR 0127): الـ EDL والعنوان والمكان وجمل
+        الترجمة. النصوص تعبر الشبكة الداخلية وحدها ولا تُسجَّل."""
+        return self._call("GET", f"/internal/media/productions/{production_id}")
+
+    def start_production(self, production_id: str) -> None:
+        """`requested` ← `rendering`؛ الجارية `204`، والجاهزة أو الفاشلة `409` (`ApiConflict`)."""
+        self._call("POST", f"/internal/media/productions/{production_id}/start")
+
+    def fail_production(self, production_id: str, reason: str) -> None:
+        """`source_unavailable` أو `title_overflow` أو `render_failed`؛ الجاهزة `409`."""
+        self._call("POST", f"/internal/media/productions/{production_id}/failure", {"reason": reason})
+
+    def complete_production(self, production_id: str, body: dict) -> dict:
+        """`MediaProductionCompletion`: الملفان والجهارة المقيسة معًا في معاملة واحدة؛ يعيد `{file_id, cover_file_id}`.
+        متساوية الأثر للملفات نفسها، وغيرها `409`."""
+        return self._call("POST", f"/internal/media/productions/{production_id}/completion", body)
+
     def get_file(self, file_id: str) -> FileRef:
         """`GET /internal/media/files/{id}`: مفتاح التخزين والبصمة فقط؛ الملف المحذوف `410` (`ApiGone`)."""
         d = self._call("GET", f"/internal/media/files/{file_id}")

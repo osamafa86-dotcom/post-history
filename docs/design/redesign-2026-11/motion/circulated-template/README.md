@@ -27,6 +27,12 @@ npm run typecheck
 | `Check-NoTagNoLocation` | 1080×1920 | وسم `none` ومكان `null`: لا صندوق ولا كبسولة ولا موجات |
 | `Check-25fps` | 1080×1920 | مصدر 25 إطارًا/ث: الطبقة بمعدل الناتج نفسه |
 | `Witness-Overlay-Render` | من `aspect` | «الشاهد» في خط الإنتاج (ADR 0109): معاملات `Overlay-Vertical` نفسها، والتاريخ والحساب فارغان دائمًا، ولا يُرسم قبل تحميل الخطّين |
+| `Production-Intro` و`Production-Outro` | من `aspect` (`horizontal` أو `vertical`) | المسودة الآلية (ADR 0127): ثانيتان معتمتان بمعدل `fps`، ProRes 4444 |
+| `Production-LogoBug` و`Production-LowerThird` و`Production-CoverOverlay` | من `aspect` | صور شفافة بمقاس الإطار يركّبها العامل؛ العنوان (`title`) يلتفّ عند حدود الكلمات ويصغر حتى 70%، وإلا `title_overflow` |
+| `Production-Captions` | من `aspect` | إطار لكل جملة ترجمة (`cues`) للقصة العمودية، شفاف |
+| `Production-Warning` | من `aspect` | بطاقة التحذير المعتمة للمادة الموسومة بالحساسية |
+
+مواصفة تركيبات `Production` في `docs/design/specs/production-templates.md`، ويرسمها العامل بـ `workers/media/render/production.mjs`.
 
 النصوص في كل التركيبات نصّ تجريبي ظاهر («عنوان تجريبي للمادة المتداولة»، «مدينة، محافظة»)، لا عناوين أخبار ولا أماكن حقيقية.
 

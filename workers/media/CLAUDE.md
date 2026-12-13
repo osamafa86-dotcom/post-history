@@ -54,4 +54,13 @@
 - منجز (خلف علم، ADR 0091): نسخة قالب «مواد متداولة» `circulated_render` من طابور `media:renders` (`serve --queue renders`، هدف `render` في `Dockerfile` بسياق القالب). الطبقة القصيرة (الدخول ودورة 0.6 ث والخروج) يرسمها Remotion بالمتصفح المثبّت ويكررها FFmpeg، والتركيب يطبّع اللون إلى BT.709 tv. العلم `MEDIA_ENABLE_RENDERS` مطفأ في الإنتاج حتى يعيد المالك قرار الترخيص. القياس `tools/render-bench/circulated_bench.py` (`partial` حتى خادم التجربة)، وخدمة compose ومستخدم MinIO والعنوان عند وكيل البنية.
 - منجز (خلف العلم نفسه، ADR 0109): قالب «الشاهد» خيارًا في الطلب نفسه (`template: witness`): تركيبة `Witness-Overlay-Render` من الحزمة المثبّتة نفسها بالمعاملات نفسها، والتاريخ والحساب فارغان دائمًا فلا شريط حساب في أي إطار. طبقته القصيرة دخول 4.8 ث ودورة 1.2 ث وخروج 0.6 ث (`WITNESS`)، والملف `witness-<المقاس>.mp4` بالنوع `circulated_render` نفسه، والقالب المجهول `render_failed` بلا التقاط. التكافؤ وحالة عمودية في `circulated_bench.py`.
 - منجز (ADR 0111): القالبان لا يقيسان العنوان قبل تحميل الخطّين (`useFontsLoaded`)، والتكافؤ في `circulated_bench.py` بعنوان يحتاج تصغيرًا وأربع صفحات متوازية فيكشف قياسًا بخط بديل.
+- منجز (خلف `MEDIA_ENABLE_PRODUCTIONS`، ADR 0127): المسودة الآلية `production.requested` من طابور `media:renders`: الـ EDL من
+  الخادم (`GET /internal/media/productions/{id}`) يُرسم كما هو بعد التحقق من اتساقه (`EdlMismatch` ← `render_failed`)، والقص
+  بـ `render.cut_filters` المشتركة مع التصدير. القالبان `news_report` (1920×1080، ملء مموّه) و`vertical_story` (1080×1920، قصّ
+  من المركز، ترجمة محروقة حين `speech_source: transcript` وحده). قطع Remotion (`render/production.mjs`: المقدّمة والخاتمة
+  ProRes والصور PNG، والترجمة في جلسة واحدة) يركّبها رسم FFmpeg واحد، والصور RGBA بمصفوفة BT.709 صراحةً. الجهارة بمرّتين
+  إلى `edl.finishing.loudness_target_lufs` وذروة ≤ `true_peak_max_dbtp` على الملف المسلَّم (هامش ديسيبل لـ AAC)،
+  والناتج يُقاس بـ `ebur128` ويُرسل مع الملفين في بلاغ إكمال واحد. الغلاف JPEG بمصفوفة 601 ونطاق كامل بلا EXIF. اللون مطبَّع
+  وحده (`PRODUCTION_COLOR=off`). القياس `tools/render-bench/production_bench.py` (`partial`)، والمواصفة
+  `docs/design/specs/production-templates.md`.
 - التشغيل محليًا: `docker build --target test -t media-worker:test workers/media && docker run --rm media-worker:test`.

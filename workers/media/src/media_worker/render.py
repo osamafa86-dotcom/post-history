@@ -41,24 +41,44 @@ def available_encoder(prefer_gpu: bool) -> str:
     return "libx264"
 
 
-def render_args(src: Path, dst: Path, source: Probe, segments: list[Segment], encoder: str) -> list[str]:
-    vf = video_filter(source, 100_000)  # لا تكبير: الضلع القصير الكامل
-    audio = source.audio_codec is not None
+def _spans(segments: list[Segment]) -> list[tuple[float, float, float]]:
+    """(بداية، نهاية، موضعه في الناتج) بالثواني: كل مقطع يبدأ عند مجموع أطوال ما قبله الاسمية."""
     spans, acc = [], 0.0
     for s in segments:
         a, b = s.start_us / 1e6, s.end_us / 1e6
         spans.append((a, b, acc))
         acc += b - a
+    return spans
+
+
+def cut_filters(segments: list[Segment], audio: bool, fade_s: float = 0.0, out: str = "a",
+                ) -> tuple[str, list[str]]:
+    """القص بنقاط المصدر، مشتركًا بين التصدير النهائي والمسودة الآلية (`production`).
+
+    يعيد (مرشّحَي الصورة `select,setpts` تُلحق بسلسلة على `[0:v:0]`، وسطور الصوت: `atrim` لكل مقطع ثم `concat` إلى
+    `[<out>]`، فارغة بلا صوت). `fade_s` تلاشٍ قصير عند كل قطع (المسودة الآلية)؛ صفر لا يضيف مرشّحًا."""
+    spans = _spans(segments)
     keep = "+".join(f"gte(t\\,{a:.6f})*lt(t\\,{b:.6f})" for a, b, _ in spans)
     # الطابع الجديد: نسبةً إلى نقطة القص لا إلى أول إطار بعدها، مزاحًا بمجموع ما قبله
     shift = f"T-{spans[-1][0]:.6f}+{spans[-1][2]:.6f}"
     for a, b, off in reversed(spans[:-1]):
         shift = f"if(lt(T\\,{b:.6f})\\,T-{a:.6f}+{off:.6f}\\,{shift})"
-    graph = [f"[0:v:0]select='{keep}',setpts='({shift})/TB',{vf}[v]"]
+    video = f"select='{keep}',setpts='({shift})/TB'"
+    graph: list[str] = []
     if audio:
         for i, (a, b, _) in enumerate(spans):
-            graph.append(f"[0:a:0]atrim=start={a:.6f}:end={b:.6f},asetpts=PTS-STARTPTS[a{i}]")
-        graph.append("".join(f"[a{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=0:a=1[a]")
+            fade = (f",afade=t=in:st=0:d={fade_s:.3f},afade=t=out:st={max(0.0, b - a - fade_s):.6f}:d={fade_s:.3f}"
+                    if fade_s > 0 else "")
+            graph.append(f"[0:a:0]atrim=start={a:.6f}:end={b:.6f},asetpts=PTS-STARTPTS{fade}[{out}{i}]")
+        graph.append("".join(f"[{out}{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=0:a=1[{out}]")
+    return video, graph
+
+
+def render_args(src: Path, dst: Path, source: Probe, segments: list[Segment], encoder: str) -> list[str]:
+    vf = video_filter(source, 100_000)  # لا تكبير: الضلع القصير الكامل
+    audio = source.audio_codec is not None
+    video, audio_graph = cut_filters(segments, audio)
+    graph = [f"[0:v:0]{video},{vf}[v]", *audio_graph]
     return [
         FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
         *INPUT_GUARD, "-copyts", "-i", str(src),

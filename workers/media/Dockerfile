@@ -73,7 +73,8 @@ USER media
 ENTRYPOINT ["python", "-m", "media_worker"]
 CMD ["serve"]
 
-# حاوية media-render (ADR 0091): العامل نفسه على طابور media:renders، والطبقة من حزمة القالب بالمتصفح المثبّت.
+# حاوية media-render (ADR 0091، 0127): العامل نفسه على طابور media:renders، والطبقة وقطع المسودة من حزمة القالب
+# بالمتصفح المثبّت.
 # مكتبات المتصفح من النظام: ما يربط به Headless Shell (nss وnspr وexpat) ومكتبة ++C للمُركِّب. لا خطوط من النظام
 FROM runtime AS render
 USER root
@@ -83,7 +84,8 @@ COPY --from=node /opt/node /opt/node
 COPY --from=chrome /opt/chrome-headless-shell /opt/chrome-headless-shell
 COPY --from=overlay-deps /render/node_modules /app/render/node_modules
 COPY --from=template-bundle /bundle /app/render/bundle
-COPY render/package.json render/overlay.mjs /app/render/
+# المرسِمان: طبقة القالب المتداول (ADR 0091) وقطع المسودة الآلية (ADR 0127)، من الحزمة نفسها والمتصفح نفسه
+COPY render/package.json render/overlay.mjs render/production.mjs /app/render/
 # يُغلق عند العطل: لا مكتبة ناقصة للمتصفح ولا للمُركِّب
 RUN ! ldd /opt/chrome-headless-shell/chrome-headless-shell /app/render/node_modules/@remotion/compositor-linux-x64-gnu/remotion \
       | grep "not found"
