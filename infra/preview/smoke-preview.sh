@@ -1157,13 +1157,13 @@ minio_ready() {
 }
 minio_ready
 
-# Storage ceiling: hard quotas, uploads 10112 MiB and derived files 2048 MiB, tusd's 64 MiB outside, stale uploads after 8 days.
+# Storage ceiling: hard quotas, uploads 10112 MiB and derived files 4096 MiB (addendum to ADR 0092, 2026-12-12), tusd's 64 MiB outside, stale uploads after 8 days.
 storage="$(docker run --rm --network post-history-preview_internal --env-file "$HERE/.env" --entrypoint sh "$mc_image" -c 'mc --config-dir /tmp/mc alias set local http://minio:9000 "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >/dev/null && mc --config-dir /tmp/mc quota info --json "local/$S3_BUCKET_UPLOADS" && mc --config-dir /tmp/mc quota info --json "local/$S3_BUCKET_MEDIA" && mc --config-dir /tmp/mc admin config get local api' 2>&1)" \
   || { echo "$storage" | tail -5; minio_ready; fail "could not read the storage quotas"; }
 quota_total="$(python3 -c '
 import json, sys
 print(sum(json.loads(l).get("quota", 0) for l in sys.stdin if l.startswith("{")))' <<<"$storage")"
-[ "$quota_total" = $((10112 * 1048576 + 2048 * 1048576)) ] || fail "bucket quotas add up to $quota_total bytes (want 10112 MiB of uploads and 2048 MiB of derived files)"
+[ "$quota_total" = $((10112 * 1048576 + 4096 * 1048576)) ] || fail "bucket quotas add up to $quota_total bytes (want 10112 MiB of uploads and 4096 MiB of derived files)"
 grep -qx '# MINIO_API_STALE_UPLOADS_EXPIRY=192h' <<<"$storage" || fail "incomplete multipart uploads are not set to expire after 8 days (192 h)"
 echo "storage ceiling: hard quotas $((quota_total / 1048576)) MiB + 64 MiB for tusd parts, stale uploads deleted after 8 days: ok"
 
@@ -1185,6 +1185,9 @@ echo "memory in use: $used_mb MB of $total MB limits (ceiling $LIMIT_MB MB): ok"
 
 # ---- AI understanding under the "ai" profile (ADR 0127; addendum to ADR 0092, 2026-12-12) ----
 . "$HERE/smoke-ai-preview.sh"
+
+# ---- Automatic drafts (ADR 0127; addendum to ADR 0092, 2026-12-12) ----
+. "$HERE/smoke-autoprod.sh"
 
 logs="$("${CA[@]}" logs --no-color 2>&1)"
 # Upload ids are bearer capabilities (SEC-06): the edge, the gate and the proxy log /files/-, never /files/<id>.

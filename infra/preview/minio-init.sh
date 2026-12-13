@@ -1,14 +1,16 @@
 #!/bin/sh
 # تهيئة MinIO المعاينة (ADR 0023 و0092)، مرة عند كل up: الحاويتان وحصتاهما الصلبتان، ومستخدم بأقل صلاحية لكل عميل: tusd
 # والخادم وعامل الوسائط وmedia-render وعامل الذكاء الاصطناعي. الجذر (S3_ACCESS_KEY) لهذه الحاوية وحدها.
-# - الرفع 10112 MiB (كما في 0023)، والمشتقات 2048 MiB (كانت 64 MiB ولا عامل)، وأجزاء tusd المؤقتة 64 MiB خارجهما.
+# - الرفع 10112 MiB (كما في 0023)، والمشتقات 4096 MiB (ملحق ADR 0092 بتاريخ 2026-12-12، للمسودات الآلية وأغلفتها؛ كانت 2048 منذ
+#   0092 و64 قبل العامل)، وأجزاء tusd المؤقتة 64 MiB خارجهما.
 # - tusd: يقرأ ويكتب ويحذف في حاوية الرفع وحدها (الكائن و.info و.part وأجزاء الرفع المتعدد)، ويسردها (بلا سرد يرد MinIO على
 #   HEAD لكائن غائب بـ 403 لا 404). لا حاوية المشتقات ولا الإدارة.
 # - الخادم: يقرأ الرفع (التحقق والروابط الموقّعة) والمشتقات، ويحذف كائنات tus لجلسة ملغاة ويلغي رفعها المتعدد. لا كتابة ولا إدارة.
 # - عامل الوسائط: يقرأ كائنات الرفع لا ملفاتها الجانبية (.info تحمل بيانات tus الوصفية، و.part)، ويقرأ derived/ في حاوية
 #   المشتقات ويكتب فيها (القراءة لإعادة تسجيل ما رفعه قبل انقطاع). لا سرد ولا حذف ولا كتابة في حاوية الرفع.
 # - media-render (نسخ قالب «مواد متداولة»، ADR 0091، ملحق ADR 0092): يقرأ كائنات الرفع كالعامل، ويقرأ ويكتب
-#   derived/<المادة>/<الأصل>/renders/ وحدها، فلا يمس النسخ الخفيفة ولا المصغّرات. لا سرد ولا حذف.
+#   derived/<المادة>/<الأصل>/renders/ وderived/<المادة>/<الأصل>/productions/ (المسودات الآلية وأغلفتها، ADR 0127) وحدهما، فلا يمس
+#   النسخ الخفيفة ولا المصغّرات ولا التفريغ. لا سرد ولا حذف.
 # - عامل الذكاء الاصطناعي (ملحق ADR 0092 بتاريخ 2026-12-12؛ السياسة نفسها في infra/minio/init.sh): يقرأ النسخة الخفيفة 480p
 #   وصوت 16 kHz، ويقرأ ويكتب ملفات مسوداته الأربعة (transcript.json وtranscript.vtt وshots.json وshot_list.json؛ القراءة لإعادة
 #   تسجيل ما رفعه قبل انقطاع). لا يرى الأصل ولا حاوية الرفع، ولا يحذف ولا يسرد.
@@ -18,7 +20,7 @@ m() { mc --config-dir /tmp/mc "$@"; }
 m alias set local http://minio:9000 "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >/dev/null
 m mb --ignore-existing "local/$S3_BUCKET_UPLOADS" "local/$S3_BUCKET_MEDIA" >/dev/null
 m quota set "local/$S3_BUCKET_UPLOADS" --size 10112MiB >/dev/null
-m quota set "local/$S3_BUCKET_MEDIA" --size 2048MiB >/dev/null
+m quota set "local/$S3_BUCKET_MEDIA" --size 4096MiB >/dev/null
 tusd_policy=/tmp/tusd-policy.json
 cat >"$tusd_policy" <<JSON
 {
@@ -75,7 +77,8 @@ cat >"$render_policy" <<JSON
     {"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ["arn:aws:s3:::$S3_BUCKET_UPLOADS/*"]},
     {"Effect": "Deny", "Action": ["s3:GetObject"],
      "Resource": ["arn:aws:s3:::$S3_BUCKET_UPLOADS/*.info", "arn:aws:s3:::$S3_BUCKET_UPLOADS/*.part"]},
-    {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": ["arn:aws:s3:::$S3_BUCKET_MEDIA/derived/*/*/renders/*"]}
+    {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
+     "Resource": ["arn:aws:s3:::$S3_BUCKET_MEDIA/derived/*/*/renders/*", "arn:aws:s3:::$S3_BUCKET_MEDIA/derived/*/*/productions/*"]}
   ]
 }
 JSON

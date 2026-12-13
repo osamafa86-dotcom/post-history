@@ -16,6 +16,9 @@
 // يعطي حاوية media-render النسخة المطلوبة (requested) الأقدم على media:renders، بالقواعد نفسها (حدث واحد ينتظر على الأكثر،
 // ومفتاح media:feed:render:<النسخة>، وما في media:dead لا يُعاد)، وحارس قرص لكل مهمة: ميزانية ADR 0091 (حجم الأصل + 1 GiB)
 // فوق MEDIA_MIN_FREE_GIB، وإلا تبقى requested وتُعاد في الدورة التالية.
+// والمسودات الآلية (ADR 0127، ملحق ADR 0092 بتاريخ 2026-12-12) على الطابور نفسه بالقواعد نفسها: حدث production.requested
+// بالمعرّفات وحدها لكل مسودة requested، ومفتاح media:feed:production:<المسودة>، وميزانية قرصها حجم الأصل + 1.5 GiB. ما طلبه شخص
+// (نسخة قالب أو مسودة عند الطلب) قبل الآلي، ثم الأقدم.
 // والفهم الآلي (قرار المنسّق 2026-12-12، ملحق ADR 0092): لكل أصل فيديو متحقق له نسخته الخفيفة المتحققة ولا فهم مسجّلًا له
 // (material_understandings)، العاجل أولًا، حدث upload.verified على media:events كما ينشره الخادم مع العامل الخارجي؛ مجموعة ai
 // وحدها تأخذه (عامل الوسائط يتجاهله). فيُفهم ما تحقق قبل العامل أيضًا (المجموعة تبدأ من آخر الدفق). مفتاح media:feed:ai:<الملف>،
@@ -26,7 +29,7 @@ import { randomUUID } from "node:crypto";
 import { statfsSync, writeFileSync } from "node:fs";
 import pg from "pg";
 import Redis from "ioredis";
-import { AI_STALE_MS, GIB, MIB, aiAlive, aiBudget, aiGate, renderBudget, renderGate } from "./feed-policy.mjs";
+import { AI_STALE_MS, GIB, MIB, PRODUCTION_MARGIN, aiAlive, aiBudget, aiGate, renderBudget, renderGate } from "./feed-policy.mjs";
 
 const STREAM = "media:events", GROUP = "media", DEAD = "media:dead";
 const RENDER_STREAM = "media:renders", RENDER_GROUP = "render";
@@ -67,13 +70,19 @@ const ELIGIBLE = `
   WHERE NOT has_proxy OR unprobed
   ORDER BY has_proxy, (priority = 'urgent') DESC, verified_at, session_id`;
 
-// النسخ المطلوبة التي لم يلتقطها العامل، الأقدم أولًا، بحجم أصلها المتحقق (ميزانية القرص).
+// نسخ القالب والمسودات المطلوبة التي لم يلتقطها media-render، بحجم أصلها المتحقق (ميزانية القرص): ما طلبه شخص أولًا، ثم الأقدم.
 const RENDERS = `
-  SELECT r.id AS render_id, r.material_id, r.source_file_id, r.requested_by, coalesce(f.size_bytes, 0) AS size_bytes
-  FROM material_renders r
-  JOIN material_files f ON f.id = r.source_file_id
-  WHERE r.state = 'requested'
-  ORDER BY r.requested_at, r.id`;
+  SELECT * FROM (
+    SELECT 'render' AS job, r.id, r.material_id, r.source_file_id, r.requested_by, NULL::text AS trigger,
+           coalesce(f.size_bytes, 0) AS size_bytes, r.requested_at
+    FROM material_renders r JOIN material_files f ON f.id = r.source_file_id
+    WHERE r.state = 'requested'
+    UNION ALL
+    SELECT 'production', d.id, d.material_id, d.source_file_id, d.requested_by, d.trigger, coalesce(f.size_bytes, 0), d.requested_at
+    FROM production_drafts d JOIN material_files f ON f.id = d.source_file_id
+    WHERE d.state = 'requested'
+  ) x
+  ORDER BY (trigger = 'auto') IS TRUE, requested_at, id`;
 
 // أصول الفيديو المتحققة التي صنع العامل نسختها الخفيفة ولم يُسجَّل فهمها بعد (مصدر الفهم النسخة الخفيفة، ADR 0020)، العاجل أولًا
 // ثم الأقدم تحققًا. الأصل الذي فحصه العامل فلم يقرأه (media_check) لا نسخة له أصلًا.
@@ -132,6 +141,7 @@ async function deadIds(r) {
   await read(DEAD, (p) => {
     if (p.upload_session_id) sessions.add(p.upload_session_id);
     if (p.render_id) renders.add(p.render_id);
+    if (p.production_id) renders.add(p.production_id);
   });
   await read(AI_DEAD, (p) => {
     if (p.file_id) files.add(p.file_id);
@@ -155,14 +165,18 @@ async function enqueue(r, row) {
   return true;
 }
 
-// حدث render.requested كما ينشره الخادم مع العامل الخارجي (المعرّفات وحدها)؛ العامل يقرأ المعاملات من /internal/media/renders.
+// حدث render.requested أو production.requested كما ينشره الخادم مع العامل الخارجي (المعرّفات وحدها، outbox-event.json)؛ العامل
+// يقرأ المعاملات من /internal/media/renders أو /internal/media/productions.
 async function enqueueRender(r, row) {
-  const key = `media:feed:render:${row.render_id}`;
+  const key = `media:feed:${row.job}:${row.id}`;
   if ((await r.set(key, "1", "EX", retryS, "NX")) !== "OK") return false;
+  const payload = row.job === "production"
+    ? { material_id: row.material_id, production_id: row.id, source_file_id: row.source_file_id, trigger: row.trigger,
+        ...(row.requested_by ? { requested_by: row.requested_by } : {}) }
+    : { material_id: row.material_id, render_id: row.id, source_file_id: row.source_file_id, requested_by: row.requested_by };
   const event = {
-    id: `feed-${randomUUID()}`, type: "render.requested", aggregate_type: "material", aggregate_id: row.material_id,
-    occurred_at: new Date().toISOString(),
-    payload: { material_id: row.material_id, render_id: row.render_id, source_file_id: row.source_file_id, requested_by: row.requested_by },
+    id: `feed-${randomUUID()}`, type: `${row.job}.requested`, aggregate_type: "material", aggregate_id: row.material_id,
+    occurred_at: new Date().toISOString(), payload,
   };
   try {
     await r.xadd(RENDER_STREAM, "MAXLEN", "~", "1000", "*", "event_id", event.id, "event", JSON.stringify(event));
@@ -193,7 +207,8 @@ async function enqueueAi(r, row) {
 
 /** نسخة واحدة على الأكثر لحاوية media-render، والقرص يتسع لميزانيتها فوق الحد الأدنى، ولا فهم آلي يعمل؛ الأعداد وحدها. */
 async function renderCycle(db, r, ctx) {
-  const rows = (await db.query(RENDERS)).rows.filter((x) => !ctx.dead.renders.has(x.render_id));
+  const rows = (await db.query(RENDERS)).rows.filter((x) => !ctx.dead.renders.has(x.id))
+    .map((x) => (x.job === "production" ? { ...x, margin: PRODUCTION_MARGIN } : x));
   const b = ctx.render;
   const stats = {
     eligible: rows.length, waiting: b?.waiting ?? 0, in_progress: b?.in_progress ?? 0, enqueued: 0,
