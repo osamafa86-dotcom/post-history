@@ -50,6 +50,10 @@ elif [ "${CI:-}" = true ]; then
 else
   echo "(no espeak-ng here: the transcript leak checks run on the 440 Hz tone alone, which may give no words)"
 fi
+# What the database and the logs hold before any understanding: a transcript word already there (a form label, a place name)
+# proves nothing, so the §9.1 check below looks only for the words that were not.
+"${C[@]}" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' > "$work/db-before.sql" || fail "pg_dump failed"
+"${CA[@]}" logs --no-color > "$work/logs-before" 2>&1 || true
 
 # 1. The profile comes up as the deploy step brings it up: the weights first (ai-models, one-shot), then the worker.
 ai_up="$("${CA[@]}" up -d --wait --wait-timeout 600 ai-worker 2>&1)" \
@@ -93,6 +97,8 @@ docker run --rm --network none --read-only -v post-history-preview_ai-models:/mo
   python3 /ai/fetch_models.py --lock /ai/models.lock --dest /models --models "$PREVIEW_AI_MODEL" --offline > "$work/ai-offline" 2>&1 \
   || { cat "$work/ai-offline" >&2; fail "the second weights check needs the network or finds a mismatch"; }
 [ "$(grep -c "^present  $PREVIEW_AI_MODEL " "$work/ai-offline")" = "$pinned" ] || fail "the offline check did not find every pinned file"
+grep -q "^manifest $pinned files listed as verified, nothing written$" "$work/ai-offline" \
+  || fail "the offline check did not find MANIFEST listing exactly the verified files"
 echo "ai-models: one-shot, exit 0, alone on ai-fetch (128 MB, 0.25 CPU, read-only), the weights pinned by sha256 and checked again with no network: ok"
 
 # 2. ai-worker: hardened and limited as declared, its flags fixed in compose, on the internal network alone at its own address.
@@ -325,9 +331,11 @@ PY
   "${C[@]}" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' > "$work/db.sql" || fail "pg_dump failed"
   [ "$(wc -c < "$work/db.sql")" -gt 100000 ] || fail "the database dump is too small to mean anything"
   all_logs="$("${CA[@]}" logs --no-color 2>&1)"
-  leaked="$(while read -r w; do grep -qF -- "$w" "$work/db.sql" && echo "db:$w"; grep -qF -- "$w" <<<"$all_logs" && echo "log:$w"; done < "$work/speech-words")"
+  while read -r w; do grep -qF -- "$w" "$work/db-before.sql" "$work/logs-before" || echo "$w"; done < "$work/speech-words" > "$work/speech-words-new"
+  words_n="$(wc -l < "$work/speech-words-new")" words_all="$(wc -l < "$work/speech-words")"
+  [ "$words_n" -ge 3 ] || fail "only $words_n of the transcript's $words_all words were absent before the understanding: too few to look for"
+  leaked="$(while read -r w; do grep -qF -- "$w" "$work/db.sql" && echo "db:$w"; grep -qF -- "$w" <<<"$all_logs" && echo "log:$w"; done < "$work/speech-words-new")"
   [ -z "$leaked" ] || { echo "$leaked" | head -5 >&2; fail "a transcript word is in the database or a container log (threat-model §9.1)"; }
-  words_n="$(wc -l < "$work/speech-words")"
   # The reporter owns the material (an edit role): the API gives a link and audits it; the edge does not pass it, signed or not.
   out="$(EMAIL="$(val PREVIEW_REPORTER_EMAIL)" PASSWORD="$(val PREVIEW_REPORTER_PASSWORD)" DOMAIN="$DOMAIN" MATERIAL="$speech_mid" probe <<<"$JS_LIB
 $(cat <<'JS'
@@ -354,7 +362,7 @@ JS
     [ "$(sql "SELECT count(*) FROM audit_log WHERE action = 'material.sensitive_read' AND details->>'file_id' = '$f'")" -ge 1 ] \
       || fail "issuing a transcript or captions link was not audited as a sensitive read"
   done
-  echo "threat-model §9.1 on the preview: none of the transcript's $words_n words in the database (pg_dump) or any log; the owner's transcript and captions links are audited as sensitive reads and do not pass the edge, signed or not: ok"
+  echo "threat-model §9.1 on the preview: none of the transcript's words ($words_n of $words_all, the others there before it) in the database (pg_dump) or any log; the owner's transcript and captions links are audited as sensitive reads and do not pass the edge, signed or not: ok"
 fi
 
 # 9. What the AI worker and the feeder log: no title, file name, location or device; event lines with ids and outcomes alone.
