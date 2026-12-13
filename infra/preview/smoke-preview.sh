@@ -36,8 +36,9 @@ C=(docker compose -f "$HERE/docker-compose.preview.yml")
 # The AI worker and its weights are the "ai" profile: the preview comes up without them, as on the server before the deploy step
 # measures the memory, and smoke-ai-preview.sh brings them up. CA names every service, for the limits, the logs and the teardown.
 CA=("${C[@]}" --profile ai)
-# The pinned tiny model in CI (infra/ai/models.lock, about 80 MB): the preview's own weights are the large one.
-export PREVIEW_AI_MODEL="${PREVIEW_AI_MODEL:-faster-whisper-tiny}"
+# The preview's own model (infra/ai/models.lock, about 1.6 GB): the tiny one gives too few and too varied words from a synthetic
+# voice for the transcript checks, and measures a model the preview does not run.
+export PREVIEW_AI_MODEL="${PREVIEW_AI_MODEL:-faster-whisper-large-v3-turbo}"
 created_env=0 created_net=0
 work="$(mktemp -d)"
 chmod 755 "$work"

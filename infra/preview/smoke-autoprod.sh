@@ -1,6 +1,6 @@
 # المسودات الآلية على المعاينة (ADR 0127؛ ملحق ADR 0092 بتاريخ 2026-12-12): جزء من smoke-preview.sh يُقرأ منه بعد
 # smoke-ai-preview.sh (يستعمل دواله ومتغيراته: C وCA وHERE وwork وval وfail وff وgen وsql وrx وcgdir وJS_LIB وprobe وMARK وGPS
-# وDOMAIN وSUP_EMAIL وSUP_PASSWORD وMEDIA_OUT وmc_image)، ولا يُشغَّل وحده. بمواد اصطناعية وحدها، ونموذج tiny المثبّت.
+# وDOMAIN وSUP_EMAIL وSUP_PASSWORD وMEDIA_OUT وmc_image)، ولا يُشغَّل وحده. بمواد اصطناعية وحدها، والنموذج الذي تشغّله المعاينة مثبّتًا بالبصمة.
 #   - الأعلام للمعاينة وحدها ثابتة في compose، وmedia-render يصل /internal/media/productions/ ويكتب productions/ وحده.
 #   - طرفًا لطرف كما على المعاينة (الموزّع خدمةً، والكنس الآلي في الخادم): مقطع 60 ث 1080p بكلام عربي اصطناعي لمادة عاجلة، من
 #     التحقق إلى مسودتين جاهزتين (تقرير إخباري 16:9 وقصة عمودية 9:16)، بزمن كل مرحلة. وطوال ذلك لا تجتمع مهمة فهم ونسخة في الطابورين.
@@ -96,8 +96,15 @@ JS
 e2e_mid="$(sed -n 's/^E2E_MATERIAL=//p' <<<"$out")"
 [[ "$e2e_mid" =~ ^[0-9a-f-]{36}$ ]] || fail "the end-to-end upload printed no material"
 : > "$work/queues"
-deadline=$((SECONDS + 1500))
+deadline=$((SECONDS + 1500)) ranon=0 aanon=0
+# memory.peak counts page cache (the source, the weights), reclaimed at the limit: each worker's own memory is its anonymous memory.
+anon_of() { { if [ -n "$1" ]; then cat "$1/memory.stat"; else docker exec "$2" cat /sys/fs/cgroup/memory.stat; fi; } 2>/dev/null \
+  | awk '$1 == "anon" { print $2 }' || true; }
+rid="$("${C[@]}" ps -q media-render)" aid2="$("${CA[@]}" ps -q ai-worker)"
 while :; do
+  a="$(anon_of "$acg" "$aid2")" r="$(anon_of "$rcg" "$rid")"
+  if [ "${a:-0}" -gt "$aanon" ]; then aanon="$a"; fi
+  if [ "${r:-0}" -gt "$ranon" ]; then ranon="$r"; fi
   # pending per group on media:events (ai) and media:renders (render), one line per second
   printf '%s %s %s\n' "$(date +%s)" \
     "$(rx XINFO GROUPS media:events | paste - - - - - - - - - - - - | awk '$2 == "ai" {print $6}')" \
@@ -131,7 +138,11 @@ stages="$(sql "SELECT json_build_object(
      FROM production_drafts WHERE material_id = '$e2e_mid' AND trigger = 'auto'))")"
 rpeak="$(cat "$rcg/memory.peak" 2>/dev/null || docker exec "$("${C[@]}" ps -q media-render)" cat /sys/fs/cgroup/memory.peak)"
 apeak="$(cat "$acg/memory.peak" 2>/dev/null || docker exec "$("${CA[@]}" ps -q ai-worker)" cat /sys/fs/cgroup/memory.peak)"
-[ "$rpeak" -lt $((4096 * 1048576)) ] && [ "$apeak" -lt $((2560 * 1048576)) ] || fail "a worker peaked at its limit (media-render $((rpeak / 1048576)) MiB, ai-worker $((apeak / 1048576)) MiB)"
+oom_of() { { if [ -n "$1" ]; then cat "$1/memory.events"; else docker exec "$2" cat /sys/fs/cgroup/memory.events; fi; } | awk '$1 == "oom_kill" { print $2 }'; }
+[ "$(oom_of "$rcg" "$rid")" = 0 ] && [ "$(oom_of "$acg" "$aid2")" = 0 ] || fail "a worker was OOM-killed during the drafts"
+[ "$ranon" -gt 0 ] && [ "$aanon" -gt 0 ] || fail "no anonymous memory sample of the workers"
+[ "$ranon" -lt $((4096 * 1048576)) ] && [ "$aanon" -lt $((2560 * 1048576)) ] \
+  || fail "a worker's own (anonymous) memory reached its limit (media-render $((ranon / 1048576)) MiB, ai-worker $((aanon / 1048576)) MiB)"
 python3 - "$stages" <<'PY'
 import json, sys
 s = json.loads(sys.argv[1]); v = s["verified"]
@@ -139,7 +150,7 @@ print(f"verified → light copy {s['proxy'] - v:.0f} s → understood {s['unders
 for t, d in sorted(s["drafts"].items()):
     print(f"  {t}: requested {d['requested'] - v:.0f} s, started {d['started'] - v:.0f} s, ready {d['ready'] - v:.0f} s after verified; {d['output_ms']} ms, {d['lufs']} LUFS / {d['tp']} dBTP, speech {d['speech']}")
 PY
-echo "end to end on the preview: both automatic drafts ready, never a render job and an AI job in progress together; media-render peak $((rpeak / 1048576)) MiB of 4096, ai-worker peak $((apeak / 1048576)) MiB of 2560: ok"
+echo "end to end on the preview: both automatic drafts ready, never a render job and an AI job in progress together; anonymous peaks media-render $((ranon / 1048576)) MiB of 4096 and ai-worker $((aanon / 1048576)) MiB of 2560 (memory.peak with page cache $((rpeak / 1048576)) and $((apeak / 1048576)) MiB), no OOM: ok"
 
 # 2. The drafts and covers read as the panel reads them: a signed link from the API (the supervisor, a review role), fetched through
 # the edge; then probed here with the media image's ffmpeg, the loudness measured anew.
@@ -236,14 +247,15 @@ fi
 echo "media-render log after the drafts: no title, caption, location or planted string: ok"
 
 if [ -n "$MEDIA_OUT" ]; then
-  python3 - "$MEDIA_OUT/preview-autoprod-e2e.json" "$stages" "$rpeak" "$apeak" "$PREVIEW_AI_MODEL" "$total" <<'PY'
+  python3 - "$MEDIA_OUT/preview-autoprod-e2e.json" "$stages" "$rpeak" "$apeak" "$PREVIEW_AI_MODEL" "$total" "$ranon" "$aanon" <<'PY'
 import datetime, json, os, sys
-out, stages, rpeak, apeak, model, limits = sys.argv[1:7]
+out, stages, rpeak, apeak, model, limits, ranon, aanon = sys.argv[1:9]
 s = json.loads(stages); v = s["verified"]
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 mib = lambda b: round(int(b) / 2**20, 1)
 m = {"clip": "synthetic 60 s 1920x1080 30 fps, espeak-ng Arabic voice", "ai_model": model, "verified_to_proxy_s": round(s["proxy"] - v, 1),
      "verified_to_understood_s": round(s["understood"] - v, 1), "render_memory_peak_mib": mib(rpeak), "ai_memory_peak_mib": mib(apeak),
+     "memory_peak_source": "cgroup memory.peak (with page cache)", "render_anon_peak_mib_sampled": mib(ranon), "ai_anon_peak_mib_sampled": mib(aanon),
      "preview_memory_limits_mb": int(limits)}
 for t, d in s["drafts"].items():
     m.update({f"{t}__requested_s": round(d["requested"] - v, 1), f"{t}__started_s": round(d["started"] - v, 1),
@@ -251,7 +263,7 @@ for t, d in s["drafts"].items():
               f"{t}__output_ms": d["output_ms"], f"{t}__integrated_lufs": d["lufs"], f"{t}__true_peak_dbtp": d["tp"], f"{t}__speech_source": d["speech"]})
 json.dump({"schema_version": 1, "tool": "other", "role": "infra", "test_name": "preview-autoprod-e2e", "decision_ref": "ADR 0127; addendum to ADR 0092 (2026-12-12)",
            "started_at": now, "ended_at": now, "result": "pass", "device": {"platform": "server", "model": os.environ.get("MEASURE_HOST", "local docker compose")},
-           "metrics": m, "notes": "infra/preview/smoke-autoprod.sh: a verified synthetic upload of an urgent material to both automatic drafts ready, on the preview compose as deployed (the feeder as a service, the API sweep every 15 s, media-render and the AI worker under their limits and never together), on a CI runner with the pinned tiny model. Not the preview's large model, and not the shared server."},
+           "metrics": m, "notes": "infra/preview/smoke-autoprod.sh: a verified synthetic upload of an urgent material to both automatic drafts ready, on the preview compose as deployed (the feeder as a service, the API sweep every 15 s, media-render and the AI worker under their limits and never together), on a CI runner with the model the preview runs (pinned by sha256). Not the shared server."},
           open(out, "w"), indent=2)
 PY
 fi

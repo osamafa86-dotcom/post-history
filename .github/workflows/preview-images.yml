@@ -4,7 +4,7 @@ name: preview-images
 # never on the server, each labelled net.palpost.post-history.preview=<name> so the server's prune-own.sh can tell its own from
 # other projects'. media-render is the `render` target of workers/media with the circulated template bundled from its named build
 # context and Chrome Headless Shell pinned by sha256 (ADR 0091 §5): nothing is downloaded when it runs. The AI worker is the
-# `runtime` target of workers/ai with no weights (the preview's ai-models fetches them by sha256; here the pinned tiny model).
+# `runtime` target of workers/ai with no weights (the preview's ai-models fetches them by sha256; here the same large model, so the smoke measures what the preview runs).
 # Every run brings the preview compose up on the freshly built images (health, a demo login through the web, a desktop upload,
 # the media worker's proxy and thumbnail read through a signed link, a circulated-template render read the same way and a
 # title_overflow case, the AI worker under the "ai" profile with the feeder never running a render beside it and the transcript
@@ -60,7 +60,7 @@ jobs:
   images:
     name: preview images (build, smoke, media worker, renders and AI worker under 9640 MB, publish on main)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: write  # the preview-latest release assets, on main and by hand only
     steps:
@@ -123,7 +123,7 @@ jobs:
         env:
           MEASURE_HOST: GitHub-hosted runner (ubuntu-24.04, 4 vCPU)
           MEDIA_PROFILES: 1080p 2160p
-          PREVIEW_AI_MODEL: faster-whisper-tiny
+          PREVIEW_AI_MODEL: faster-whisper-large-v3-turbo
         run: |
           df -h / | tail -1
           infra/preview/smoke-preview.sh --json "$RUNNER_TEMP/preview-memory.json" --media-json "$RUNNER_TEMP/preview-media"

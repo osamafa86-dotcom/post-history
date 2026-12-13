@@ -1,6 +1,6 @@
 # الفهم الآلي على المعاينة (ADR 0127؛ ملحق ADR 0092 بتاريخ 2026-12-12): جزء من smoke-preview.sh يُقرأ منه بعد نسخ القالب (يستعمل
 # دواله ومتغيراته: C وCA وHERE وwork وval وfail وff وgen وsql وfeed وrx وcgdir وJS_LIB وJS_RENDER وprobe وprobe_rw وMATERIAL وMARK
-# وGPS وDOMAIN وSUP_EMAIL وSUP_PASSWORD وMEDIA_OUT)، ولا يُشغَّل وحده. بمواد اصطناعية وحدها، ونموذج tiny المثبّت.
+# وGPS وDOMAIN وSUP_EMAIL وSUP_PASSWORD وMEDIA_OUT)، ولا يُشغَّل وحده. بمواد اصطناعية وحدها، والنموذج الذي تشغّله المعاينة مثبّتًا بالبصمة.
 #   - قبل ملف التشغيل ai: لا مجموعة ai، والموزّع لا يعطيه شيئًا ولا يحبس النسخ.
 #   - ai-models بالبصمة على شبكة ai-fetch وحدها (الوحيدة بخروج)، والتحقق الثاني بلا شبكة؛ ai-worker بتحصين عامل الوسائط وحدوده
 #     (2560 MB بلا swap، معالجان، cpu_shares 128، oom_score_adj 700، 128 عملية) وأعلامه، على الشبكة الداخلية بعنوانه وحده، بلا
@@ -29,7 +29,7 @@ SPEECH="مؤتمر صحفي في المدينة اليوم حول توزيع ا�
 NAMES="قال خنفشار الزمهريري إن قمطرير السلسبيلي وصل مع عنقاء الطرطوشي"
 speech_mid=""
 if command -v espeak-ng >/dev/null; then
-  # Slow, and whole sentences (about 33 s), for the tiny model to give words.
+  # Slow, and whole sentences (about 33 s), for the model to give words.
   espeak-ng -v ar -s 120 -w "$work/speech.wav" "$NAMES. $NAMES. $SPEECH" 2>/dev/null || fail "espeak-ng could not speak"
   gen -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=34" -i /out/speech.wav -filter_complex "[1:a]apad=whole_dur=34[a]" \
     -map 0:v -map "[a]" -t 34 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 96k /out/speech.mp4 \
@@ -263,6 +263,15 @@ all_done() {
   [ -z "$speech_mid" ] && return 0
   [ "$(sql "SELECT count(*) FROM material_understandings u JOIN material_files f ON f.id = u.file_id WHERE f.material_id = '$speech_mid'")" = 1 ]
 }
+# memory.peak counts the page cache of the weights it reads (1.6 GB for the large model), reclaimed at the limit: the worker's own
+# memory is its anonymous memory, sampled every 0.5 s.
+echo 0 > "$work/ai-anon-max"; rm -f "$work/ai-sample-stop"
+( max=0; while [ ! -e "$work/ai-sample-stop" ]; do
+    a="$(acat memory.stat 2>/dev/null | awk '$1 == "anon" { print $2 }' || true)"
+    if [ "${a:-0}" -gt "$max" ]; then max="$a"; echo "$max" > "$work/ai-anon-max"; fi
+    sleep 0.5
+  done ) &
+ai_sampler=$!
 t0=$SECONDS deadline=$((SECONDS + 900)) cycles=0
 : > "$work/ai-cycles"
 while :; do
@@ -277,6 +286,8 @@ while :; do
   sleep 3
 done
 ai_s=$((SECONDS - t0))
+touch "$work/ai-sample-stop"; wait "$ai_sampler" 2>/dev/null || true
+ai_anon="$(cat "$work/ai-anon-max")"
 python3 - "$work/ai-cycles" <<'PY' || fail "a feeder cycle gave a heavy job beside the other kind"
 import json, sys
 bad = []
@@ -293,9 +304,10 @@ print("\n".join(bad)); sys.exit(1 if bad else 0)
 PY
 ai_peak="$(acat memory.peak 2>/dev/null || echo 0)" ai_oom="$(acat memory.events | awk '$1 == "oom_kill" { print $2 }')"
 [ "${ai_oom:-0}" = 0 ] || fail "ai-worker was OOM-killed"
-[ "$ai_peak" -lt $((2560 * 1048576)) ] || fail "ai-worker peaked at its limit"
+[ "$ai_anon" -gt 0 ] || fail "no anonymous memory sample of ai-worker"
+[ "$ai_anon" -lt $((2560 * 1048576)) ] || fail "ai-worker's own (anonymous) memory reached its limit"
 understood="$(sql "SELECT count(*) FROM material_understandings")"
-echo "the render and every original with a light copy ($understood) understood in ${ai_s} s over $cycles cycles, never a heavy job beside the other; ai-worker peak $((ai_peak / 1048576)) MiB of 2560 ($PREVIEW_AI_MODEL): ok"
+echo "the render and every original with a light copy ($understood) understood in ${ai_s} s over $cycles cycles, never a heavy job beside the other; ai-worker anonymous peak $((ai_anon / 1048576)) MiB of 2560 (memory.peak with page cache $((ai_peak / 1048576)) MiB), no OOM ($PREVIEW_AI_MODEL): ok"
 
 # 7. What the understanding left for the first upload: the four AI derivatives verified, the report, its event (ids only) and audit.
 got="$(sql "SELECT string_agg(kind, ',' ORDER BY kind) FROM material_files WHERE derived_from_id = '$orig_id' AND kind IN ('transcript','captions','shots','shot_list') AND state = 'verified'")"
@@ -327,7 +339,7 @@ if [ -n "$speech_mid" ]; then
   python3 - "$work/speech-transcript.json" > "$work/speech-words" <<'PY' || fail "the speech transcript has fewer than 3 words to look for"
 import json, re, sys
 doc = json.load(open(sys.argv[1]))
-# The words of each segment and its text: whatever the model heard (the tiny model on a synthetic voice varies run to run).
+# The words of each segment and its text: whatever the model heard.
 tokens = [w["text"] for s in doc["segments"] for w in s.get("words", [])] + [t for s in doc["segments"] for t in s["text"].split()]
 words = sorted({re.sub(r"[^\w]", "", t) for t in tokens} - {""})
 words = [w for w in words if len(w) >= 4]
@@ -386,18 +398,19 @@ grep -q 'event done' <<<"$("${CA[@]}" logs --no-color ai-worker 2>&1)" || fail "
 echo "AI worker, ai-models and feeder logs: no title, file name, location or device: ok"
 
 if [ -n "$MEDIA_OUT" ]; then
-  python3 - "$MEDIA_OUT/preview-ai-worker.json" "$ai_idle" "$ai_peak" "$ai_s" "$understood" "$PREVIEW_AI_MODEL" <<'PY'
+  python3 - "$MEDIA_OUT/preview-ai-worker.json" "$ai_idle" "$ai_peak" "$ai_s" "$understood" "$PREVIEW_AI_MODEL" "$ai_anon" <<'PY'
 import datetime, json, os, sys
-out, idle, peak, secs, n, model = sys.argv[1:7]
+out, idle, peak, secs, n, model, anon = sys.argv[1:8]
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 mib = lambda b: round(int(b) / 2**20, 1)
 json.dump({"schema_version": 1, "tool": "other", "role": "infra", "test_name": "preview-ai-worker", "decision_ref": "ADR 0127; addendum to ADR 0092 (2026-12-12)",
            "started_at": now, "ended_at": now, "result": "pass",
            "device": {"platform": "server", "model": os.environ.get("MEASURE_HOST", "local docker compose")},
            "metrics": {"model": model, "ai_mem_limit_mib": 2560, "ai_cpus": 2, "ai_cpu_shares": 128, "model_resident": False,
-                       "ai_idle_mib": mib(idle), "ai_memory_peak_mib": mib(peak), "originals_understood": int(n),
+                       "ai_idle_mib": mib(idle), "ai_memory_peak_mib": mib(peak), "ai_memory_peak_source": "cgroup memory.peak (with page cache)",
+                       "ai_anon_peak_mib_sampled": mib(anon), "originals_understood": int(n),
                        "feed_to_all_understood_s": int(secs)},
-           "notes": "infra/preview/smoke-ai-preview.sh: the AI worker under the preview's limits on a CI runner, on the smoke's synthetic clips (a 6 s tone, a 34 s espeak-ng Arabic voice and, with --media-json, the 60 s measurement clips), with the pinned tiny model. Not the preview's large model, and not the shared server."},
+           "notes": "infra/preview/smoke-ai-preview.sh: the AI worker under the preview's limits on a CI runner, on the smoke's synthetic clips (a 6 s tone, a 34 s espeak-ng Arabic voice and, with --media-json, the 60 s measurement clips), with the model the preview runs (pinned by sha256). Not the shared server."},
           open(out, "w"), indent=2)
 PY
 fi
