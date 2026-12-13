@@ -385,12 +385,14 @@ def main() -> None:
             r["pass"] = r["pass"] and r["busy__loudness_ok"]
             passes.append(r["pass"])
             print(json.dumps({"case": c.name, **r}, ensure_ascii=False), flush=True)
+            # اسم الملف `<YYYY-MM-DD>-<slug>.json` بحروف صغيرة وأرقام وشرطات (tools/acceptance/validate-results.mjs)
+            slug = c.name.replace("_", "-")
             metrics = {**common, **r, "max_child_rss_mb": round(
                 resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024, 1)}
             if args.own_cgroup and (peak := cgroup_peak_mb()) is not None:
                 metrics["container_memory_peak_mb"] = peak
             out = {
-                "schema_version": 1, "tool": "render-bench", "role": "media", "test_name": f"production-{c.name}",
+                "schema_version": 1, "tool": "render-bench", "role": "media", "test_name": f"production-{slug}",
                 "started_at": started, "ended_at": now(),
                 # partial حتى يُقاس في صورة render على مواصفة خادم التجربة، أيًّا كانت نتيجة هذه البيئة
                 "result": "partial",
@@ -402,7 +404,7 @@ def main() -> None:
                           "partial حتى القياس في صورة render على مواصفة خادم التجربة. الأمر: "
                           "python tools/render-bench/production_bench.py. " + args.notes).strip(),
             }
-            (args.out_dir / f"{args.date}-production-{c.name}.json").write_text(
+            (args.out_dir / f"{args.date}-production-{slug}.json").write_text(
                 json.dumps(out, ensure_ascii=False, indent=2) + "\n")
     if args.strict and not all(passes):
         raise SystemExit("a correctness check failed")

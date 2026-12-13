@@ -97,7 +97,7 @@ docker run --rm --network none -v "$PWD/tools/render-bench:/bench:ro" -v /tmp/cr
   على المصدر المزدحم (صوت العلامات نبضات يغلب فيها حدّ الذروة الهدف)؛ والتزامن
   ≤ 40 ms؛ ودقة القص مقابل الـ EDL ± إطار؛ واللون والإطارات والقيم المزروعة والغلاف.
 - **الحكم:** كالقالب المتداول: الصحة تحكم `--strict`، والزمن يُسجَّل؛ النتيجة `partial` حتى خادم التجربة. ملف لكل حالة:
-  `docs/measurements/render-bench/<date>-production-<الحالة>.json`.
+  `docs/measurements/render-bench/<date>-production-<القالب بشرطات>-<الدقة>.json` (مثل `…-production-news-report-1080p.json`).
 
 ```bash
 docker run --rm --network none -v "$PWD/tools/render-bench:/bench:ro" -v /tmp/pb:/out -e PYTHONPATH=/app/src:/bench \
