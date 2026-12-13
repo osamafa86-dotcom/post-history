@@ -26,6 +26,7 @@ from pathlib import Path
 MATERIAL = "a0000000-0000-4000-8000-0000000000b1"
 FILE = "f0000000-0000-4000-8000-0000000000b1"
 BUCKET = "media"
+READ_CHUNK = 1 << 20
 # جمل عامة لا تشير إلى أحد
 WORDS = ("وصل الوفد إلى المدينة صباح اليوم وقال المتحدث إن الاجتماع سيعقد غدا في القاعة الكبرى بحضور ممثلين عن "
          "الجهات المعنية وأكد أن العمل مستمر حتى نهاية الأسبوع المقبل").split()
@@ -59,22 +60,22 @@ class MemStorage:
     def __init__(self, proxy: bytes, key: str) -> None:
         self.objects = {(BUCKET, key): proxy}
 
-    def head(self, bucket, key):
+    def head(self, bucket, name):
         from ai_worker.storage import ObjectMissing
 
-        if (bucket, key) not in self.objects:
+        if (bucket, name) not in self.objects:
             raise ObjectMissing("missing")
-        return len(self.objects[(bucket, key)])
+        return len(self.objects[(bucket, name)])
 
-    def read(self, bucket, key, chunk_size=1 << 20):
-        data = self.objects[(bucket, key)]
-        for i in range(0, len(data), chunk_size):
-            yield data[i:i + chunk_size]
+    def read(self, bucket, name):
+        data = self.objects[(bucket, name)]
+        for i in range(0, len(data), READ_CHUNK):
+            yield data[i:i + READ_CHUNK]
 
-    def put_file(self, bucket, key, path, sha256_hex, content_type):
+    def put_file(self, bucket, name, path, sha256_hex, content_type):
         data = Path(path).read_bytes()
         assert hashlib.sha256(data).hexdigest() == sha256_hex
-        self.objects[(bucket, key)] = data
+        self.objects[(bucket, name)] = data
 
 
 class Api:
