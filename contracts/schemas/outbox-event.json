@@ -76,7 +76,12 @@
         "auth.passkey_added",
         "auth.passkey_revoked",
         "auth.recovery_codes_generated",
-        "permission.granted"
+        "permission.granted",
+        "production.requested",
+        "production.started",
+        "production.completed",
+        "production.failed",
+        "production.decided"
       ]
     },
     "aggregate_type": {
@@ -1677,6 +1682,269 @@
                   "sensitive_location:read",
                   "protected_source:read",
                   "reporter_identity:read"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "production.requested"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "aggregate_type": {
+            "const": "material"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "طُلبت مسودة آلية (ADR 0127): آليًا (trigger = auto، بلا طالب) أو بطلب صريح من الطاقم (on_demand، والطالب requested_by). معرّفات ورمز وحدها: القالب والمدة والعنوان والمكان وقائمة القص لا تدخل الحدث؛ يقرؤها عامل الوسائط من /internal/media/productions/{production_id}.",
+            "required": [
+              "material_id",
+              "production_id",
+              "source_file_id",
+              "trigger"
+            ],
+            "properties": {
+              "material_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "production_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "source_file_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "requested_by": {
+                "$ref": "#/$defs/uuid"
+              },
+              "trigger": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "on_demand"
+                ]
+              }
+            },
+            "if": {
+              "properties": {
+                "trigger": {
+                  "const": "on_demand"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "requested_by"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "requested_by"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "production.started"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "aggregate_type": {
+            "const": "material"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "التقط عامل الوسائط المسودة (requested ← rendering، ADR 0127): معرّفان وحدهما.",
+            "required": [
+              "material_id",
+              "production_id"
+            ],
+            "properties": {
+              "material_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "production_id": {
+                "$ref": "#/$defs/uuid"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "production.completed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "aggregate_type": {
+            "const": "material"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "جهزت المسودة (ADR 0127): ملف الفيديو production_draft بمعرّفه، بلا مفتاح تخزين ولا اسم ملف ولا عنوان. الغلاف لا يدخل الحدث.",
+            "required": [
+              "material_id",
+              "production_id",
+              "file_id"
+            ],
+            "properties": {
+              "material_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "production_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "file_id": {
+                "$ref": "#/$defs/uuid"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "production.failed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "aggregate_type": {
+            "const": "material"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "فشلت المسودة نهائيًا (ADR 0127): سبب مرمّز وحده، لا نص حر ولا مخرج FFmpeg أو Chromium.",
+            "required": [
+              "material_id",
+              "production_id",
+              "failure_reason"
+            ],
+            "properties": {
+              "material_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "production_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "failure_reason": {
+                "type": "string",
+                "enum": [
+                  "source_unavailable",
+                  "no_usable_footage",
+                  "title_overflow",
+                  "render_failed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "production.decided"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "aggregate_type": {
+            "const": "material"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "حسم المراجع المسودة (ADR 0127): approve يجعلها نسخة produced للمادة بمعرّفها file_id (لا نشر ولا انتقال تحريري)، وreject بسبب مرمّز reason_code. ملاحظة الرفض لا تدخل الحدث أبدًا.",
+            "required": [
+              "material_id",
+              "production_id",
+              "decision"
+            ],
+            "properties": {
+              "material_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "production_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "reject"
+                ]
+              },
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "wrong_selection",
+                  "poor_quality",
+                  "captions_wrong",
+                  "duration",
+                  "sensitive_content",
+                  "title_or_location",
+                  "other"
+                ]
+              },
+              "file_id": {
+                "$ref": "#/$defs/uuid"
+              }
+            },
+            "if": {
+              "properties": {
+                "decision": {
+                  "const": "approve"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "file_id"
+              ],
+              "not": {
+                "required": [
+                  "reason_code"
+                ]
+              }
+            },
+            "else": {
+              "required": [
+                "reason_code"
+              ],
+              "not": {
+                "required": [
+                  "file_id"
                 ]
               }
             }

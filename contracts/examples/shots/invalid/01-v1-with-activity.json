@@ -1,0 +1,76 @@
+{
+  "detector": {
+    "analysis_width": 256,
+    "average_rate": 29.97,
+    "frames": 1798,
+    "min_shot_s": 0.5,
+    "name": "pyscenedetect-content",
+    "threshold": 27.0
+  },
+  "format_version": 1,
+  "route": "local",
+  "shots": [
+    {
+      "duration": 12.4,
+      "end": 12.4,
+      "index": 0,
+      "quality": {
+        "duplicate_of": null,
+        "shake_px": 0.21,
+        "shaky": false,
+        "silent_ratio": 0.0
+      },
+      "speech_segments": [
+        0,
+        1
+      ],
+      "start": 0.0
+    },
+    {
+      "duration": 8.1,
+      "end": 20.5,
+      "index": 1,
+      "quality": {
+        "duplicate_of": null,
+        "shake_px": 0.93,
+        "shaky": true,
+        "silent_ratio": 0.42
+      },
+      "speech_segments": [],
+      "start": 12.4
+    },
+    {
+      "duration": 39.5,
+      "end": 60.0,
+      "index": 2,
+      "quality": {
+        "duplicate_of": 0,
+        "shake_px": 0.12,
+        "shaky": false,
+        "silent_ratio": 0.1
+      },
+      "speech_segments": [
+        2
+      ],
+      "start": 20.5
+    }
+  ],
+  "silences": [
+    {
+      "end": 17.25,
+      "start": 14.0
+    }
+  ],
+  "source": {
+    "file_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "from": "proxy-480p.mp4"
+  },
+  "status": "draft",
+  "activity": [
+    {
+      "start": 0.5,
+      "end": 3.0,
+      "rms_dbfs": -20
+    }
+  ]
+}

@@ -416,7 +416,10 @@
         "contracts/schemas/places.json",
         "contracts/schemas/timeline.json",
         "contracts/schemas/upload-form.json",
-        "apps/web/src/generated/form-validator.cjs"
+        "apps/web/src/generated/form-validator.cjs",
+        "contracts/schemas/production-edl.json",
+        "contracts/schemas/shots.json",
+        "contracts/schemas/transcript.json"
       ]
     },
     {
@@ -842,7 +845,10 @@
         "contracts/schemas/outbox-event.json",
         "contracts/schemas/places.json",
         "contracts/schemas/timeline.json",
-        "contracts/schemas/upload-form.json"
+        "contracts/schemas/upload-form.json",
+        "contracts/schemas/production-edl.json",
+        "contracts/schemas/shots.json",
+        "contracts/schemas/transcript.json"
       ]
     },
     {
@@ -1234,6 +1240,20 @@
       "reason": "التوقيع المتوقَّع في متجه اختبار SigV4 المنشور في توثيق AWS، لا بصمة مادة",
       "paths": [
         "workers/media/tests/test_storage.py"
+      ]
+    },
+    {
+      "value": "3f1c0a9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39281706f5e4d3c2b1a0f9e8d7",
+      "reason": "بصمة اصطناعية في أمثلة مخطط قائمة القص (ADR 0127)؛ لا تخص ملفًا ولا مادة",
+      "paths": [
+        "contracts/examples/production-edl/**"
+      ]
+    },
+    {
+      "value": "a0b1c2d3e4f5061728394a5b6c7d8e9f00112233445566778899aabbccddeeff",
+      "reason": "بصمة اصطناعية في أمثلة مخطط قائمة القص (ADR 0127)؛ لا تخص ملفًا ولا مادة",
+      "paths": [
+        "contracts/examples/production-edl/**"
       ]
     }
   ],

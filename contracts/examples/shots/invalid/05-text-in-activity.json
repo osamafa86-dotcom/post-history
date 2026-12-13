@@ -1,0 +1,85 @@
+{
+  "activity": [
+    {
+      "end": 11.9,
+      "rms_dbfs": -21.4,
+      "start": 0.35,
+      "text": "كلام"
+    },
+    {
+      "end": 58.2,
+      "rms_dbfs": -24.0,
+      "start": 21.0
+    }
+  ],
+  "detector": {
+    "analysis_width": 256,
+    "average_rate": 25.0,
+    "frames": 1500,
+    "min_shot_s": 0.5,
+    "name": "pyscenedetect-content",
+    "threshold": 27.0
+  },
+  "format_version": 2,
+  "route": "local",
+  "shots": [
+    {
+      "duration": 12.4,
+      "end": 12.4,
+      "index": 0,
+      "start": 0.0,
+      "speech_segments": [
+        0,
+        1
+      ],
+      "quality": {
+        "audio_peak_dbfs": -3.2,
+        "audio_rms_dbfs": -22.8,
+        "blurry": false,
+        "clip_high": 0.01,
+        "clip_low": 0.0,
+        "duplicate_of": null,
+        "exposure": "ok",
+        "luma_mean": 118.5,
+        "shake_px": 0.21,
+        "shaky": false,
+        "sharpness": 412.7,
+        "silent_ratio": 0.0
+      }
+    },
+    {
+      "duration": 47.6,
+      "end": 60.0,
+      "index": 1,
+      "start": 12.4,
+      "speech_segments": [
+        2
+      ],
+      "quality": {
+        "audio_peak_dbfs": -6.0,
+        "audio_rms_dbfs": -25.1,
+        "blurry": true,
+        "clip_high": 0.62,
+        "clip_low": 0.0,
+        "duplicate_of": null,
+        "exposure": "over",
+        "luma_mean": 231.0,
+        "shake_px": 0.3,
+        "shaky": false,
+        "sharpness": 18.2,
+        "silent_ratio": 0.15
+      }
+    }
+  ],
+  "silences": [
+    {
+      "end": 21.0,
+      "start": 18.5
+    }
+  ],
+  "source": {
+    "file_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "from": "proxy-480p.mp4"
+  },
+  "status": "draft"
+}

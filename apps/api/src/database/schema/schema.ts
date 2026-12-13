@@ -1,5 +1,5 @@
 import { bytea } from "../bytea"
-import { pgTable, uuid, text, timestamp, index, foreignKey, unique, check, integer, jsonb, bigint, time, boolean, uniqueIndex, smallint, type AnyPgColumn, real, primaryKey, numeric, pgSequence } from "drizzle-orm/pg-core"
+import { pgTable, uuid, text, timestamp, index, foreignKey, unique, check, integer, jsonb, bigint, time, boolean, uniqueIndex, smallint, type AnyPgColumn, real, numeric, primaryKey, pgSequence } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 
@@ -612,7 +612,7 @@ export const materialFiles = pgTable("material_files", {
 	mediaCheck: text("media_check"),
 }, (table) => [
 	uniqueIndex("material_files_delivery_license_key").using("btree", table.derivedFromId.asc().nullsLast().op("uuid_ops"), table.licenseId.asc().nullsLast().op("uuid_ops")).where(sql`(kind = 'delivery'::text)`),
-	uniqueIndex("material_files_derived_kind_key").using("btree", table.derivedFromId.asc().nullsLast().op("text_ops"), table.kind.asc().nullsLast().op("uuid_ops")).where(sql`((derived_from_id IS NOT NULL) AND (kind <> ALL (ARRAY['delivery'::text, 'circulated_render'::text])))`),
+	uniqueIndex("material_files_derived_kind_key").using("btree", table.derivedFromId.asc().nullsLast().op("uuid_ops"), table.kind.asc().nullsLast().op("uuid_ops")).where(sql`((derived_from_id IS NOT NULL) AND (kind <> ALL (ARRAY['delivery'::text, 'circulated_render'::text, 'production_draft'::text, 'production_cover'::text])))`),
 	index("material_files_material_kind_idx").using("btree", table.materialId.asc().nullsLast().op("uuid_ops"), table.kind.asc().nullsLast().op("uuid_ops")),
 	index("material_files_recent_receipts_idx").using("btree", table.verifiedAt.desc().nullsFirst().op("timestamptz_ops")).where(sql`((receipt_number IS NOT NULL) AND (verified_at IS NOT NULL))`),
 	uniqueIndex("material_files_receipt_number_key").using("btree", table.receiptNumber.asc().nullsLast().op("text_ops")).where(sql`(receipt_number IS NOT NULL)`),
@@ -638,7 +638,7 @@ export const materialFiles = pgTable("material_files", {
 	check("material_files_delivery_license_check", sql`(kind = 'delivery'::text) = (license_id IS NOT NULL)`),
 	check("material_files_dims_positive", sql`((width IS NULL) OR (width > 0)) AND ((height IS NULL) OR (height > 0))`),
 	check("material_files_head_sha256_len", sql`(head_sha256 IS NULL) OR (octet_length(head_sha256) = 32)`),
-	check("material_files_kind_check", sql`kind = ANY (ARRAY['original'::text, 'proxy'::text, 'hls'::text, 'audio'::text, 'thumbnail'::text, 'voice_note'::text, 'export'::text, 'transcript'::text, 'captions'::text, 'watermarked_preview'::text, 'shot_list'::text, 'delivery'::text, 'produced'::text, 'circulated_render'::text])`),
+	check("material_files_kind_check", sql`kind = ANY (ARRAY['original'::text, 'proxy'::text, 'hls'::text, 'audio'::text, 'thumbnail'::text, 'voice_note'::text, 'export'::text, 'transcript'::text, 'captions'::text, 'watermarked_preview'::text, 'shot_list'::text, 'delivery'::text, 'produced'::text, 'circulated_render'::text, 'shots'::text, 'production_draft'::text, 'production_cover'::text])`),
 	check("material_files_circulated_render_derived_check", sql`(kind <> 'circulated_render'::text) OR (derived_from_id IS NOT NULL)`),
 	check("material_files_perceptual_hash_size", sql`(perceptual_hash IS NULL) OR (((cardinality(perceptual_hash) >= 1) AND (cardinality(perceptual_hash) <= 32)) AND (array_position(perceptual_hash, NULL::bigint) IS NULL))`),
 	check("material_files_perceptual_hash_video_only", sql`(perceptual_hash IS NULL) OR (kind = 'original'::text)`),
@@ -655,6 +655,7 @@ export const materialFiles = pgTable("material_files", {
 	check("material_files_verified_has_sha", sql`(state <> 'verified'::text) OR (sha256 IS NOT NULL)`),
 	check("material_files_media_check_check", sql`(media_check IS NULL) OR (media_check = 'invalid'::text)`),
 	check("material_files_media_check_only_original", sql`(media_check IS NULL) OR (kind = 'original'::text)`),
+	check("material_files_production_derived_check", sql`(kind <> ALL (ARRAY['production_draft'::text, 'production_cover'::text])) OR (derived_from_id IS NOT NULL)`),
 ]);
 
 export const materialRenders = pgTable("material_renders", {
@@ -830,7 +831,7 @@ export const outboxEvents = pgTable("outbox_events", {
 	check("outbox_events_idempotency_key_len", sql`(char_length(idempotency_key) >= 8) AND (char_length(idempotency_key) <= 200)`),
 	check("outbox_events_payload_is_object", sql`jsonb_typeof(payload) = 'object'::text`),
 	check("outbox_events_payload_whitelisted", sql`CHECK (outbox_payload_is_whitelisted(type, payload`),
-	check("outbox_events_type_check", sql`type = ANY (ARRAY['material.created'::text, 'material.urgent_received'::text, 'material.updated'::text, 'material.version_created'::text, 'material.technical_transition'::text, 'material.editorial_transition'::text, 'material.rights_transition'::text, 'material.acknowledged'::text, 'material.change_requested'::text, 'material.accepted_for_production'::text, 'material.reserved'::text, 'material.released'::text, 'material.contributors_set'::text, 'material.published'::text, 'material.rejected'::text, 'material.accepted'::text, 'material.resubmitted'::text, 'upload.started'::text, 'upload.progress'::text, 'upload.proxy_received'::text, 'upload.original_received'::text, 'upload.verified'::text, 'upload.deduplicated'::text, 'upload.failed'::text, 'form.published'::text, 'ai.draft_ready'::text, 'notification.escalated'::text, 'auth.recovery_requested'::text, 'auth.recovery_approved'::text, 'user.status_changed'::text, 'auth.recovery_completed'::text, 'export.requested'::text, 'setting.changed'::text, 'catalog.listing_changed'::text, 'license.delivery_requested'::text, 'order.status_changed'::text, 'license.issued'::text, 'license.revoked'::text, 'payout.status_changed'::text, 'render.requested'::text, 'render.started'::text, 'render.completed'::text, 'render.failed'::text, 'assignment.created'::text, 'assignment.state_changed'::text, 'tag.suggestions_changed'::text, 'tag.rewritten'::text, 'platform_settings.changed'::text, 'user.roles_changed'::text, 'buyer_organization.status_changed'::text, 'auth.passkey_added'::text, 'auth.passkey_revoked'::text, 'auth.recovery_codes_generated'::text, 'permission.granted'::text])`),
+	check("outbox_events_type_check", sql`type = ANY (ARRAY['material.created'::text, 'material.urgent_received'::text, 'material.updated'::text, 'material.version_created'::text, 'material.technical_transition'::text, 'material.editorial_transition'::text, 'material.rights_transition'::text, 'material.acknowledged'::text, 'material.change_requested'::text, 'material.accepted_for_production'::text, 'material.reserved'::text, 'material.released'::text, 'material.contributors_set'::text, 'material.published'::text, 'material.rejected'::text, 'material.accepted'::text, 'material.resubmitted'::text, 'upload.started'::text, 'upload.progress'::text, 'upload.proxy_received'::text, 'upload.original_received'::text, 'upload.verified'::text, 'upload.deduplicated'::text, 'upload.failed'::text, 'form.published'::text, 'ai.draft_ready'::text, 'notification.escalated'::text, 'auth.recovery_requested'::text, 'auth.recovery_approved'::text, 'user.status_changed'::text, 'auth.recovery_completed'::text, 'export.requested'::text, 'setting.changed'::text, 'catalog.listing_changed'::text, 'license.delivery_requested'::text, 'order.status_changed'::text, 'license.issued'::text, 'license.revoked'::text, 'payout.status_changed'::text, 'render.requested'::text, 'render.started'::text, 'render.completed'::text, 'render.failed'::text, 'assignment.created'::text, 'assignment.state_changed'::text, 'tag.suggestions_changed'::text, 'tag.rewritten'::text, 'platform_settings.changed'::text, 'user.roles_changed'::text, 'buyer_organization.status_changed'::text, 'auth.passkey_added'::text, 'auth.passkey_revoked'::text, 'auth.recovery_codes_generated'::text, 'permission.granted'::text, 'production.requested'::text, 'production.started'::text, 'production.completed'::text, 'production.failed'::text, 'production.decided'::text])`),
 ]);
 
 export const recoveryCodes = pgTable("recovery_codes", {
@@ -1751,4 +1752,130 @@ export const platformSettings = pgTable("platform_settings", {
 	check("platform_settings_singleton", sql`CHECK (id)`),
 	check("platform_settings_version_positive", sql`version >= 1`),
 	check("platform_settings_watermark_text_valid", sql`CHECK (render_text_valid(watermark_text, 60`),
+]);
+
+export const materialUnderstandings = pgTable("material_understandings", {
+	fileId: uuid("file_id").primaryKey().notNull(),
+	materialId: uuid("material_id").notNull(),
+	transcriptState: text("transcript_state").notNull(),
+	shotsState: text("shots_state").notNull(),
+	completedAt: timestamp("completed_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (table) => [
+	index("material_understandings_material_idx").using("btree", table.materialId.asc().nullsLast().op("uuid_ops")),
+	foreignKey({
+			columns: [table.fileId, table.materialId],
+			foreignColumns: [materialFiles.id, materialFiles.materialId],
+			name: "material_understandings_file_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.materialId],
+			foreignColumns: [materials.id],
+			name: "material_understandings_material_id_fkey"
+		}).onDelete("cascade"),
+	check("material_understandings_shots_state_check", sql`shots_state = ANY (ARRAY['ready'::text, 'failed'::text])`),
+	check("material_understandings_transcript_state_check", sql`transcript_state = ANY (ARRAY['ready'::text, 'no_audio'::text, 'failed'::text, 'disabled'::text])`),
+]);
+
+export const productionDrafts = pgTable("production_drafts", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	materialId: uuid("material_id").notNull(),
+	materialVersion: integer("material_version").notNull(),
+	sourceFileId: uuid("source_file_id").notNull(),
+	template: text().notNull(),
+	aspect: text().notNull(),
+	targetDurationMs: integer("target_duration_ms").notNull(),
+	trigger: text().notNull(),
+	regenerateOf: uuid("regenerate_of"),
+	requestedBy: uuid("requested_by"),
+	warningCard: boolean("warning_card").default(false).notNull(),
+	titleText: text("title_text").notNull(),
+	locationText: text("location_text"),
+	edl: jsonb().notNull(),
+	rulesVersion: text("rules_version").notNull(),
+	loudnessTargetLufs: numeric("loudness_target_lufs", { precision: 4, scale:  1 }).default('-14').notNull(),
+	state: text().default('requested').notNull(),
+	failureReason: text("failure_reason"),
+	fileId: uuid("file_id"),
+	coverFileId: uuid("cover_file_id"),
+	producedFileId: uuid("produced_file_id"),
+	outputDurationMs: integer("output_duration_ms"),
+	loudnessILufs: numeric("loudness_i_lufs", { precision: 5, scale:  2 }),
+	loudnessTpDbtp: numeric("loudness_tp_dbtp", { precision: 5, scale:  2 }),
+	loudnessNormalized: boolean("loudness_normalized"),
+	review: text().default('pending').notNull(),
+	decidedBy: uuid("decided_by"),
+	decidedAt: timestamp("decided_at", { withTimezone: true, mode: 'string' }),
+	rejectReason: text("reject_reason"),
+	rejectNote: text("reject_note"),
+	requestedAt: timestamp("requested_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	startedAt: timestamp("started_at", { withTimezone: true, mode: 'string' }),
+	completedAt: timestamp("completed_at", { withTimezone: true, mode: 'string' }),
+	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (table) => [
+	uniqueIndex("production_drafts_auto_key").using("btree", table.sourceFileId.asc().nullsLast().op("text_ops"), table.template.asc().nullsLast().op("text_ops")).where(sql`(trigger = 'auto'::text)`),
+	index("production_drafts_material_idx").using("btree", table.materialId.asc().nullsLast().op("timestamptz_ops"), table.requestedAt.desc().nullsFirst().op("timestamptz_ops")),
+	index("production_drafts_unfinished_idx").using("btree", table.requestedAt.asc().nullsLast().op("timestamptz_ops")).where(sql`(state = ANY (ARRAY['requested'::text, 'rendering'::text]))`),
+	foreignKey({
+			columns: [table.coverFileId],
+			foreignColumns: [materialFiles.id],
+			name: "production_drafts_cover_file_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.decidedBy],
+			foreignColumns: [users.id],
+			name: "production_drafts_decided_by_fkey"
+		}),
+	foreignKey({
+			columns: [table.fileId],
+			foreignColumns: [materialFiles.id],
+			name: "production_drafts_file_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.materialId],
+			foreignColumns: [materials.id],
+			name: "production_drafts_material_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.producedFileId],
+			foreignColumns: [materialFiles.id],
+			name: "production_drafts_produced_file_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.regenerateOf],
+			foreignColumns: [table.id],
+			name: "production_drafts_regenerate_of_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.requestedBy],
+			foreignColumns: [users.id],
+			name: "production_drafts_requested_by_fkey"
+		}),
+	foreignKey({
+			columns: [table.materialId, table.sourceFileId],
+			foreignColumns: [materialFiles.id, materialFiles.materialId],
+			name: "production_drafts_source_fkey"
+		}).onDelete("cascade"),
+	unique("production_drafts_file_id_key").on(table.fileId),
+	unique("production_drafts_cover_file_id_key").on(table.coverFileId),
+	unique("production_drafts_produced_file_id_key").on(table.producedFileId),
+	check("production_drafts_approved_has_produced", sql`(review = 'approved'::text) = (produced_file_id IS NOT NULL)`),
+	check("production_drafts_completed_at_check", sql`(state = ANY (ARRAY['requested'::text, 'rendering'::text])) = (completed_at IS NULL)`),
+	check("production_drafts_edl_check", sql`(jsonb_typeof(edl) = 'object'::text) AND (octet_length((edl)::text) <= 262144) AND ((edl ->> 'template'::text) = template) AND ((edl ->> 'aspect'::text) = aspect) AND ((edl ->> 'rules_version'::text) = rules_version) AND (((edl -> 'overlays'::text) -> 'warning_card'::text) = to_jsonb(warning_card))`),
+	check("production_drafts_failure_reason_check", sql`((state = 'failed'::text) = (failure_reason IS NOT NULL)) AND ((failure_reason IS NULL) OR (failure_reason = ANY (ARRAY['source_unavailable'::text, 'no_usable_footage'::text, 'title_overflow'::text, 'render_failed'::text])))`),
+	check("production_drafts_location_text_valid", sql`(location_text IS NULL) OR render_text_valid(location_text, 44)`),
+	check("production_drafts_loudness_target_check", sql`loudness_target_lufs = ('-14'::integer)::numeric`),
+	check("production_drafts_material_version_check", sql`material_version >= 1`),
+	check("production_drafts_ready_has_file", sql`(state = 'ready'::text) = (file_id IS NOT NULL)`),
+	check("production_drafts_ready_measured", sql`((state = 'ready'::text) = ((output_duration_ms IS NOT NULL) AND (loudness_normalized IS NOT NULL))) AND ((output_duration_ms IS NULL) OR (output_duration_ms >= 0)) AND ((state = 'ready'::text) OR ((cover_file_id IS NULL) AND (loudness_i_lufs IS NULL) AND (loudness_tp_dbtp IS NULL)))`),
+	check("production_drafts_regenerate_of_check", sql`(regenerate_of IS NULL) OR (regenerate_of <> id)`),
+	check("production_drafts_reject_note_check", sql`(reject_note IS NULL) OR ((review = 'rejected'::text) AND render_text_valid(reject_note, 500))`),
+	check("production_drafts_reject_reason_check", sql`((review = 'rejected'::text) = (reject_reason IS NOT NULL)) AND ((reject_reason IS NULL) OR (reject_reason = ANY (ARRAY['wrong_selection'::text, 'poor_quality'::text, 'captions_wrong'::text, 'duration'::text, 'sensitive_content'::text, 'title_or_location'::text, 'other'::text])))`),
+	check("production_drafts_review_check", sql`(review = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text])) AND ((review = 'pending'::text) = ((decided_by IS NULL) AND (decided_at IS NULL))) AND ((review = 'pending'::text) OR ((state = 'ready'::text) AND (decided_by IS NOT NULL) AND (decided_at IS NOT NULL)))`),
+	check("production_drafts_rules_version_check", sql`rules_version ~ '^assembly-v[1-9][0-9]{0,2}$'::text`),
+	check("production_drafts_started_at_check", sql`((state = 'requested'::text) AND (started_at IS NULL)) OR ((state = ANY (ARRAY['rendering'::text, 'ready'::text])) AND (started_at IS NOT NULL)) OR (state = 'failed'::text)`),
+	check("production_drafts_state_check", sql`state = ANY (ARRAY['requested'::text, 'rendering'::text, 'ready'::text, 'failed'::text])`),
+	check("production_drafts_template_check", sql`((template = 'news_report'::text) AND (aspect = 'horizontal'::text) AND ((target_duration_ms >= 60000) AND (target_duration_ms <= 120000))) OR ((template = 'vertical_story'::text) AND (aspect = 'vertical'::text) AND ((target_duration_ms >= 30000) AND (target_duration_ms <= 60000)))`),
+	check("production_drafts_title_text_valid", sql`CHECK (render_text_valid(title_text, 80`),
+	check("production_drafts_trigger_check", sql`(trigger = ANY (ARRAY['auto'::text, 'on_demand'::text])) AND ((trigger = 'auto'::text) = (requested_by IS NULL))`),
 ]);

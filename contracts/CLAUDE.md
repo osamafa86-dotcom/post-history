@@ -12,6 +12,8 @@
 - `schemas/notification-channel-payload.json` — القائمة البيضاء لحمولة القنوات الخارجية وإشعارات الهاتف (v0.2، ADR 0018).
 - `schemas/timeline.json` — الخط الزمني المشترك بين المحرر ووكيل المونتاج (هيكل أولي؛ يكتمل في المرحلة التجارية).
 - `schemas/places.json` و`places/palestine.json` — القائمة المرجعية للمحافظات ومناطقها التي يخدمها `GET /places` (ADR 0126)؛ مصادرها وحدودها في `places/README.md`، وما لا يقوله المخطط يفحصه `scripts/check-places.mjs`.
+- `schemas/production-edl.json` — قائمة قص المسودة الآلية (ADR 0127): ما اختاره التجميع بالقواعد وما استبعده ولماذا، بلا نص كلام؛ يحفظها الخادم ويعرضها ويبني منها عامل الوسائط (`ProductionEdl` في `openapi.yaml` إحالة إليه).
+- `schemas/shots.json` و`schemas/transcript.json` — صيغتا ما يكتبه عامل الذكاء الاصطناعي من اللقطات وجودتها (v1 وv2) ومن التفريغ بتوقيت الكلمات؛ صارتا عقدًا لأن الخادم يقرؤهما في التجميع (ADR 0127).
 - `examples/<schema>/{valid,invalid}/*.json` — اختبار العقد: أمثلة يجب أن تُقبل وأخرى يجب أن تُرفض لكل مخطط.
 - `redocly.yaml` — إعداد الفحص؛ كل القواعد الموصى بها أخطاء لا تحذيرات.
 - `scripts/check.sh` — الفحص الكامل (lint + ترجمة المخططات + الأمثلة)؛ هو ما يشغّله CI.
@@ -24,7 +26,7 @@
 4. الحقول الديناميكية تُحفظ بـ `form_version` ولا تُفسَّر دون نسخة النموذج.
 5. لا بيانات كاشفة في أي استجابة عامة: الإحداثيات الدقيقة لا تخرج من الخادم إلا لأدوار محددة.
 6. الفحص قبل الدفع: `contracts/scripts/check.sh` (يشغّل `redocly lint` بإعداد `contracts/redocly.yaml`، ويترجم كل مخطط بـ `ajv` مع `ajv-formats`، ويفحص الأمثلة). أي تغيير في مخطط يرافقه مثال يثبت ما صار يُقبل أو يُرفض.
-7. `UploadForm` و`OutboxEvent` في `openapi.yaml` إحالتان إلى ملفي المخطط نفسيهما (`$ref: ./schemas/…`)؛ لا تُنسخ تعريفاتهما.
+7. `UploadForm` و`OutboxEvent` و`Places` و`ProductionEdl` في `openapi.yaml` إحالات إلى ملفات المخطط نفسها (`$ref: ./schemas/…`)؛ لا تُنسخ تعريفاتها.
 8. الأخطاء بأكواد ثابتة في `Error.code`؛ إضافة كود جديد تغيير في العقد، والقائمة مفتوحة (`x-extensible-enum`): العميل يعامل المجهول كخطأ عام (ADR 0012).
 9. مخطط Postgres المقابل في `apps/api/src/db/` (يملكه هذا الوكيل أيضًا)؛ تغيير العقد الذي يمس البيانات يرافقه ترحيل في PR نفسه.
 10. كل عملية تحمل `x-roles`؛ ما يعيد قيمًا كاشفة يحمل `x-permissions` (صلاحيتان مستقلتان `sensitive_location:read` و`protected_source:read` تُمنحان لمستخدم بعينه عبر `/users/{id}/permissions/{permission}`، لا لدور). حمولة كل نوع حدث قائمة بيضاء مغلقة في `outbox-event.json` وفي دالة `outbox_payload_allowed_keys` في المخطط؛ إضافة مفتاح = تعديل الاثنين معًا (ADR SEC-03).

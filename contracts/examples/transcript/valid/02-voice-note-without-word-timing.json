@@ -1,0 +1,11 @@
+{
+  "duration_s": 12.5,
+  "engine": { "name": "fake-engine" },
+  "format_version": 1,
+  "language": "ar",
+  "route": "local",
+  "segments": [{ "end": 5.0, "start": 0.2, "text": "ملاحظة صوتية مصطنعة", "words": [] }],
+  "source": { "file_id": "5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f", "from": "audio-16k.m4a" },
+  "start_pts_us": 0,
+  "status": "draft"
+}

@@ -1,0 +1,90 @@
+{
+  "duration_s": 60.04,
+  "engine": {
+    "beam_size": 5,
+    "compute_type": "int8",
+    "name": "faster-whisper",
+    "vad": "silero",
+    "word_timestamps": true
+  },
+  "format_version": 1,
+  "language": "ar",
+  "route": "local",
+  "segments": [
+    {
+      "end": 4.12,
+      "start": 0.48,
+      "text": "مرحبا بكم في هذا التقرير التجريبي",
+      "words": [
+        {
+          "end": 1.02,
+          "probability": 0.93,
+          "start": 0.48,
+          "text": "مرحبا"
+        },
+        {
+          "end": 1.4,
+          "probability": 0.97,
+          "start": 1.06,
+          "text": "بكم"
+        },
+        {
+          "end": 1.62,
+          "probability": 0.99,
+          "start": 1.44,
+          "text": "في"
+        },
+        {
+          "end": 2.1,
+          "probability": 0.88,
+          "start": 1.66,
+          "text": "هذا"
+        },
+        {
+          "end": 3.2,
+          "probability": 0.91,
+          "start": 2.14,
+          "text": "التقرير"
+        },
+        {
+          "end": 4.12,
+          "probability": 0.72,
+          "start": 3.26,
+          "text": "التجريبي"
+        }
+      ],
+      "speaker_name": "اسم متحدث"
+    },
+    {
+      "end": 9.9,
+      "start": 6.0,
+      "text": "النص مصطنع للاختبار",
+      "words": [
+        {
+          "end": 6.6,
+          "probability": 0.95,
+          "start": 6.0,
+          "text": "النص"
+        },
+        {
+          "end": 7.4,
+          "probability": 0.9,
+          "start": 6.7,
+          "text": "مصطنع"
+        },
+        {
+          "end": 9.9,
+          "probability": 0.84,
+          "start": 7.5,
+          "text": "للاختبار"
+        }
+      ]
+    }
+  ],
+  "source": {
+    "file_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "from": "proxy-480p.mp4"
+  },
+  "start_pts_us": 0,
+  "status": "draft"
+}

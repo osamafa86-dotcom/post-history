@@ -714,7 +714,7 @@ export interface paths {
         };
         /**
          * رابط قراءة موقّع قصير العمر لمشتق من المادة (v0.1)
-         * @description للمشتقات وحدها (`proxy` و`hls` و`audio` و`thumbnail` و`transcript` و`captions` و`shot_list`، و`circulated_render` بشرطه أدناه) في حالة `verified`. الأصل والملاحظة الصوتية وحزمة التصدير لا تُعطى رابطًا هنا (`404`؛ الحزمة من `/materials/{id}/export/download-url`)، وكذلك ملف لا يخص المادة أو مادة خارج نطاق المستدعي، بلا تفريق. الرابط موقّع من التخزين ومدته ≤ 10 دقائق (`expires_at`)، يخص هذا الملف وحده، ولا يحمل بيانات كاشفة: لا اسم ملف أصلي ولا اسم مراسل ولا معرّف جهاز، ومفتاح التخزين بالمعرّفات وحدها. يُعاد طلبه عند الانتهاء ولا يُخزَّن (`Cache-Control: no-store`). **المشتقات النصية حساسة افتراضيًا (`transcript` و`captions` و`shot_list`، threat-model §9.1):** رابطها لأدوار تعديل المادة وحدها، أي `x-roles` على `PATCH /materials/{id}` ضمن النطاق (`reporter` مالك المادة، و`supervisor` و`editor_in_chief` و`system_admin`). غيرهم يُرد `404` بالشكل نفسه للملف المفقود، لا `403`. وكل إصدار رابط لها يُسجَّل في التدقيق قراءةً حساسة `material.sensitive_read` (`material_id` و`file_id` و`field_keys: [<النوع>]`). **مشتقات الملاحظة الصوتية تأخذ حكم تفريغها:** كل مشتق مصدره (`derived_from_id`) ملف `voice_note`، ومنه `audio`، رابطه لأدوار تعديل المادة وحدها كالمشتقات النصية، وغيرهم `404` بالشكل نفسه، وإصداره قراءة حساسة (`material.sensitive_read`، `field_keys: [voice_note]`). **نسخة قالب «مواد متداولة» أو «الشاهد» (`circulated_render`، ADR 0091 و0109، أُضيف بعد v0.3):** `file_id` من `MaterialRender.file_id` (لا تظهر في `Material.files`). رابطها لأدوار طلب النسخة وحدها (`x-roles` على `POST /materials/{id}/renders` ضمن النطاق)، وغيرهم `404` بالشكل نفسه. وإن لم تعد المادة تستوفي شروط النسخة الحقوقية والتحريرية (حقوق `blocked` أو `withdrawn`، أو حالة تحريرية خارج `accepted` و`in_production` و`final_review` و`published`) فـ `409 render_not_allowed`: المشتق يسقط بسقوط أصله. الحساسية لا تمنع الرابط (قرار المالك 2026-11-02). كل إصدار رابط يُسجَّل في التدقيق كغيره (`material_file.download_url_issued`، `material_id` و`file_id`). **النسخة المُنتَجة (`produced`، ADR 0104، أُضيف بعد v0.3):** المرفوعة من المونتير ومشتق العامل معًا، لأدوار الإنتاج وحدها: `producer` و`supervisor` في نطاقه و`editor_in_chief` و`system_admin`. غيرهم `404` بالشكل نفسه، ويُسجَّل الإصدار كغيره.
+         * @description للمشتقات وحدها (`proxy` و`hls` و`audio` و`thumbnail` و`transcript` و`captions` و`shot_list`، و`circulated_render` و`production_draft` و`production_cover` بشرطها أدناه) في حالة `verified`. الأصل والملاحظة الصوتية وحزمة التصدير لا تُعطى رابطًا هنا (`404`؛ الحزمة من `/materials/{id}/export/download-url`)، وكذلك ملف لا يخص المادة أو مادة خارج نطاق المستدعي، بلا تفريق. الرابط موقّع من التخزين ومدته ≤ 10 دقائق (`expires_at`)، يخص هذا الملف وحده، ولا يحمل بيانات كاشفة: لا اسم ملف أصلي ولا اسم مراسل ولا معرّف جهاز، ومفتاح التخزين بالمعرّفات وحدها. يُعاد طلبه عند الانتهاء ولا يُخزَّن (`Cache-Control: no-store`). **المشتقات النصية حساسة افتراضيًا (`transcript` و`captions` و`shot_list`، threat-model §9.1):** رابطها لأدوار تعديل المادة وحدها، أي `x-roles` على `PATCH /materials/{id}` ضمن النطاق (`reporter` مالك المادة، و`supervisor` و`editor_in_chief` و`system_admin`). غيرهم يُرد `404` بالشكل نفسه للملف المفقود، لا `403`. وكل إصدار رابط لها يُسجَّل في التدقيق قراءةً حساسة `material.sensitive_read` (`material_id` و`file_id` و`field_keys: [<النوع>]`). **مشتقات الملاحظة الصوتية تأخذ حكم تفريغها:** كل مشتق مصدره (`derived_from_id`) ملف `voice_note`، ومنه `audio`، رابطه لأدوار تعديل المادة وحدها كالمشتقات النصية، وغيرهم `404` بالشكل نفسه، وإصداره قراءة حساسة (`material.sensitive_read`، `field_keys: [voice_note]`). **نسخة قالب «مواد متداولة» أو «الشاهد» (`circulated_render`، ADR 0091 و0109، أُضيف بعد v0.3):** `file_id` من `MaterialRender.file_id` (لا تظهر في `Material.files`). رابطها لأدوار طلب النسخة وحدها (`x-roles` على `POST /materials/{id}/renders` ضمن النطاق)، وغيرهم `404` بالشكل نفسه. وإن لم تعد المادة تستوفي شروط النسخة الحقوقية والتحريرية (حقوق `blocked` أو `withdrawn`، أو حالة تحريرية خارج `accepted` و`in_production` و`final_review` و`published`) فـ `409 render_not_allowed`: المشتق يسقط بسقوط أصله. الحساسية لا تمنع الرابط (قرار المالك 2026-11-02). كل إصدار رابط يُسجَّل في التدقيق كغيره (`material_file.download_url_issued`، `material_id` و`file_id`). **النسخة المُنتَجة (`produced`، ADR 0104، أُضيف بعد v0.3):** المرفوعة من المونتير ومشتق العامل معًا، لأدوار الإنتاج وحدها: `producer` و`supervisor` في نطاقه و`editor_in_chief` و`system_admin`. غيرهم `404` بالشكل نفسه، ويُسجَّل الإصدار كغيره. وما صار `produced` باعتماد مسودة `vertical_story` (ADR 0127) يحمل ترجمة محروقة، فيُسجَّل إصدار رابطه قراءةً حساسة كالمسودة نفسها. **المسودة الآلية وغلافها (`production_draft` و`production_cover`، ADR 0127، أُضيف بعد v0.3):** `file_id` من `ProductionDraft.file_id` و`cover_file_id` (لا يظهران في `Material.files`). رابطهما لأدوار المراجعة وحدها (`x-roles` على `POST /materials/{id}/production-drafts` ضمن النطاق)، وغيرهم `404` بالشكل نفسه؛ والعلم `PRODUCTION_DRAFTS_ENABLED` مطفأ `404` كذلك. حقوق `blocked` أو `withdrawn` `409 production_not_allowed`: المشتق يسقط بسقوط أصله. الحساسية لا تمنع الرابط. كل إصدار رابط يُسجَّل في التدقيق (`material_file.download_url_issued`)، إلا فيديو مسودة `vertical_story` ففيه ترجمة محروقة من التفريغ: يُسجَّل قراءةً حساسة `material.sensitive_read` (`material_id` و`file_id` و`field_keys: [captions]`، تعديل R11 في ADR 0127).
          */
         get: operations["getMaterialFileDownloadUrl"];
         put?: never;
@@ -818,6 +818,119 @@ export interface paths {
          *       خلف بوابة ADR 0084 لمرحلة «مكتب المحرر».
          */
         post: operations["requestMaterialRender"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/materials/{id}/production-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المادة */
+                id: components["parameters"]["MaterialId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * المسودات الآلية للمادة، الأحدث أولًا، وحالة الفهم الآلي لأصلها (ADR 0127)
+         * @description كل مسودة بقالبها ومدتها المستهدفة ومحفّزها وحالتي إنتاجها ومراجعتها وملخص قائمة القص، دون القائمة نفسها (من `GET /materials/{id}/production-drafts/{production_id}`). `understanding` حالة الفهم الآلي (التفريغ واللقطات وجودتها) لأصل المادة المرئي المتحقق، و`null` حين لا أصل مرئيًا متحققًا. الفيديو والغلاف برابط `GET /materials/{id}/files/{file_id}/download-url` بـ `file_id` و`cover_file_id` منها، ولا يظهران في `Material.files`. بأدوار المراجعة وضمن نطاقها: `editor_in_chief` كل المواد، و`supervisor` مواد نطاقه، و`producer` المقبولة للإنتاج فما بعدها؛ المادة خارج النطاق `404`، والعلم `PRODUCTION_DRAFTS_ENABLED` مطفأ `404` كذلك.
+         */
+        get: operations["listMaterialProductionDrafts"];
+        put?: never;
+        /**
+         * «أنتج مسودة» أو «أعد الإنتاج» بقالب ومدة مستهدفة (ADR 0127)
+         * @description الذكاء الاصطناعي يجهّز ولا ينشر: المسودة تجميع آلي بقواعد ثابتة قابلة للتفسير من أصل المادة المتحقق، يبقى مسودة حتى يعتمده
+         *     مراجع. لا محرر (`CLAUDE.md` §1، وADR 0091 باقٍ كما هو): لا خط زمني ولا قص يدوي ولا ترتيب؛ ما بيد المراجع الاعتماد أو الرفض
+         *     أو إعادة الإنتاج بقالب ومدة. الأصل لا يُمس، ولا تتغيّر أيٌّ من الحالات الثلاث للمادة ولا إصدارها. كل شيء محلي: لا يغادر
+         *     خوادمنا شيء، ولا مشاهد مولَّدة.
+         *
+         *     - **القالب** (`template`): `news_report` «تقرير إخباري» 16:9، أو `vertical_story` «قصة عمودية» 9:16 بقص من الوسط وترجمة
+         *       عربية محروقة من التفريغ. **المدة المستهدفة** (`target_duration_s`) للفيديو كله بمقدمته وخاتمته: 60–120 ث للتقرير و30–60 ث
+         *       للقصة، وإلا `422 validation_failed` على `/target_duration_s`.
+         *     - **المصدر:** أصل المادة المرئي المتحقق، وهو واحد لكل مادة (ADR 0081)، فلا يحمل الطلب `source_file_id`.
+         *     - **الشروط** (وإلا `409 production_not_allowed` و`details.failed` بالشروط الفاشلة): أصل `original` بحالة `verified` فيه
+         *       مسار صورة وليس `media_check = invalid` ولا تتجاوز مدته الحدّ الساري (`source`)؛ واكتمل الفهم الآلي له باللقطات
+         *       (`understanding`)؛ والحالة التحريرية `accepted` أو `in_production`، أو المادة عاجلة غير `rejected` (`editorial_state`)؛
+         *       والحقوق غير `blocked` ولا `withdrawn` (`rights_state`).
+         *     - **الحساسية لا تمنع الطلب:** المادة الموسومة بالحساسية تُنتج بطلب صريح وحده، وتبدأ مسودتها ببطاقة التحذير
+         *       (`warning_card`). وما لم تُحدَّد حساسيته يُنتج كغيره، ويراجعه المكتب قبل النشر.
+         *     - **إعادة الإنتاج** (`regenerate_of`): مسودة سابقة من المادة نفسها، وإلا `422 validation_failed` على `/regenerate_of`. الطلب
+         *       الجديد مسودة جديدة؛ السابقة تبقى كما هي.
+         *     - **مفتاح منع التكرار:** كل مفتاح جديد مسودة جديدة، والتكرار بالمفتاح نفسه يعيد المسودة نفسها دون حدث جديد. أكثر من ثلاث
+         *       مسودات غير منتهية (`requested` أو `rendering`) للمادة الواحدة `409 production_limit_reached`.
+         *     - **الأثر:** يقرأ الخادم التفريغ واللقطات المسجلين ويجمع المسودة (قائمة القص) في الطلب نفسه، ثم يكتب صفها وحدث
+         *       `production.requested` (معرّفات ورمز المحفّز وحدها) وسجل التدقيق في معاملة واحدة. ثم `requested` ← `rendering` حين
+         *       يلتقطها عامل الوسائط ← `ready` أو `failed`، وكل انتقال بحدثه وتدقيقه. `failed` نهائية، وإعادة المحاولة طلب جديد. وإن
+         *       لم يبقَ بعد الاستبعاد ما يصلح فالمسودة `failed` بسبب `no_usable_footage` من فورها.
+         *     - **المسودة الآلية بلا طلب:** حين يكتمل الفهم الآلي لأصل مادة مقبولة للإنتاج أو عاجلة (والعكس: حين تُقبل المادة أو تصير
+         *       عاجلة بعد اكتماله) يكتب الخادم مسودة لكل قالب في `PRODUCTION_AUTO_TEMPLATES` مرة واحدة لكل أصل (`trigger = auto` بلا
+         *       طالب)، بالشروط نفسها، إلا المادة الموسومة بالحساسية فلا مسودة آلية لها أبدًا.
+         *     - **لا نص خارج المسودة:** العنوان والمكان والتفريغ لا تدخل حدثًا ولا إشعارًا ولا سجلًا. العلم `PRODUCTION_DRAFTS_ENABLED`
+         *       مطفأ `404`.
+         */
+        post: operations["requestMaterialProductionDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/materials/{id}/production-drafts/{production_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المادة */
+                id: components["parameters"]["MaterialId"];
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * مسودة آلية بقائمة قصها كاملة (ADR 0127)
+         * @description المسودة كما في القائمة ومعها قائمة القص (`edl`) بمخطط `schemas/production-edl.json`: أي ملف، ومن أين إلى أين، وأين يقع في الناتج، ولماذا، وما استُبعد ولماذا. لا نص كلام فيها. بأدوار المراجعة وضمن نطاقها كالقائمة؛ المسودة من مادة أخرى أو خارج النطاق `404`.
+         */
+        get: operations["getMaterialProductionDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/materials/{id}/production-drafts/{production_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المادة */
+                id: components["parameters"]["MaterialId"];
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * اعتماد المسودة نسخةً مُنتَجة أو رفضها بسبب (ADR 0127)
+         * @description - **الاعتماد** (`approve`): المسودة `ready` و`pending`، والحقوق غير `blocked` ولا `withdrawn`، والحالة التحريرية `accepted`
+         *       أو `in_production` أو `final_review` أو `published`، وإن صارت المادة موسومة بالحساسية فالمسودة ببطاقة التحذير؛ وإلا
+         *       `409 production_not_allowed` و`details.failed` من `editorial_state` و`rights_state` و`warning_card`. الأثر في معاملة واحدة:
+         *       ملف `produced` جديد للمادة (ADR 0104) بمفتاح تخزين ملف المسودة وبصمته بلا نسخ، مشتق منه (`derived_from_id`) ومتحقق،
+         *       و`review = approved` و`produced_file_id`، وحدث `production.decided` بـ `file_id`، والتدقيق. **لا نشر:** لا انتقال تحريري ولا
+         *       رفع لإصدار المادة؛ المسار التحريري كما هو.
+         *     - **الرفض** (`reject`): `reason` إلزامي، و`note` اختيارية تُحفظ على المسودة وحدها ولا تدخل حدثًا ولا تدقيقًا ولا إشعارًا.
+         *       الأثر: `review = rejected` وحدث `production.decided` بـ `reason_code`، والتدقيق.
+         *     - **التكرار:** القرار نفسه على مسودة حُسمت به يعيدها `200` دون أثر جديد. المسودة غير الجاهزة، أو المحسومة بقرار آخر،
+         *       `409 production_state_conflict`.
+         */
+        post: operations["decideMaterialProductionDraft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1368,6 +1481,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/media/files/{file_id}/understanding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description الأصل المرئي المتحقق */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * اكتمال الفهم الآلي لأصل (داخلي، ADR 0127)
+         * @description يبلّغه عامل الذكاء الاصطناعي بعد التفريغ واللقطات وجودتها وتسجيل مشتقاتها، برمز `AI_WORKER_TOKEN` (أو `MEDIA_WORKER_TOKEN`). يستبدل حالة الفهم المسجلة للملف (upsert)، ويكتب في المعاملة نفسها التدقيق `material.understanding_completed` وحدث `ai.draft_ready` (`job_id` = معرّف الأصل، `route = local`) مرة واحدة لكل أصل. لا يجمع شيئًا: المسودة الآلية يكتبها الخادم بعده بشروطها. الملف ليس أصلًا `original` متحققًا `409`، وغير الموجود برمز صحيح `410 media_resource_gone`. فشل المصادقة أو العنوان، أو العلم `PRODUCTION_DRAFTS_ENABLED` مطفأ، `404` كبقية `/internal/*`.
+         */
+        post: operations["mediaPostUnderstanding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/media/renders/{render_id}": {
         parameters: {
             query?: never;
@@ -1431,6 +1567,98 @@ export interface paths {
          * @description يجعل النسخة `failed` بسبب مرمّز ويكتب `render.failed` في المعاملة نفسها. متساوٍ الأثر: النسخة الفاشلة تُعاد `204` بسببها الأول دون حدث جديد، والجاهزة `409`. النجاح لا يمر هنا بل بتسجيل المشتق `circulated_render` على `/internal/media/files/{file_id}/derivatives` بـ `render_id`. النسخة غير الموجودة برمز صحيح `410 media_resource_gone`.
          */
         post: operations["mediaPostRenderFailure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/media/productions/{production_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * مهمة المسودة الآلية كما يحتاجها عامل الوسائط (داخلي، ADR 0127)
+         * @description يقرؤها العامل عند `production.requested`، لأن الحدث لا يحمل نصًا: قائمة القص، ولقطة العنوان والمكان، والترجمة المحروقة محسوبة من التفريغ ساعة القراءة (لا تُخزَّن في مكان جديد). النصوص هنا تعبر الشبكة الداخلية وحدها إلى العامل، ولا تُكتب في سجل. المسودة `ready` أو `failed` تُعاد بحالتها فيتجاوزها العامل، و`rendering` تعني إعادة تسليم بعد انقطاع فيعيد العامل بناءها. فشل المصادقة أو العنوان، أو العلم مطفأ، `404` كبقية `/internal/*`؛ والمسودة غير الموجودة برمز صحيح `410 media_resource_gone`.
+         */
+        get: operations["mediaGetProduction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/media/productions/{production_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * التقاط العامل المسودة الآلية (داخلي، ADR 0127)
+         * @description `requested` ← `rendering` بـ `started_at`، ويكتب `production.started` والتدقيق في المعاملة نفسها. متساوٍ الأثر: المسودة `rendering` تُعاد `204` دون حدث جديد (إعادة تسليم بعد انقطاع)، و`ready` أو `failed` `409`. المسودة غير الموجودة برمز صحيح `410 media_resource_gone`.
+         */
+        post: operations["mediaPostProductionStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/media/productions/{production_id}/failure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * تسجيل فشل المسودة الآلية (داخلي، ADR 0127)
+         * @description يجعل المسودة `failed` بسبب مرمّز ويكتب `production.failed` والتدقيق في المعاملة نفسها. متساوٍ الأثر: المسودة الفاشلة تُعاد `204` بسببها الأول دون حدث جديد، والجاهزة `409`. النجاح لا يمر هنا بل بـ `/internal/media/productions/{production_id}/completion`. المسودة غير الموجودة برمز صحيح `410 media_resource_gone`.
+         */
+        post: operations["mediaPostProductionFailure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/media/productions/{production_id}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * تسجيل ناتج المسودة الآلية — الفيديو والغلاف والجهارة المقيسة (داخلي، ADR 0127)
+         * @description في معاملة واحدة: ملف `production_draft` للمادة، و`production_cover` إن كان للمسودة غلاف، كلاهما مشتق من الأصل (`derived_from_id` = `source_file_id` المسودة) ومتحقق ولا يظهر في `Material.files`؛ والمسودة `ready` بمدة ناتجها وجهارته المقيسة؛ وحدث `production.completed` والتدقيق. المسودة `rendering` وحدها تُسجَّل، والمفتاحان تحت `derived/<material_id>/<source_file_id>/productions/<production_id>/` وحجماهما كما في التخزين، وإلا `422`. متساوٍ الأثر على المسودة: الملفان نفساهما يعيدان المعرّفين نفسيهما، وملفان مختلفان لمسودة جاهزة، أو مسودة `requested` أو `failed`، `409`. المسودة غير الموجودة برمز صحيح `410 media_resource_gone`.
+         */
+        post: operations["mediaPostProductionCompletion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2783,7 +3011,7 @@ export interface components {
              * @description رمز ثابت يتفرّع عليه العميل؛ الرسالة للبشر فقط. قائمة مفتوحة؛ الرمز المجهول = خطأ عام
              * @enum {string}
              */
-            code: "bad_request" | "unauthorized" | "totp_required" | "activation_incomplete" | "forbidden_scope" | "not_found" | "rate_limited" | "validation_failed" | "dynamic_fields_invalid" | "shares_not_100" | "idempotency_key_reused" | "idempotency_in_progress" | "invalid_transition" | "already_reserved" | "upload_state_conflict" | "checksum_mismatch" | "form_version_conflict" | "sensitive_fields_not_supported_v0" | "recovery_state_conflict" | "email_taken" | "office_exists" | "precondition_failed" | "forbidden_role" | "admin_quorum_required" | "credential_reset_required" | "attestation_failed" | "challenge_expired" | "assertion_replay" | "attestation_key_conflict" | "attestation_unavailable" | "media_resource_gone" | "export_not_ready" | "rights_not_sellable" | "listing_exists" | "preview_not_ready" | "seats_exhausted" | "last_buyer_admin" | "listing_unavailable" | "exclusive_unavailable" | "mixed_currency" | "price_changed" | "order_state_conflict" | "license_not_active" | "delivery_not_ready" | "download_limit_reached" | "webhook_signature_invalid" | "already_refunded" | "commission_rule_exists" | "live_payments_disabled" | "payout_below_minimum" | "insufficient_available" | "payout_state_conflict" | "self_approval_forbidden" | "already_approved" | "payout_policy_exists" | "render_not_allowed" | "render_limit_reached" | "render_location_unusable" | "assignment_not_allowed" | "assignment_open" | "assignee_not_eligible" | "passkey_exists" | "passkey_limit_reached" | "listing_conditions_unmet" | "internal_error";
+            code: "bad_request" | "unauthorized" | "totp_required" | "activation_incomplete" | "forbidden_scope" | "not_found" | "rate_limited" | "validation_failed" | "dynamic_fields_invalid" | "shares_not_100" | "idempotency_key_reused" | "idempotency_in_progress" | "invalid_transition" | "already_reserved" | "upload_state_conflict" | "checksum_mismatch" | "form_version_conflict" | "sensitive_fields_not_supported_v0" | "recovery_state_conflict" | "email_taken" | "office_exists" | "precondition_failed" | "forbidden_role" | "admin_quorum_required" | "credential_reset_required" | "attestation_failed" | "challenge_expired" | "assertion_replay" | "attestation_key_conflict" | "attestation_unavailable" | "media_resource_gone" | "export_not_ready" | "rights_not_sellable" | "listing_exists" | "preview_not_ready" | "seats_exhausted" | "last_buyer_admin" | "listing_unavailable" | "exclusive_unavailable" | "mixed_currency" | "price_changed" | "order_state_conflict" | "license_not_active" | "delivery_not_ready" | "download_limit_reached" | "webhook_signature_invalid" | "already_refunded" | "commission_rule_exists" | "live_payments_disabled" | "payout_below_minimum" | "insufficient_available" | "payout_state_conflict" | "self_approval_forbidden" | "already_approved" | "payout_policy_exists" | "render_not_allowed" | "render_limit_reached" | "render_location_unusable" | "assignment_not_allowed" | "assignment_open" | "assignee_not_eligible" | "passkey_exists" | "passkey_limit_reached" | "listing_conditions_unmet" | "production_not_allowed" | "production_limit_reached" | "production_state_conflict" | "internal_error";
             message: string;
             /** @description لتتبع الطلب في السجلات */
             request_id: string;
@@ -3336,7 +3564,7 @@ export interface components {
             acknowledged_at?: string | null;
             /** @description الاسم الحقيقي للمراسل (v0.2). الصلاحية التي تكشفه يحددها الإعداد الإداري `reporter_legal_name_access` (`/admin/settings/reporter-identity`، ADR 0021): `reporter_identity:read` حين يكون `separate` (الافتراضي)، و`protected_source:read` حين يكون `protected_source`. يغيب المفتاح عمّن لا يحمل الصلاحية الفعّالة. كل قراءة تُسجَّل في التدقيق (`material.sensitive_read`، `field_keys: [reporter_legal_name]`). لا يدخل إشعارًا ولا حدثًا ولا تصديرًا. `null` = غير مسجّل. */
             reporter_legal_name?: string | null;
-            /** @description المشتقات النصية (`transcript` و`captions` و`shot_list`) تظهر لأدوار تعديل المادة وحدها، وتُحذف من القائمة لغيرهم فلا يُلمَّح إلى وجودها (threat-model §9.1)، وكذلك كل مشتق مصدره (`derived_from_id`) ملاحظة صوتية (`voice_note`)، ومنه `audio`. والنسخة المُنتَجة (`produced`) لأدوار الإنتاج وحدها (ADR 0104). والنسخة الخفيفة التي رفعها الهاتف (`proxy` بلا مصدر على الخادم) لصاحب المادة وحده: لا تظهر هنا لغيره ولا تُعطى رابطًا، فكل `proxy` يراه الطاقم صنعه عامل الوسائط من الأصل (ADR 0115). وحزم تسليم التراخيص ومعاينات المتجر وحزمة التصدير ونسخ القالب لا تظهر هنا لأحد، فلكلٍّ رابطها. */
+            /** @description المشتقات النصية (`transcript` و`captions` و`shot_list`) تظهر لأدوار تعديل المادة وحدها، وتُحذف من القائمة لغيرهم فلا يُلمَّح إلى وجودها (threat-model §9.1)، وكذلك كل مشتق مصدره (`derived_from_id`) ملاحظة صوتية (`voice_note`)، ومنه `audio`. والنسخة المُنتَجة (`produced`) لأدوار الإنتاج وحدها (ADR 0104). والنسخة الخفيفة التي رفعها الهاتف (`proxy` بلا مصدر على الخادم) لصاحب المادة وحده: لا تظهر هنا لغيره ولا تُعطى رابطًا، فكل `proxy` يراه الطاقم صنعه عامل الوسائط من الأصل (ADR 0115). وحزم تسليم التراخيص ومعاينات المتجر وحزمة التصدير ونسخ القالب لا تظهر هنا لأحد، فلكلٍّ رابطها، وكذلك المسودات الآلية وأغلفتها وملف اللقطات (`production_draft` و`production_cover` و`shots`، ADR 0127)؛ والمسودة المعتمدة تظهر نسخةً مُنتَجة `produced` كغيرها. */
             files: components["schemas"]["MaterialFile"][];
             /**
              * Format: uuid
@@ -3362,7 +3590,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description الأصل لا يُمس؛ كل معالجة تنتج ملفًا جديدًا. `produced` النسخة المُنتَجة (ADR 0104، أُضيف بعد v0.3): يرفعها المونتير المسنَدة إليه المادة، أو يشتقها عامل الوسائط للتسليم؛ تظهر لأدوار الإنتاج وحدها (`producer` و`supervisor` و`editor_in_chief` و`system_admin`).
+             * @description الأصل لا يُمس؛ كل معالجة تنتج ملفًا جديدًا. `produced` النسخة المُنتَجة (ADR 0104، أُضيف بعد v0.3): يرفعها المونتير المسنَدة إليه المادة، أو يشتقها عامل الوسائط للتسليم، أو تصير إليها مسودة آلية يعتمدها مراجع (ADR 0127، مشتقة من ملف المسودة)؛ تظهر لأدوار الإنتاج وحدها (`producer` و`supervisor` و`editor_in_chief` و`system_admin`).
              * @enum {string}
              */
             kind: "original" | "proxy" | "hls" | "audio" | "thumbnail" | "voice_note" | "transcript" | "captions" | "shot_list" | "produced";
@@ -3796,10 +4024,10 @@ export interface components {
             /** @enum {string|null} */
             failure_reason: "checksum_mismatch" | "invalid_file" | "expired" | "aborted" | "storage_error" | null;
         };
-        /** @description `proxy` و`hls` و`audio` مشتقات زمنية: `technical` يحمل `duration_ms` و`start_pts_us`. `thumbnail` صورة (الملصق أو ورقة اللقطات): `duration_ms` اختياري، و`width` و`height` إلزاميان غير فارغين، و`mime_type` إلزامي. `proxy_mode` يكتبه الخادم `normal` للنسخة الخفيفة وحدها و`NULL` لغيرها. `export` حزمة التصدير (#99، v0.2): `application/zip`، و`technical` هو `technical` الأصل؛ تُبنى عند الطلب (`export.requested`) لا عند الاستيعاب، ولا تحمل بيانات كاشفة. `transcript` (`application/json`، نص بتوقيت الكلمات والمتحدثين) و`captions` (`text/vtt`) من عامل التفريغ (v0.2): زمنيان على خط زمن الأصل، فيحملان `duration_ms` و`start_pts_us` الأصل. `watermarked_preview` (v0.3، ADR 0025) معاينة المشتري: نسخة منخفضة بعلامة مائية مرئية، زمنية كـ `proxy`، لا تظهر في `Material.files` ولا يعطيها غير رابط الكتالوج. `shot_list` (`application/json`، قائمة اللقطات من عامل الذكاء الاصطناعي) زمني وحساس كالتفريغ والترجمة (threat-model §9.1): يقرؤه من يعدّل المادة وحده، ولا يدخل تصديرًا ولا إشعارًا ولا حدثًا ولا فهرس بحث، و`ai.draft_ready` لا تتغير حمولته. `delivery` (v0.3، ADR 0025 الجزء 9) حزمة تسليم المشتري لترخيص بعينه: `application/zip`، و`technical` هو `technical` الأصل كـ `export`، و`license_id` إلزامي معه وممنوع لغيره. متساوٍ الأثر على (`derived_from_id`، `license_id`): لكل ترخيص حزمته. لا تظهر في `Material.files`، ويُنزّلها المشتري من الترخيص وحده، ولا تضم التفريغ (R11). `produced` (v0.3، ADR 0025 الجزء 9) التصدير النهائي: `video/mp4` زمني كـ `proxy` بـ `technical` الناتج، يكتبه عامل الوسائط وحده من `render` (نقاط قص المصدر). لا نقطة محرر ولا واجهة تحرير، ولا ترجمة ولا تفريغ محروق فيه (R11)، وهو وحده ما يقبله `produced_file_id` في `license.delivery_requested`. `circulated_render` (ADR 0091) نسخة قالب «مواد متداولة» أو «الشاهد» (ADR 0109) من الأصل المتحقق: `video/mp4` زمني بـ `technical` الناتج، و`render_id` إلزامي معه وممنوع لغيره، والأصل في المسار هو `source_file_id` النسخة وإلا `422`. متساوٍ الأثر على `render_id`: لكل نسخة ملفها، وتسجيله يجعل النسخة `ready` ويكتب `render.completed` في المعاملة نفسها. لا يظهر في `Material.files`، ولا يقبله `produced_file_id`. */
+        /** @description `proxy` و`hls` و`audio` مشتقات زمنية: `technical` يحمل `duration_ms` و`start_pts_us`. `thumbnail` صورة (الملصق أو ورقة اللقطات): `duration_ms` اختياري، و`width` و`height` إلزاميان غير فارغين، و`mime_type` إلزامي. `proxy_mode` يكتبه الخادم `normal` للنسخة الخفيفة وحدها و`NULL` لغيرها. `export` حزمة التصدير (#99، v0.2): `application/zip`، و`technical` هو `technical` الأصل؛ تُبنى عند الطلب (`export.requested`) لا عند الاستيعاب، ولا تحمل بيانات كاشفة. `transcript` (`application/json`، نص بتوقيت الكلمات والمتحدثين) و`captions` (`text/vtt`) من عامل التفريغ (v0.2): زمنيان على خط زمن الأصل، فيحملان `duration_ms` و`start_pts_us` الأصل. `watermarked_preview` (v0.3، ADR 0025) معاينة المشتري: نسخة منخفضة بعلامة مائية مرئية، زمنية كـ `proxy`، لا تظهر في `Material.files` ولا يعطيها غير رابط الكتالوج. `shot_list` (`application/json`، قائمة اللقطات من عامل الذكاء الاصطناعي) زمني وحساس كالتفريغ والترجمة (threat-model §9.1): يقرؤه من يعدّل المادة وحده، ولا يدخل تصديرًا ولا إشعارًا ولا حدثًا ولا فهرس بحث، و`ai.draft_ready` لا تتغير حمولته. `delivery` (v0.3، ADR 0025 الجزء 9) حزمة تسليم المشتري لترخيص بعينه: `application/zip`، و`technical` هو `technical` الأصل كـ `export`، و`license_id` إلزامي معه وممنوع لغيره. متساوٍ الأثر على (`derived_from_id`، `license_id`): لكل ترخيص حزمته. لا تظهر في `Material.files`، ويُنزّلها المشتري من الترخيص وحده، ولا تضم التفريغ (R11). `produced` (v0.3، ADR 0025 الجزء 9) التصدير النهائي: `video/mp4` زمني كـ `proxy` بـ `technical` الناتج، يكتبه عامل الوسائط وحده من `render` (نقاط قص المصدر). لا نقطة محرر ولا واجهة تحرير، ولا ترجمة ولا تفريغ محروق فيه (R11)، وهو وحده ما يقبله `produced_file_id` في `license.delivery_requested`. أما `produced` الذي تصير إليه مسودة آلية معتمدة (ADR 0127) فلا يمر من هنا: يكتبه الخادم عند الاعتماد مشتقًّا من ملف المسودة، وقد يحمل ترجمة محروقة وهوية الشبكة، فلا يدخل تسليمًا أبدًا ولا يقبله `produced_file_id`. `circulated_render` (ADR 0091) نسخة قالب «مواد متداولة» أو «الشاهد» (ADR 0109) من الأصل المتحقق: `video/mp4` زمني بـ `technical` الناتج، و`render_id` إلزامي معه وممنوع لغيره، والأصل في المسار هو `source_file_id` النسخة وإلا `422`. متساوٍ الأثر على `render_id`: لكل نسخة ملفها، وتسجيله يجعل النسخة `ready` ويكتب `render.completed` في المعاملة نفسها. لا يظهر في `Material.files`، ولا يقبله `produced_file_id`. `shots` (`application/json`، ADR 0127) حدود لقطات الأصل وجودتها من عامل الذكاء الاصطناعي بمخطط `schemas/shots.json`: زمني على خط زمن الأصل، أرقام بلا نص، واحد لكل أصل. مدخل التجميع الآلي وحده: لا يظهر في `Material.files` ولا يُعطى رابطًا. وملفا المسودة الآلية (`production_draft` و`production_cover`) لا يُسجَّلان هنا بل بـ `/internal/media/productions/{production_id}/completion`. */
         MediaDerivative: {
             /** @enum {string} */
-            kind: "proxy" | "thumbnail" | "hls" | "audio" | "export" | "transcript" | "captions" | "watermarked_preview" | "shot_list" | "delivery" | "produced" | "circulated_render";
+            kind: "proxy" | "thumbnail" | "hls" | "audio" | "export" | "transcript" | "captions" | "watermarked_preview" | "shot_list" | "delivery" | "produced" | "circulated_render" | "shots";
             /**
              * Format: uuid
              * @description لـ `delivery` وحده
@@ -3819,14 +4047,14 @@ export interface components {
              */
             mime_type?: "image/jpeg" | "image/webp" | "video/mp4" | "application/vnd.apple.mpegurl" | "audio/mp4" | "application/json" | "application/zip" | "text/vtt";
             technical: components["schemas"]["MediaTechnical"];
-        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
         MediaSourceFile: {
             /** Format: uuid */
             file_id: string;
             /** Format: uuid */
             material_id: string;
             /** @enum {string} */
-            kind: "original" | "proxy" | "hls" | "audio" | "thumbnail" | "voice_note" | "export" | "transcript" | "captions" | "watermarked_preview" | "shot_list" | "delivery" | "produced" | "circulated_render";
+            kind: "original" | "proxy" | "hls" | "audio" | "thumbnail" | "voice_note" | "export" | "transcript" | "captions" | "watermarked_preview" | "shot_list" | "delivery" | "produced" | "circulated_render" | "shots" | "production_draft" | "production_cover";
             /** @enum {string} */
             state: "uploading" | "received" | "verified" | "failed";
             storage_key: string;
@@ -3862,6 +4090,97 @@ export interface components {
              * @enum {string}
              */
             reason: "source_unavailable" | "title_overflow" | "render_failed";
+        };
+        /** @description حالة الفهم الآلي لأصل كما يبلّغها عامل الذكاء الاصطناعي (ADR 0127). `transcript`: `ready` سُجّل التفريغ، و`no_audio` لا صوت في الأصل، و`failed` فشل التفريغ، و`disabled` التفريغ مطفأ (`AI_ENABLE_TRANSCRIPT`). `shots`: `ready` سُجّل `shots` (اللقطات وجودتها)، و`failed` فشل كشفها. حالات وحدها، بلا نص. */
+        MediaUnderstanding: {
+            /** @enum {string} */
+            transcript: "ready" | "no_audio" | "failed" | "disabled";
+            /** @enum {string} */
+            shots: "ready" | "failed";
+        };
+        /** @description سطر ترجمة محروقة: 1–32 نقطة ترميز Unicode بقاعدة `RenderTitleLine` (لا مسافة في الطرفين ولا محارف تحكم ولا اتجاه). يقسمه الخادم عند حدود الكلمات. */
+        CaptionLine: string;
+        /** @description عبارة ترجمة على خط زمن الناتج (بطاقة التحذير والمقدمة محسوبتان)، ≤ 4 ث، تنكسر عند صمت أطول من 500 ms */
+        CaptionCue: {
+            start_ms: number;
+            end_ms: number;
+            lines: components["schemas"]["CaptionLine"][];
+        };
+        /** @description مهمة المسودة الآلية كما يبنيها عامل الوسائط (ADR 0127). النصوص (العنوان والمكان والترجمة) تعبر الشبكة الداخلية وحدها ولا تُكتب في سجل، وتُمرَّر إلى Remotion معاملاتٍ بصيغة JSON لا نصًا يُركَّب في HTML. لا اسم مراسل ولا مصدر ولا إحداثيات ولا اسم ملف. الأصل يُقرأ من `GET /internal/media/files/{source_file_id}`، والمقاطع من `edl.clips` بزمن الأصل (`source_start_pts_us + in_ms × 1000` ميكروثانية). */
+        MediaProductionJob: {
+            /** Format: uuid */
+            production_id: string;
+            /** Format: uuid */
+            material_id: string;
+            /** Format: uuid */
+            source_file_id: string;
+            /** @enum {string} */
+            state: "requested" | "rendering" | "ready" | "failed";
+            template: components["schemas"]["ProductionTemplate"];
+            /** @description `horizontal` لـ `news_report` و`vertical` لـ `vertical_story` */
+            aspect: components["schemas"]["RenderAspect"];
+            edl: components["schemas"]["production-edl"];
+            title_text: components["schemas"]["ProductionTitleText"];
+            /** @description «المنطقة، المحافظة» كما بناها الخادم ساعة الطلب؛ `null` = لا كبسولة مكان أبدًا */
+            location_text: string | null;
+            /** @description تبدأ المسودة ببطاقة التحذير */
+            warning_card: boolean;
+            /** @description الترجمة المحروقة لـ `vertical_story` مع `edl.speech_source = transcript`، يحسبها الخادم من كلمات المقتطفات المختارة ساعة القراءة؛ فارغة لـ `news_report` ومع `audio_energy` */
+            captions: components["schemas"]["CaptionCue"][];
+            /** @constant */
+            loudness_target_lufs: -14;
+            /** @constant */
+            true_peak_max_dbtp: -1;
+        };
+        MediaProductionFailure: {
+            /**
+             * @description سبب مرمّز؛ لا نص حر ولا مخرج FFmpeg أو Chromium. `source_unavailable` الأصل غير متاح أو تالف، `title_overflow` العنوان لا يتسع حتى بتصغير الكتلة إلى 70%، `render_failed` غير ذلك بعد إعادة المحاولة
+             * @enum {string}
+             */
+            reason: "source_unavailable" | "title_overflow" | "render_failed";
+        };
+        /** @description فيديو المسودة المرمَّز؛ `technical` الناتج بمدته ونقطة بدايته وأبعاده */
+        MediaProductionVideo: {
+            storage_key: string;
+            sha256: string;
+            size_bytes: number;
+            /** @enum {string} */
+            mime_type: "video/mp4";
+            technical: components["schemas"]["MediaTechnical"] & unknown;
+        };
+        /** @description غلاف المسودة من لقطة حقيقية بعنوان المادة وشعار الشبكة، بلا بيانات وصفية؛ `technical` بأبعاده */
+        MediaProductionCover: {
+            storage_key: string;
+            sha256: string;
+            size_bytes: number;
+            /** @enum {string} */
+            mime_type: "image/jpeg";
+            technical: components["schemas"]["MediaTechnical"] & unknown;
+        };
+        /** @description ناتج المسودة: الفيديو، والغلاف (يغيب حين لا غلاف)، وجهارة الناتج كما قاسها العامل بعد الترميز (EBU R128). */
+        MediaProductionCompletion: {
+            video: components["schemas"]["MediaProductionVideo"];
+            cover?: components["schemas"]["MediaProductionCover"];
+            loudness: {
+                /** @description `null` حين لا يُقاس (صمت) */
+                integrated_lufs: number | null;
+                true_peak_dbtp: number | null;
+                loudness_range_lu: number | null;
+                /** @description `false` حين لم تُسوَّ الجهارة (المقيس في المرور الأول دون −50 LUFS، أو لا صوت) */
+                normalized: boolean;
+            };
+        };
+        MediaProductionCompleted: {
+            /**
+             * Format: uuid
+             * @description ملف `production_draft`
+             */
+            file_id: string;
+            /**
+             * Format: uuid
+             * @description ملف `production_cover`، `null` بلا غلاف
+             */
+            cover_file_id: string | null;
         };
         PermissionHistoryEntry: {
             /** @description رقم صف التدقيق */
@@ -4037,6 +4356,200 @@ export interface components {
              * @description متى جهزت أو فشلت
              */
             completed_at: string | null;
+        };
+        /**
+         * @description قالب المسودة الآلية (ADR 0127): `news_report` «تقرير إخباري» 16:9 (`horizontal`) من 60 إلى 120 ث، و`vertical_story` «قصة عمودية» 9:16 (`vertical`) من 30 إلى 60 ث بقص من الوسط وترجمة عربية محروقة من التفريغ. المقاس من القالب، فلا يحمله الطلب.
+         * @enum {string}
+         */
+        ProductionTemplate: "news_report" | "vertical_story";
+        /** @description لقطة من عنوان المادة الذي كتبه الإنسان (`Material.title`) ساعة الطلب، للشريط السفلي والغلاف؛ لا عنوان آليًا أبدًا. 1–80 نقطة ترميز بقاعدة `RenderTitleLine` (يحذف الخادم محارف التحكم والاتجاه ويقصّ الطرفين)، والقاعدة نفسها في قاعدة البيانات. لا تدخل حدثًا ولا إشعارًا ولا سجلًا. */
+        ProductionTitleText: string;
+        ProductionDraftRequest: {
+            template: components["schemas"]["ProductionTemplate"];
+            /** @description المدة المستهدفة بالثواني للفيديو كله بمقدمته وخاتمته (وبطاقة التحذير إن وُجدت): 60–120 لـ `news_report` و30–60 لـ `vertical_story`، وخارج مدى القالب `422 validation_failed` على `/target_duration_s`. لا حشو ولا تكرار: الأصل الأقصر يعطي مسودة أقصر (`short_source`) */
+            target_duration_s: number;
+            /**
+             * Format: uuid
+             * @description «أعد الإنتاج»: المسودة السابقة من المادة نفسها التي يعيد هذا الطلب إنتاجها بخيارات جديدة
+             */
+            regenerate_of?: string;
+        } & (unknown & unknown);
+        /**
+         * @description سبب الرفض المرمّز: `wrong_selection` اختيار المقاطع لا يخدم القصة، `poor_quality` جودة الصورة أو الصوت، `captions_wrong` الترجمة المحروقة خاطئة، `duration` المدة غير مناسبة، `sensitive_content` محتوى حساس، `title_or_location` العنوان أو المكان، `other` سبب آخر
+         * @enum {string}
+         */
+        ProductionRejectReason: "wrong_selection" | "poor_quality" | "captions_wrong" | "duration" | "sensitive_content" | "title_or_location" | "other";
+        /** @description ملاحظة الرفض الحرّة: 1–500 نقطة ترميز بقاعدة `AssignmentNote`، والقاعدة نفسها في قاعدة البيانات. تُحفظ على المسودة وحدها وتعود في استجاباتها لأدوار المراجعة؛ لا تدخل حدثًا ولا إشعارًا ولا سجل تدقيق ولا قناة خارجية. */
+        ProductionRejectNote: string;
+        /** @description `approve` يجعل المسودة نسخةً مُنتَجة للمادة ولا ينشر شيئًا، ولا يقبل `reason` ولا `note`. `reject` يلزمه `reason`، و`note` اختيارية. المخالفة `422 validation_failed`. */
+        ProductionDecision: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            reason?: components["schemas"]["ProductionRejectReason"];
+            note?: components["schemas"]["ProductionRejectNote"];
+        };
+        /** @description جهارة الناتج كما قاسها عامل الوسائط بعد الترميز (EBU R128)، والهدف −14 LUFS وذروة حقيقية ≤ −1 dBTP */
+        ProductionLoudness: {
+            /** @description `null` حين لا يُقاس (صمت) */
+            integrated_lufs: number | null;
+            true_peak_dbtp: number | null;
+            /** @description `false` حين لم تُسوَّ (صوت أخفض من −50 LUFS أو لا صوت) */
+            normalized: boolean;
+        };
+        /** @description أعداد قائمة القص؛ القائمة نفسها في تفصيل المسودة */
+        ProductionEdlSummary: {
+            soundbites: number;
+            b_roll: number;
+            excluded: number;
+        };
+        /**
+         * @description مسودة آلية (ADR 0127): تجميع بالقواعد من أصل المادة المتحقق على قالب، تبقى مسودة حتى يعتمدها مراجع. ملف للمادة نفسها فترث حساسيتها وحقوقها، ولا تدخل الكتالوج ولا حزمة تسليم ولا تُعرض للبيع، ولا تظهر في `Material.files`.
+         * @example {
+         *       "id": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d",
+         *       "material_id": "7b4a1f6e-3c2d-4e8f-9a1b-2c3d4e5f6a7b",
+         *       "material_version": 1,
+         *       "source_file_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+         *       "template": "vertical_story",
+         *       "aspect": "vertical",
+         *       "target_duration_ms": 45000,
+         *       "trigger": "auto",
+         *       "regenerate_of": null,
+         *       "requested_by": null,
+         *       "requested_by_name": null,
+         *       "warning_card": false,
+         *       "title_text": "مؤتمر صحفي للدفاع المدني في مدينة غزة",
+         *       "state": "ready",
+         *       "failure_reason": null,
+         *       "review": "pending",
+         *       "decided_by": null,
+         *       "decided_by_name": null,
+         *       "decided_at": null,
+         *       "reject_reason": null,
+         *       "reject_note": null,
+         *       "file_id": "8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f",
+         *       "cover_file_id": "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a",
+         *       "produced_file_id": null,
+         *       "output_duration_ms": 31940,
+         *       "loudness": {
+         *         "integrated_lufs": -14.2,
+         *         "true_peak_dbtp": -1.4,
+         *         "normalized": true
+         *       },
+         *       "requested_at": "2026-12-12T10:00:00Z",
+         *       "started_at": "2026-12-12T10:00:20Z",
+         *       "completed_at": "2026-12-12T10:01:35Z",
+         *       "edl_summary": {
+         *         "soundbites": 2,
+         *         "b_roll": 1,
+         *         "excluded": 6
+         *       }
+         *     }
+         */
+        ProductionDraft: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            material_id: string;
+            /** @description إصدار المادة ساعة الطلب */
+            material_version: number;
+            /**
+             * Format: uuid
+             * @description أصل المادة المتحقق الذي جُمعت منه (واحد لكل مادة، ADR 0081)
+             */
+            source_file_id: string;
+            template: components["schemas"]["ProductionTemplate"];
+            /** @description من القالب: `horizontal` أو `vertical` */
+            aspect: components["schemas"]["RenderAspect"];
+            /** @description المدة المستهدفة للفيديو كله */
+            target_duration_ms: number;
+            /**
+             * @description `auto` كتبها الخادم حين اكتمل الفهم الآلي لمادة مقبولة أو عاجلة، و`on_demand` بطلب صريح
+             * @enum {string}
+             */
+            trigger: "auto" | "on_demand";
+            /**
+             * Format: uuid
+             * @description المسودة التي أعاد هذا الطلب إنتاجها
+             */
+            regenerate_of: string | null;
+            /**
+             * Format: uuid
+             * @description الطالب؛ `null` للمسودة الآلية
+             */
+            requested_by: string | null;
+            /** @description اسم عمل الطالب (ADR 0035)؛ `null` للمسودة الآلية أو بلا اسم معيَّن */
+            requested_by_name: string | null;
+            /** @description تبدأ ببطاقة التحذير (مادة موسومة بالحساسية ساعة الطلب) */
+            warning_card: boolean;
+            /** @description عنوان المادة كما كان ساعة الطلب؛ إن تغيّر العنوان بعدها فالمسودة تحمل القديم */
+            title_text: components["schemas"]["ProductionTitleText"];
+            /**
+             * @description `requested` في الطابور ← `rendering` التقطها عامل الوسائط ← `ready` جاهزة للمراجعة أو `failed`. `failed` نهائية، وإعادة المحاولة طلب جديد بـ `regenerate_of`. كل انتقال بحدث Outbox (`production.started` و`production.completed` و`production.failed`)
+             * @enum {string}
+             */
+            state: "requested" | "rendering" | "ready" | "failed";
+            /**
+             * @description `source_unavailable` الأصل أو مدخلات الفهم غير متاحة أو لا تطابق بصماتها، `no_usable_footage` لا شيء صالح بعد الاستبعاد، `title_overflow` العنوان لا يتسع في الشريط حتى بتصغيره إلى 70%، `render_failed` غير ذلك بعد إعادة المحاولة
+             * @enum {string|null}
+             */
+            failure_reason: "source_unavailable" | "no_usable_footage" | "title_overflow" | "render_failed" | null;
+            /**
+             * @description `pending` تنتظر المراجعة، و`approved` اعتُمدت نسخةً مُنتَجة (`produced_file_id`)، و`rejected` رُفضت بسبب. الحسم لـ `ready` وحدها
+             * @enum {string}
+             */
+            review: "pending" | "approved" | "rejected";
+            /** Format: uuid */
+            decided_by: string | null;
+            /** @description اسم عمل من حسمها (ADR 0035)؛ `null` قبل الحسم أو بلا اسم معيَّن */
+            decided_by_name: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            reject_reason: components["schemas"]["ProductionRejectReason"] | null;
+            reject_note: components["schemas"]["ProductionRejectNote"] | null;
+            /**
+             * Format: uuid
+             * @description فيديو المسودة (`production_draft`) حين تجهز؛ رابطه من `GET /materials/{id}/files/{file_id}/download-url`
+             */
+            file_id: string | null;
+            /**
+             * Format: uuid
+             * @description غلافها (`production_cover`) بالمقاس نفسه، برابط مثله؛ `null` قبل الجاهزية أو بلا غلاف
+             */
+            cover_file_id: string | null;
+            /**
+             * Format: uuid
+             * @description النسخة المُنتَجة (`produced`، ADR 0104) التي صارت إليها المسودة بالاعتماد
+             */
+            produced_file_id: string | null;
+            /** @description مدة الناتج حين تجهز */
+            output_duration_ms: number | null;
+            loudness: components["schemas"]["ProductionLoudness"] | null;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /**
+             * Format: date-time
+             * @description متى جهزت أو فشلت
+             */
+            completed_at: string | null;
+            edl_summary: components["schemas"]["ProductionEdlSummary"];
+        };
+        ProductionEdl: components["schemas"]["production-edl"];
+        ProductionDraftDetail: components["schemas"]["ProductionDraft"] & {
+            edl: components["schemas"]["production-edl"];
+        };
+        /** @description الفهم الآلي لأصل المادة المرئي المتحقق: `pending` لم يكتمل بعد. `transcript`: `ready` فُرّغ، و`no_audio` لا صوت، و`failed` فشل، و`disabled` التفريغ مطفأ فالمسودات من مستوى الصوت بلا ترجمة. `shots`: `ready` كُشفت اللقطات وجودتها (شرط المسودة)، و`failed` فشل كشفها */
+        ProductionUnderstanding: {
+            /** @enum {string} */
+            transcript: "ready" | "no_audio" | "failed" | "disabled" | "pending";
+            /** @enum {string} */
+            shots: "ready" | "failed" | "pending";
+        };
+        ProductionDraftPage: {
+            items: components["schemas"]["ProductionDraft"][];
+            /** @description `null` حين لا أصل مرئيًا متحققًا للمادة */
+            understanding: components["schemas"]["ProductionUnderstanding"] | null;
         };
         /**
          * @description «أُسندت» ← «أقرّ الاستلام» ← «قيد العمل» ← «سُلّمت»، أو «أُعيدت» من أيٍّ منها قبل التسليم (ADR 0096). مستقلة عن الحالات الثلاث للمادة ولا تحلّ محل أيٍّ منها.
@@ -5394,6 +5907,241 @@ export interface components {
             /** @description يُمرَّر في `after` للصفحة التالية */
             next_after: string | null;
         };
+        /** Format: uuid */
+        uuid: string;
+        ms: number;
+        /** @description أرقام اللقطات (index في shots.json) التي يمسّها المدى */
+        shotIndexes: number[];
+        nullableIndex: number | null;
+        ptsUs: number;
+        /** Format: uuid */
+        nullableUuid: string | null;
+        nullableSha256: string | null;
+        sha256: string;
+        /** @description جزء من الناتج: warning_card بطاقة التحذير، intro المقدمة، body المتن (مدته output.body_ms فلا مدة له هنا)، outro الخاتمة */
+        productionEdlPart: {
+            /** @enum {unknown} */
+            kind: "warning_card" | "intro" | "body" | "outro";
+            duration_ms?: number;
+        };
+        productionEdlClip: {
+            index: number;
+            source_file_id: components["schemas"]["uuid"];
+            in_ms: components["schemas"]["ms"];
+            out_ms: number;
+            at_ms: components["schemas"]["ms"];
+            /**
+             * @description soundbite «مقتطف صوتي» بصوته كاملًا، وb_roll «لقطة تغطية»
+             * @enum {unknown}
+             */
+            role: "soundbite" | "b_roll";
+            /** @description soundbite_whole مقتطف كامل عند حدود الكلمات، voiced_range مدى صوتي كامل (audio_energy)، shortest_soundbite أقصر مقتطف حين لم يتسع غيره، best_remaining_shot أفضل لقطة متبقية بالحدة والثبات والتعريض، chronological بترتيب التصوير، merged دُمج مقطعان بينهما أقل من 300 ms */
+            reasons: ("soundbite_whole" | "voiced_range" | "shortest_soundbite" | "best_remaining_shot" | "chronological" | "merged")[];
+            /** @description حدود المقتطف بأرقام المقاطع والكلمات في transcript.json (بعد حذف الفارغة)، وعدد كلماته؛ لا نص */
+            speech?: {
+                segment_from: number;
+                word_from: number;
+                segment_to: number;
+                word_to: number;
+                words: number;
+            };
+            shots: components["schemas"]["shotIndexes"];
+            /** @description ملاحظة الجودة على المقتطف المُبقى رغم علَم (null = مجهول، أي shots.json v1) */
+            quality?: {
+                shaky: boolean | null;
+                blurry: boolean | null;
+                /** @enum {string|null} */
+                exposure: "ok" | "under" | "over" | "black" | "white" | null;
+            };
+            /** @description درجة الاختيار بقواعد التجميع (للتفسير، لا مقياس جودة) */
+            score?: number;
+        };
+        productionEdlExclusion: {
+            source_file_id: components["schemas"]["uuid"];
+            in_ms: components["schemas"]["ms"];
+            out_ms: number;
+            /**
+             * @description silence صمت بين كلمتين أطول من 0.7 ث، shaky اهتزاز، blurry ضبابية، overexposed تعريض زائد أو إطارات بيضاء، underexposed تعريض ناقص أو إطارات سوداء، repeated_shot لقطة مكررة، repeated_take إعادة للعبارة نفسها (يبقى الأخير)، false_start بداية متعثرة، too_short أقصر من حدّ القاعدة، poor_visual مقتطف نصفه أو أكثر في لقطات سوداء أو بيضاء أو بعلَمين، over_budget خارج المدة المستهدفة
+             * @enum {unknown}
+             */
+            reason: "silence" | "shaky" | "blurry" | "overexposed" | "underexposed" | "repeated_shot" | "repeated_take" | "false_start" | "too_short" | "poor_visual" | "over_budget";
+            /** @description مع repeated_shot وحده: اللقطة السابقة التي تكررها */
+            duplicate_of_shot?: number;
+            shots?: components["schemas"]["shotIndexes"];
+        };
+        productionEdlCover: {
+            source_file_id: components["schemas"]["uuid"];
+            /** @description على خط زمن الأصل */
+            at_ms: components["schemas"]["ms"];
+            shot_index: components["schemas"]["nullableIndex"];
+            /** @description sharpest_well_exposed أعلى حدة بتعريض سليم بين لقطات المقاطع المختارة (التغطية أولًا)، first_selected_shot وسط أول لقطة مختارة حين لا قياس للحدة */
+            reasons: ("sharpest_well_exposed" | "first_selected_shot")[];
+        } | null;
+        /**
+         * ProductionEdl
+         * @description قائمة قرارات القص (EDL) للمسودة الآلية (ADR 0127): ما اختاره التجميع بالقواعد من أصل المادة المتحقق، وأين يقع في الناتج، ولماذا، وما استبعده ولماذا. يكتبها الخادم مع المسودة ويعرضها للمنتج كما هي، ويبني منها عامل الوسائط الفيديو. لا نص كلام فيها ولا عنوان ولا مكان ولا اسم: أرقام ومعرّفات ورموز مغلقة وحدها، فنص الترجمة المحروقة لا يُخزَّن هنا بل يُحسب عند قراءة العامل للمهمة (MediaProductionJob.captions). الأزمنة بالملّي ثانية: in_ms وout_ms على خط زمن الأصل (الصفر = source_start_pts_us، كما في timeline.json)، وat_ms على خط زمن الناتج كاملًا (بطاقة التحذير والمقدمة محسوبتان). مسودة دائمًا ومحلية دائمًا.
+         */
+        "production-edl": {
+            /** @constant */
+            format_version: 1;
+            /** @description إصدار قواعد التجميع التي أنتجتها (assembly-v1 في الإصدار الأول)؛ الإدخال نفسه بالقواعد نفسها يعطي القائمة نفسها بايتًا ببايت */
+            rules_version: string;
+            /** @constant */
+            status: "draft";
+            /**
+             * @description التجميع والإنتاج على خوادمنا وحدها؛ لا مزوّد خارجي في أي خطوة
+             * @constant
+             */
+            route: "local";
+            /**
+             * @description news_report «تقرير إخباري» 16:9 من 60 إلى 120 ث، وvertical_story «قصة عمودية» 9:16 من 30 إلى 60 ث بقص من الوسط وترجمة عربية محروقة
+             * @enum {unknown}
+             */
+            template: "news_report" | "vertical_story";
+            /**
+             * @description يتبع القالب: news_report أفقي 16:9، وvertical_story عمودي 9:16
+             * @enum {unknown}
+             */
+            aspect: "horizontal" | "vertical";
+            /** @description المدة المستهدفة للفيديو كله بمقدمته وخاتمته وبطاقة التحذير إن وُجدت: 60–120 ث لـ news_report و30–60 ث لـ vertical_story */
+            target_duration_ms: number;
+            source_start_pts_us: components["schemas"]["ptsUs"];
+            /**
+             * @description من أين جاءت المقتطفات الصوتية: transcript من التفريغ بحدود الكلمات، أو audio_energy من مديات الصوت في shots.json (activity) حين لا تفريغ (التفريغ مطفأ أو بلا صوت). مع audio_energy لا ترجمة محروقة ولا حدود كلمات (قرار المنسّق، ADR 0127)
+             * @enum {unknown}
+             */
+            speech_source: "transcript" | "audio_energy";
+            /** @description المدخلات بمعرّفاتها وبصماتها كما سُجّلت مشتقاتٍ، فيُعرف أيّ ملفين قرأهما التجميع */
+            inputs: {
+                source_file_id: components["schemas"]["uuid"];
+                source_duration_ms: number;
+                transcript_file_id: components["schemas"]["nullableUuid"];
+                transcript_sha256: components["schemas"]["nullableSha256"];
+                shots_file_id: components["schemas"]["uuid"];
+                shots_sha256: components["schemas"]["sha256"];
+            };
+            output: {
+                /** @description مدة الناتج كله كما خطّط لها التجميع */
+                duration_ms: number;
+                /** @description مجموع مدد المقاطع (المتن) */
+                body_ms: number;
+                /** @description ترتيب أجزاء الناتج: بطاقة التحذير (إن وُجدت) ثم المقدمة ثم المتن ثم الخاتمة */
+                sequence: components["schemas"]["productionEdlPart"][];
+            };
+            /** @description المقاطع المختارة بترتيبها في الناتج، وهو ترتيب التصوير. فارغة حين لا يبقى شيء صالح بعد الاستبعاد (المسودة failed بسبب no_usable_footage) */
+            clips: components["schemas"]["productionEdlClip"][];
+            /** @description ما استُبعد من الأصل بسببه؛ المديات المتجاورة بالسبب نفسه تُدمج */
+            excluded: components["schemas"]["productionEdlExclusion"][];
+            overlays: {
+                logo: boolean;
+                /** @description الشريط السفلي: عنوان المادة كما كتبه الإنسان (لا عنوان آليًا أبدًا) والمكان من المحافظة والمنطقة إن وُجد */
+                lower_third: {
+                    at_ms: components["schemas"]["ms"];
+                    duration_ms: number;
+                    /** @constant */
+                    title: "from_material";
+                    location: boolean;
+                };
+                /** @description ترجمة محروقة في قصة عمودية من التفريغ وحده؛ لا ترجمة في تقرير إخباري ولا مع audio_energy */
+                captions: {
+                    burned_in: boolean;
+                    /** @enum {unknown} */
+                    source: "transcript" | null;
+                };
+                /** @description تبدأ المسودة ببطاقة تحذير (مادة موسومة بالحساسية، بطلب صريح وحده) */
+                warning_card: boolean;
+            };
+            /** @description لقطة الغلاف من مقطع مختار؛ null حين لا مقطع */
+            cover: components["schemas"]["productionEdlCover"];
+            finishing: {
+                /**
+                 * @description هدف الجهارة للقالبين في الإصدار الأول (ADR 0127)؛ تغييره لقالب بعينه تغيير في العقد
+                 * @constant
+                 */
+                loudness_target_lufs: -14;
+                /** @constant */
+                true_peak_max_dbtp: -1;
+                /**
+                 * @description normalize_only: تسوية النطاق والمصفوفة إلى BT.709 وحدها (الإصدار الأول). conservative: تصحيح محافظ لا يُفعَّل إلا بعد قياس يثبت أنه لا يضر
+                 * @enum {unknown}
+                 */
+                color: "normalize_only" | "conservative";
+            };
+            /** @description ملاحظات مرمّزة للمنتج: short_source الناتج أقصر من حدّ القالب الأدنى (لا حشو ولا تكرار)، no_speech لا مقتطف صوتي صالح فالمتن لقطات تغطية، no_shot_boundaries لا حدود لقطات فعومل الأصل لقطة واحدة، soundbite_over_body لم يتسع مقتطف للمتن فأُخذ أقصرها (≤ 1.25 من المتن)، quality_unknown لا قياسات جودة v2 (shots.json v1) فعوملت المجهولة سليمة، no_audio_signal لا تفريغ ولا قياس للصوت (لا activity ولا silences) فالمتن لقطات تغطية */
+            notes: ("short_source" | "no_speech" | "no_shot_boundaries" | "soundbite_over_body" | "quality_unknown" | "no_audio_signal")[];
+            $defs: {
+                /** Format: uuid */
+                uuid: string;
+                /** Format: uuid */
+                nullableUuid: string | null;
+                sha256: string;
+                nullableSha256: string | null;
+                ms: number;
+                ptsUs: number;
+                nullableIndex: number | null;
+                /** @description أرقام اللقطات (index في shots.json) التي يمسّها المدى */
+                shotIndexes: number[];
+                /** @description جزء من الناتج: warning_card بطاقة التحذير، intro المقدمة، body المتن (مدته output.body_ms فلا مدة له هنا)، outro الخاتمة */
+                productionEdlPart: {
+                    /** @enum {unknown} */
+                    kind: "warning_card" | "intro" | "body" | "outro";
+                    duration_ms?: number;
+                };
+                productionEdlClip: {
+                    index: number;
+                    source_file_id: components["schemas"]["uuid"];
+                    in_ms: components["schemas"]["ms"];
+                    out_ms: number;
+                    at_ms: components["schemas"]["ms"];
+                    /**
+                     * @description soundbite «مقتطف صوتي» بصوته كاملًا، وb_roll «لقطة تغطية»
+                     * @enum {unknown}
+                     */
+                    role: "soundbite" | "b_roll";
+                    /** @description soundbite_whole مقتطف كامل عند حدود الكلمات، voiced_range مدى صوتي كامل (audio_energy)، shortest_soundbite أقصر مقتطف حين لم يتسع غيره، best_remaining_shot أفضل لقطة متبقية بالحدة والثبات والتعريض، chronological بترتيب التصوير، merged دُمج مقطعان بينهما أقل من 300 ms */
+                    reasons: ("soundbite_whole" | "voiced_range" | "shortest_soundbite" | "best_remaining_shot" | "chronological" | "merged")[];
+                    /** @description حدود المقتطف بأرقام المقاطع والكلمات في transcript.json (بعد حذف الفارغة)، وعدد كلماته؛ لا نص */
+                    speech?: {
+                        segment_from: number;
+                        word_from: number;
+                        segment_to: number;
+                        word_to: number;
+                        words: number;
+                    };
+                    shots: components["schemas"]["shotIndexes"];
+                    /** @description ملاحظة الجودة على المقتطف المُبقى رغم علَم (null = مجهول، أي shots.json v1) */
+                    quality?: {
+                        shaky: boolean | null;
+                        blurry: boolean | null;
+                        /** @enum {string|null} */
+                        exposure: "ok" | "under" | "over" | "black" | "white" | null;
+                    };
+                    /** @description درجة الاختيار بقواعد التجميع (للتفسير، لا مقياس جودة) */
+                    score?: number;
+                };
+                productionEdlExclusion: {
+                    source_file_id: components["schemas"]["uuid"];
+                    in_ms: components["schemas"]["ms"];
+                    out_ms: number;
+                    /**
+                     * @description silence صمت بين كلمتين أطول من 0.7 ث، shaky اهتزاز، blurry ضبابية، overexposed تعريض زائد أو إطارات بيضاء، underexposed تعريض ناقص أو إطارات سوداء، repeated_shot لقطة مكررة، repeated_take إعادة للعبارة نفسها (يبقى الأخير)، false_start بداية متعثرة، too_short أقصر من حدّ القاعدة، poor_visual مقتطف نصفه أو أكثر في لقطات سوداء أو بيضاء أو بعلَمين، over_budget خارج المدة المستهدفة
+                     * @enum {unknown}
+                     */
+                    reason: "silence" | "shaky" | "blurry" | "overexposed" | "underexposed" | "repeated_shot" | "repeated_take" | "false_start" | "too_short" | "poor_visual" | "over_budget";
+                    /** @description مع repeated_shot وحده: اللقطة السابقة التي تكررها */
+                    duplicate_of_shot?: number;
+                    shots?: components["schemas"]["shotIndexes"];
+                };
+                productionEdlCover: {
+                    source_file_id: components["schemas"]["uuid"];
+                    /** @description على خط زمن الأصل */
+                    at_ms: components["schemas"]["ms"];
+                    shot_index: components["schemas"]["nullableIndex"];
+                    /** @description sharpest_well_exposed أعلى حدة بتعريض سليم بين لقطات المقاطع المختارة (التغطية أولًا)، first_selected_shot وسط أول لقطة مختارة حين لا قياس للحدة */
+                    reasons: ("sharpest_well_exposed" | "first_selected_shot")[];
+                } | null;
+            };
+        } & (unknown & unknown & unknown & unknown);
         fieldKey: string;
         localized: {
             ar: string;
@@ -5629,12 +6377,8 @@ export interface components {
                 }[];
             }[];
         };
-        /** Format: uuid */
-        uuid: string;
         /** @enum {string} */
         priority: "urgent" | "important" | "normal";
-        /** Format: uuid */
-        nullableUuid: string | null;
         /** @enum {string} */
         organizationStatus: "pending_verification" | "active" | "suspended" | "rejected";
         /**
@@ -5645,7 +6389,7 @@ export interface components {
             /** @description تسلسلي متزايد (رقم الصف في جدول Outbox) بصيغة نصية؛ يُستخدم مؤشرًا في `after` */
             id: string;
             /** @enum {string} */
-            type: "material.created" | "material.urgent_received" | "material.updated" | "material.version_created" | "material.technical_transition" | "material.editorial_transition" | "material.rights_transition" | "material.acknowledged" | "material.change_requested" | "material.accepted_for_production" | "material.reserved" | "material.released" | "material.contributors_set" | "material.published" | "material.rejected" | "material.accepted" | "material.resubmitted" | "upload.started" | "upload.progress" | "upload.proxy_received" | "upload.original_received" | "upload.verified" | "upload.deduplicated" | "upload.failed" | "form.published" | "ai.draft_ready" | "notification.escalated" | "auth.recovery_requested" | "auth.recovery_approved" | "user.status_changed" | "auth.recovery_completed" | "export.requested" | "setting.changed" | "catalog.listing_changed" | "license.delivery_requested" | "order.status_changed" | "license.issued" | "license.revoked" | "payout.status_changed" | "render.requested" | "render.started" | "render.completed" | "render.failed" | "assignment.created" | "assignment.state_changed" | "tag.suggestions_changed" | "tag.rewritten" | "platform_settings.changed" | "user.roles_changed" | "buyer_organization.status_changed" | "auth.passkey_added" | "auth.passkey_revoked" | "auth.recovery_codes_generated" | "permission.granted";
+            type: "material.created" | "material.urgent_received" | "material.updated" | "material.version_created" | "material.technical_transition" | "material.editorial_transition" | "material.rights_transition" | "material.acknowledged" | "material.change_requested" | "material.accepted_for_production" | "material.reserved" | "material.released" | "material.contributors_set" | "material.published" | "material.rejected" | "material.accepted" | "material.resubmitted" | "upload.started" | "upload.progress" | "upload.proxy_received" | "upload.original_received" | "upload.verified" | "upload.deduplicated" | "upload.failed" | "form.published" | "ai.draft_ready" | "notification.escalated" | "auth.recovery_requested" | "auth.recovery_approved" | "user.status_changed" | "auth.recovery_completed" | "export.requested" | "setting.changed" | "catalog.listing_changed" | "license.delivery_requested" | "order.status_changed" | "license.issued" | "license.revoked" | "payout.status_changed" | "render.requested" | "render.started" | "render.completed" | "render.failed" | "assignment.created" | "assignment.state_changed" | "tag.suggestions_changed" | "tag.rewritten" | "platform_settings.changed" | "user.roles_changed" | "buyer_organization.status_changed" | "auth.passkey_added" | "auth.passkey_revoked" | "auth.recovery_codes_generated" | "permission.granted" | "production.requested" | "production.started" | "production.completed" | "production.failed" | "production.decided";
             /** @enum {string} */
             aggregate_type: "material" | "upload" | "notification" | "form" | "user" | "listing" | "license" | "order" | "payout" | "organization";
             /** Format: uuid */
@@ -5686,7 +6430,7 @@ export interface components {
                 /** @enum {string} */
                 organizationStatus: "pending_verification" | "active" | "suspended" | "rejected";
             };
-        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
     };
     responses: {
         /** @description طلب غير صالح (معاملات استعلام أو مؤشر غير مفهوم) */
@@ -5813,6 +6557,8 @@ export interface components {
         LicenseId: string;
         /** @description معرّف نسخة القالب (`MaterialRender.id`) */
         RenderId: string;
+        /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+        ProductionId: string;
         /** @description معرّف المهمة (`MaterialAssignment.id`) */
         AssignmentId: string;
         /** @description معرّف المادة */
@@ -7215,6 +7961,135 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    listMaterialProductionDrafts: {
+        parameters: {
+            query?: {
+                /** @description الحد الأقصى للمسودات المعادة، الأحدث أولًا */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description معرّف المادة */
+                id: components["parameters"]["MaterialId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description المسودات وحالة الفهم */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionDraftPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestMaterialProductionDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على `/auth/*`: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description معرّف المادة */
+                id: components["parameters"]["MaterialId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductionDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description سُجّل الطلب */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionDraft"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getMaterialProductionDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المادة */
+                id: components["parameters"]["MaterialId"];
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description المسودة */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionDraftDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    decideMaterialProductionDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description مفتاح منع التكرار؛ يولّده العميل مرة واحدة لكل عملية ويعيد استخدامه عند إعادة المحاولة. انظر «القواعد الحاكمة». غير مقبول على `/auth/*`: استجابات الهوية تحمل رموزًا ولا تُحفظ في جدول المفاتيح أبدًا. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description معرّف المادة */
+                id: components["parameters"]["MaterialId"];
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductionDecision"];
+            };
+        };
+        responses: {
+            /** @description المسودة بعد القرار */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionDraftDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     listMaterialDuplicates: {
         parameters: {
             query?: {
@@ -8057,6 +8932,35 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    mediaPostUnderstanding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description الأصل المرئي المتحقق */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaUnderstanding"];
+            };
+        };
+        responses: {
+            /** @description سُجّلت */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            410: components["responses"]["MediaResourceGone"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     mediaGetRender: {
         parameters: {
             query?: never;
@@ -8128,6 +9032,115 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            410: components["responses"]["MediaResourceGone"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    mediaGetProduction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description المهمة */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaProductionJob"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            410: components["responses"]["MediaResourceGone"];
+        };
+    };
+    mediaPostProductionStart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description التقطها العامل (`rendering`) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            410: components["responses"]["MediaResourceGone"];
+        };
+    };
+    mediaPostProductionFailure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaProductionFailure"];
+            };
+        };
+        responses: {
+            /** @description سُجّل الفشل */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            410: components["responses"]["MediaResourceGone"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    mediaPostProductionCompletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description معرّف المسودة الآلية (`ProductionDraft.id`) */
+                production_id: components["parameters"]["ProductionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaProductionCompletion"];
+            };
+        };
+        responses: {
+            /** @description الملفان المسجلان */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaProductionCompleted"];
+                };
             };
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];

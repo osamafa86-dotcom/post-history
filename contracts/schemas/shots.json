@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://post-history/contracts/schemas/shots.json",
+  "title": "Shots",
+  "description": "حدود اللقطات وجودتها كما يكتبها عامل الذكاء الاصطناعي من النسخة الخفيفة (ADR 0020، 0065) مشتقًّا shots (ADR 0127). أرقام وحدود فقط، بلا صورة ولا نص كلام: ربط اللقطة بالكلام بأرقام مقاطع transcript.json. الأزمنة بالثواني على خط زمن الأصل (الصفر = start_pts_us للأصل). v1 صيغة العامل قبل ADR 0127، وv2 تضيف قياسات الحدة والتعريض ومستوى الصوت ومديات النشاط الصوتي؛ القياس الغائب مجهول ويُعامل سليمًا. مسودة دائمًا ومحلية دائمًا.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "status", "route", "source", "detector", "shots"],
+  "properties": {
+    "format_version": { "enum": [1, 2] },
+    "status": { "const": "draft" },
+    "route": { "const": "local" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file_id", "from"],
+      "properties": {
+        "file_id": { "type": "string", "format": "uuid", "description": "الأصل" },
+        "from": { "const": "proxy-480p.mp4" }
+      }
+    },
+    "detector": {
+      "description": "الكاشف وإعداداته وإحصاءاته كما يكتبها العامل؛ للتتبّع وحده، ومفاتيحه مفتوحة",
+      "type": "object",
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 64 } }
+    },
+    "shots": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/shot" }
+    },
+    "silences": {
+      "description": "مديات الصمت (مستوى نافذة 50 ms تحت عتبة ADR 0065 لمدة لا تقل عن حدّها)؛ تغيب حين لم يجرِ تقييم الجودة",
+      "type": "array",
+      "items": { "$ref": "#/$defs/range" }
+    },
+    "activity": {
+      "description": "v2: مديات الصوت المنطوق، مدخل التجميع حين لا تفريغ (speech_source = audio_energy). مدى = نوافذ 50 ms مستواها أعلى من أرضية ضجيج المقطع (المئين العاشر) بـ 12 dB على الأقل وليس أدنى من −50 dBFS، تُدمج فجواتها التي لا تزيد على 700 ms، ولا يقل المدى عن 300 ms. أرقام وحدها، وتغيب حين لا صوت في المقطع",
+      "type": "array",
+      "items": { "$ref": "#/$defs/activity" }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "type": "object", "properties": { "format_version": { "const": 1 } }, "required": ["format_version"] },
+      "then": {
+        "type": "object",
+        "not": { "type": "object", "required": ["activity"] },
+        "properties": {
+          "shots": { "type": "array", "items": { "type": "object", "properties": { "quality": { "$ref": "#/$defs/qualityV1Only" } } } }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "seconds": { "type": "number" },
+    "dbfs": { "type": ["number", "null"], "minimum": -200, "maximum": 0 },
+    "ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": { "start": { "$ref": "#/$defs/seconds" }, "end": { "$ref": "#/$defs/seconds" } }
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "rms_dbfs"],
+      "properties": {
+        "start": { "$ref": "#/$defs/seconds" },
+        "end": { "$ref": "#/$defs/seconds" },
+        "rms_dbfs": { "type": "number", "minimum": -200, "maximum": 0, "description": "جذر متوسط مربع المستوى على المدى" }
+      }
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "start", "end", "duration"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "start": { "$ref": "#/$defs/seconds" },
+        "end": { "$ref": "#/$defs/seconds" },
+        "duration": { "type": "number", "minimum": 0 },
+        "speech_segments": {
+          "description": "أرقام مقاطع transcript.json التي يقع نصف مدتها على الأقل داخل اللقطة؛ تغيب حين لا تفريغ",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "quality": { "$ref": "#/$defs/quality" }
+      }
+    },
+    "quality": {
+      "description": "أعلام الجودة وقياساتها للقطة؛ تغيب حين لم يجرِ التقييم أو فشل. العتبات في ADR 0065 وملحقاته",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shake_px", "shaky", "silent_ratio", "duplicate_of"],
+      "properties": {
+        "shake_px": { "type": "number", "minimum": 0, "description": "جذر متوسط مربع الإزاحة بعد طرح التحريك المقصود، بالبكسل على عرض 256" },
+        "shaky": { "type": "boolean" },
+        "silent_ratio": { "$ref": "#/$defs/ratio" },
+        "duplicate_of": { "type": ["integer", "null"], "minimum": 0, "description": "أول لقطة سابقة تكررها هذه" },
+        "sharpness": { "type": "number", "minimum": 0, "description": "v2: تباين لابلاسيان على عرض 256، الوسيط على الإطارات المأخوذة" },
+        "blurry": { "type": "boolean", "description": "v2" },
+        "luma_mean": { "type": "number", "minimum": 0, "maximum": 255, "description": "v2: متوسط الإضاءة 8 بت" },
+        "clip_low": { "$ref": "#/$defs/ratio", "description": "v2: نسبة البكسلات عند الأسود" },
+        "clip_high": { "$ref": "#/$defs/ratio", "description": "v2: نسبة البكسلات عند الأبيض" },
+        "exposure": { "enum": ["ok", "under", "over", "black", "white"], "description": "v2" },
+        "audio_rms_dbfs": { "$ref": "#/$defs/dbfs", "description": "v2: مستوى الصوت في اللقطة؛ null أو غائب حين لا صوت" },
+        "audio_peak_dbfs": { "$ref": "#/$defs/dbfs", "description": "v2: ذروة الصوت في اللقطة؛ null أو غائب حين لا صوت" }
+      }
+    },
+    "qualityV1Only": {
+      "type": "object",
+      "not": {
+        "anyOf": [
+          { "type": "object", "required": ["sharpness"] }, { "type": "object", "required": ["blurry"] }, { "type": "object", "required": ["luma_mean"] }, { "type": "object", "required": ["clip_low"] },
+          { "type": "object", "required": ["clip_high"] }, { "type": "object", "required": ["exposure"] }, { "type": "object", "required": ["audio_rms_dbfs"] }, { "type": "object", "required": ["audio_peak_dbfs"] }
+        ]
+      }
+    }
+  }
+}

@@ -74,6 +74,9 @@ public struct ModelError: Sendable, Codable, Hashable {
         case passkeyExists = "passkey_exists"
         case passkeyLimitReached = "passkey_limit_reached"
         case listingConditionsUnmet = "listing_conditions_unmet"
+        case productionNotAllowed = "production_not_allowed"
+        case productionLimitReached = "production_limit_reached"
+        case productionStateConflict = "production_state_conflict"
         case internalError = "internal_error"
         case unknownDefaultOpenApi = "unknown_default_open_api"
     }

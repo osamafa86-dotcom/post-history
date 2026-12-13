@@ -59,9 +59,9 @@ const gone = () => new ApiError(410, 'media_resource_gone', 'The upload session 
 const renderGone = () => new ApiError(410, 'media_resource_gone', 'The render does not exist.');
 const renderConflict = (state: string) => new ApiError(409, 'upload_state_conflict', `The render is ${state}.`);
 
-// فرادة (المصدر، النوع) لكل مشتق عدا حزمة التسليم (لكل ترخيص) ونسخة القالب (لكل طلب، material_renders.file_id)؛
-// الشرط حرفيًا شرط الفهرس الجزئي (ترحيل 038) فيستدلّه Postgres
-const DERIVED_KIND_UNIQUE = sql`derived_from_id IS NOT NULL AND kind NOT IN ('delivery', 'circulated_render')`;
+// فرادة (المصدر، النوع) لكل مشتق عدا حزمة التسليم (لكل ترخيص) ونسخة القالب (لكل طلب، material_renders.file_id) والمسودة
+// الآلية وغلافها (لكل مسودة، production_drafts)؛ الشرط حرفيًا شرط الفهرس الجزئي (ترحيل 057) فيستدلّه Postgres
+const DERIVED_KIND_UNIQUE = sql`derived_from_id IS NOT NULL AND kind NOT IN ('delivery', 'circulated_render', 'production_draft', 'production_cover')`;
 
 /**
  * جانب الخادم من واجهة عامل الوسائط (ADR 0006). الخادم يبقى الكاتب الوحيد: العامل يبلّغ ما حسبه، والخادم يتحقق

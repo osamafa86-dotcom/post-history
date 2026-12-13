@@ -1,0 +1,16 @@
+{
+  "detector": { "analysis_width": 256, "average_rate": 30.0, "frames": 300, "min_shot_s": 0.5, "name": "pyscenedetect-content", "threshold": 27.0 },
+  "format_version": 2,
+  "route": "local",
+  "shots": [
+    {
+      "duration": 10.0, "end": 10.0, "index": 0, "start": 0.0,
+      "quality": {
+        "audio_peak_dbfs": null, "audio_rms_dbfs": null, "blurry": false, "clip_high": 0.0, "clip_low": 0.97, "duplicate_of": null,
+        "exposure": "black", "luma_mean": 2.1, "shake_px": 0.0, "shaky": false, "sharpness": 0.4, "silent_ratio": 0.0
+      }
+    }
+  ],
+  "source": { "file_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "from": "proxy-480p.mp4" },
+  "status": "draft"
+}
