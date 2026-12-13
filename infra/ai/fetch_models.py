@@ -17,6 +17,9 @@ import sys
 import urllib.request
 
 CHUNK = 1 << 20
+# ما كُتب يُدفع إلى القرص ويُخرج من ذاكرة الصفحات كل 16 MiB: صفحات الملف تُحسب على حد الحاوية (128 MB في المعاينة)، والمتّسخ منها
+# لا يُستعاد قبل كتابته، فتنزيل 1.6 GB بسرعة الشبكة قتلها OOM.
+SYNC_EVERY = 16 << 20
 
 
 def read_lock(path):
@@ -46,8 +49,16 @@ def verified(path, size, sha):
     return os.path.isfile(path) and os.path.getsize(path) == size and file_sha256(path) == sha
 
 
+def release(out):
+    """يدفع ما كُتب إلى القرص ثم يُخرجه من ذاكرة الصفحات."""
+    out.flush()
+    os.fsync(out.fileno())
+    if hasattr(os, "posix_fadvise"):
+        os.posix_fadvise(out.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
 def download(url, part, size, sha):
-    h, got = hashlib.sha256(), 0
+    h, got, synced = hashlib.sha256(), 0, 0
     req = urllib.request.Request(url, headers={"User-Agent": "post-history-ai-models/1"})
     with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as out:
         for block in iter(lambda: resp.read(CHUNK), b""):
@@ -56,6 +67,10 @@ def download(url, part, size, sha):
                 raise ValueError(f"larger than the pinned {size} bytes")
             h.update(block)
             out.write(block)
+            if got - synced >= SYNC_EVERY:
+                release(out)
+                synced = got
+        release(out)
     if got != size:
         raise ValueError(f"{got} bytes, pinned {size}")
     if h.hexdigest() != sha:
