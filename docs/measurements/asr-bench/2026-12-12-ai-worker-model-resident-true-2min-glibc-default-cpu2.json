@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "tool": "asr-bench",
+  "role": "ai",
+  "test_name": "ai-worker-model-resident-true-2min-glibc-default",
+  "started_at": "2026-12-12T23:53:57.319Z",
+  "ended_at": "2026-12-12T23:58:19.546Z",
+  "result": "info",
+  "device": {
+    "platform": "server",
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz, 2 CPU (taskset), CPU only",
+    "os_version": "Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39"
+  },
+  "upload_path": "n/a",
+  "file": {
+    "duration_s": 120,
+    "codec": "h264 854x480 30 fps + aac 48 kHz mono (synthetic, like proxy-480p)"
+  },
+  "provider": "local: faster-whisper faster-whisper-large-v3-turbo (int8, vad silero) + shots and quality v2",
+  "cost_usd": 0,
+  "metrics": {
+    "rss_base_mb": 41.8,
+    "load_at_start_s": 4.06,
+    "rss_idle_loaded_mb": 1768.7,
+    "job1_s": 114.76,
+    "job1_load_s": 0.0,
+    "job1_transcribe_s": 97.13,
+    "rss_idle_after_job1_mb": 1940.6,
+    "job2_s": 141.39,
+    "job2_load_s": 0.0,
+    "job2_transcribe_s": 125.22,
+    "rss_idle_after_job2_mb": 1941.1,
+    "rss_peak_mb": 2233.6,
+    "audio_s": 120,
+    "cpu_threads": 2,
+    "model_resident": true,
+    "malloc_mmap_threshold": "glibc default (dynamic)",
+    "within_2560_mb": true,
+    "network": "none in the measured steps"
+  },
+  "notes": "Two full understanding jobs (transcript, shots, quality v2, registration and report against in-memory fakes) in one process on a 2-minute synthetic clip: espeak-ng Arabic speech from generic sentences over an FFmpeg test pattern. With AI_MODEL_RESIDENT=false the model is built at the start of each job and released after it (references dropped, gc, malloc_trim). glibc default allocator settings (no MALLOC_MMAP_THRESHOLD_), the comparison for the image setting. Memory is the process RSS (VmRSS) and its peak since start (VmHWM), not a cgroup reading; the host page cache holds the weights after the first read, so job 2's load is a warm-cache load. Not run in the hardened container on this host (no Docker)."
+}

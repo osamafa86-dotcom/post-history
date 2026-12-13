@@ -153,3 +153,34 @@ def test_deferral_log_from_the_real_storage_client_names_the_status_not_the_key(
     assert "HTTP 403" in caplog.text
     for secret in (key, MATERIAL, FILE, "derived/"):
         assert secret not in caplog.text
+
+
+def test_flags_default_to_report_off_and_model_resident(monkeypatch):
+    env = {"REDIS_URL": "redis://localhost:6379", "AI_API_URL": "http://localhost:3000", "AI_WORKER_TOKEN": "t" * 40,
+           "S3_ENDPOINT": "http://localhost:9000",
+           "S3_ACCESS_KEY": "k", "S3_SECRET_KEY": "s", "S3_BUCKET_MEDIA": "media"}
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    for k in ("AI_ENABLE_UNDERSTANDING_REPORT", "AI_MODEL_RESIDENT", "AI_ENABLE_TRANSCRIPT", "AI_ENABLE_SHOTS"):
+        monkeypatch.delenv(k, raising=False)
+    cfg = Config.from_env()
+    assert (cfg.report_enabled, cfg.model_resident, cfg.enabled, cfg.shots_enabled) == (False, True, False, False)
+    monkeypatch.setenv("AI_ENABLE_UNDERSTANDING_REPORT", "true")
+    monkeypatch.setenv("AI_MODEL_RESIDENT", "false")
+    cfg = Config.from_env()
+    assert cfg.report_enabled is True and cfg.model_resident is False
+
+
+def test_build_loads_a_resident_model_at_start_and_a_per_job_one_never(monkeypatch, tmp_path: Path):
+    import ai_worker.service as service
+
+    loads = []
+    monkeypatch.setattr(service, "engine_factory", lambda cfg: lambda: loads.append(1) or object())
+    base = dict(redis_url="redis://localhost:1", api_url="http://localhost:3000", token="t" * 40,
+                s3_endpoint="http://localhost:9000",
+                s3_region="auto", s3_access_key="k", s3_secret_key="s", bucket_derived="media", scratch=tmp_path,
+                models_dir=tmp_path, model="m", consumer="c1", enabled=True)
+    svc = service.build(Config(**base, model_resident=True))
+    assert loads == [1] and svc.jobs.engine is not None and svc.jobs.resident
+    svc = service.build(Config(**base, model_resident=False))
+    assert loads == [1] and svc.jobs.engine is None and svc.jobs.engine_factory is not None and not svc.jobs.resident

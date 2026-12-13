@@ -19,7 +19,8 @@ from .captions import Segment
 ANALYSIS_WIDTH = 256
 THRESHOLD = 27.0  # افتراض ContentDetector
 MIN_SHOT_S = 0.5
-FORMAT_VERSION = 1
+# v2 (ADR 0127): قياسات الحدة والتعريض ومستوى الصوت لكل لقطة، ومديات النشاط الصوتي (contracts/schemas/shots.json)
+FORMAT_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -72,8 +73,10 @@ def speech_segments(shot: Shot, segments: list[Segment]) -> list[int]:
 
 def to_json(shots: list[Shot], segments: list[Segment] | None, *, source: dict, stats: dict,
             threshold: float = THRESHOLD, min_shot_s: float = MIN_SHOT_S,
-            quality: tuple[list[dict], list[tuple[float, float]]] | None = None) -> str:
-    """`quality` من `quality.assess`: أعلام كل لقطة ومدى الصمت. غيابه يعني أن التقييم لم يجرِ أو فشل."""
+            quality: tuple | None = None) -> str:
+    """`quality` من `quality.assess`: أعلام كل لقطة، ومدى الصمت، والنشاط الصوتي (`None` حين لا صوت). غيابه يعني أن
+    التقييم لم يجرِ أو فشل: لا `quality` ولا `silences` ولا `activity`، والمجهول يعامله التجميع سليمًا."""
+    voiced = quality[2] if quality is not None and len(quality) > 2 else None
     doc = {
         "format_version": FORMAT_VERSION,
         "status": "draft",
@@ -88,5 +91,6 @@ def to_json(shots: list[Shot], segments: list[Segment] | None, *, source: dict, 
             for i, s in enumerate(shots)
         ],
         **({"silences": [{"start": a, "end": b} for a, b in quality[1]]} if quality is not None else {}),
+        **({"activity": [{"start": a, "end": b, "rms_dbfs": db} for a, b, db in voiced]} if voiced is not None else {}),
     }
     return json.dumps(doc, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n"
