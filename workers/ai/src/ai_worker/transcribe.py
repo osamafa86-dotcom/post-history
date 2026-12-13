@@ -41,6 +41,22 @@ class Transcript:
     transcribe_s: float
 
 
+def _start_us(c) -> int:
+    """صفر خط زمن الأصل: بداية مسار الفيديو (والنسخة الخفيفة تحفظها بـ `-copyts`)، أو بداية الحاوية لملف بلا فيديو."""
+    video = next((s for s in c.streams if s.type == "video"), None)
+    if video is not None and video.start_time is not None and video.time_base is not None:
+        return round(float(video.start_time * video.time_base) * 1e6)
+    return int(c.start_time or 0)
+
+
+def video_timing(path: Path) -> tuple[float, int]:
+    """المدة بالثواني و`start_pts_us` بلا حاجة إلى صوت: توقيت المشتقات حين لا تفريغ (مطفأ أو أصل بلا صوت)."""
+    import av
+
+    with av.open(str(path), metadata_errors="ignore") as c:
+        return (c.duration or 0) / 1e6, _start_us(c)
+
+
 def media_timing(path: Path) -> MediaTiming:
     import av
 
@@ -48,11 +64,7 @@ def media_timing(path: Path) -> MediaTiming:
         audio = next((s for s in c.streams if s.type == "audio"), None)
         if audio is None:
             raise NoAudioError("no audio stream")
-        video = next((s for s in c.streams if s.type == "video"), None)
-        if video is not None and video.start_time is not None and video.time_base is not None:
-            start_us = round(float(video.start_time * video.time_base) * 1e6)
-        else:
-            start_us = int(c.start_time or 0)
+        start_us = _start_us(c)
         audio_start_s = start_us / 1e6
         for frame in c.decode(audio):
             if frame.time is not None:

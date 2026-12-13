@@ -8,7 +8,7 @@ from pathlib import Path
 from ai_worker.api import ApiRejected
 from ai_worker.captions import Segment, Word
 from ai_worker.storage import ObjectMissing
-from ai_worker.transcribe import MediaTiming, Transcript
+from ai_worker.transcribe import MediaTiming, NoAudioError, Transcript
 
 MATERIAL = "a0000000-0000-4000-8000-000000000001"
 FILE = "f0000000-0000-4000-8000-000000000001"
@@ -51,12 +51,21 @@ class FakeStorage:
 
 
 class FakeApi:
-    """Mimics POST /internal/media/files/{id}/derivatives: path rule, idempotent replay, 409 on a different file."""
+    """Mimics POST /internal/media/files/{id}/derivatives (path rule, idempotent replay, 409 on a different file) and
+    POST /internal/media/files/{id}/understanding (records each report, or raises `report_error`)."""
 
-    def __init__(self, reject_kinds: tuple[str, ...] = ()) -> None:
+    def __init__(self, reject_kinds: tuple[str, ...] = (), report_error: Exception | None = None) -> None:
         self.reject_kinds = reject_kinds
+        self.report_error = report_error
         self.derivatives: dict[tuple[str, str], dict] = {}
+        self.reports: list[tuple[str, dict]] = []
         self.calls = 0
+
+    def report_understanding(self, file_id: str, body: dict) -> None:
+        if self.report_error is not None:
+            raise self.report_error
+        assert set(body) == {"transcript", "shots"}
+        self.reports.append((file_id, body))
 
     def add_derivative(self, file_id: str, body: dict) -> dict:
         self.calls += 1
@@ -72,8 +81,9 @@ class FakeApi:
 class FakeEngine:
     describe = {"name": "fake", "vad": "none"}
 
-    def __init__(self, segments: list[Segment] | None = None, start_pts_us: int = 0) -> None:
+    def __init__(self, segments: list[Segment] | None = None, start_pts_us: int = 0, no_audio: bool = False) -> None:
         self.calls = 0
+        self.no_audio = no_audio
         self.start_pts_us = start_pts_us
         self.segments = segments if segments is not None else [
             Segment(0.0, 4.0, " وصل الوفد إلى غزة",
@@ -84,6 +94,8 @@ class FakeEngine:
     def transcribe(self, path: Path) -> Transcript:
         assert path.exists()
         self.calls += 1
+        if self.no_audio:
+            raise NoAudioError("no audio stream")
         return Transcript(self.segments, MediaTiming(duration_s=12.5, start_pts_us=self.start_pts_us,
                                                      audio_offset_s=0.0), decode_s=0.1, transcribe_s=0.2)
 

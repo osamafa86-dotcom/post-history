@@ -13,9 +13,14 @@
    - `transcript.json`: مسودة بالمقاطع والكلمات وطوابعها، و`route: local`، وبصمة الأوزان.
    - `transcript.vtt`: WebVTT عربي، كل سطر يبدأ بـ RLM، وكل عبارة تبدأ من أول كلمة فيها.
 4. **التسجيل:** `POST /internal/media/files/{file_id}/derivatives` بنوعي `transcript` و`captions`.
-5. **اللقطات (`AI_ENABLE_SHOTS`):**
-   - `shots.json` في المسار نفسه، بحدود اللقطات على خط زمن الأصل وأرقام مقاطع التفريغ في كل لقطة، بلا نص.
-   - غير مانع، ولا يُسجَّل في الخادم بعد (ملحق ADR 0020).
+5. **اللقطات وجودتها (`AI_ENABLE_SHOTS`، للأصل وحده):**
+   - `shots.json` v2 (`contracts/schemas/shots.json`) في المسار نفسه: حدود اللقطات على خط زمن الأصل وأرقام مقاطع التفريغ
+     في كل لقطة، والجودة (الاهتزاز والصمت والتكرار، والحدة والتعريض ومستوى الصوت)، ومديات النشاط الصوتي، بلا نص.
+   - `shot_list.json` (ADR 0026). يُسجَّلان مشتقين `shots` و`shot_list`؛ وإعادة التسليم تعيد استعمالهما إن كانا بالصيغة الحالية.
+   - الأصل بلا صوت تُكشف لقطاته أيضًا، والتفريغ المطفأ لا يمنعها. غير مانع: فشلها `shots: failed` في البلاغ.
+6. **البلاغ (`AI_ENABLE_UNDERSTANDING_REPORT`):** `POST /internal/media/files/{file_id}/understanding` بـ
+   `{transcript: ready|no_audio|disabled, shots: ready|failed}`، بعد اللقطات وحدها (فلا بلاغ بلا `AI_ENABLE_SHOTS`). الخادم يكتب
+   `ai.draft_ready` ويبني المسودة الآلية (ADR 0127). يبقى مطفأ حتى يقبل الخادم النقطة: ردّها 404 يُعاد بتراجع ثم يُعزل الحدث.
 
 **الضوابط:**
 - الناتج مسودة، والمادة لا تُعدَّل ولا يُنشر شيء.
@@ -30,7 +35,9 @@
 | `REDIS_URL`، `AI_API_URL`، `AI_WORKER_TOKEN` | — | الطابور والخادم (الرمز ≥ 32 حرفًا، لا يُسجَّل) |
 | `S3_ENDPOINT`، `S3_ACCESS_KEY`، `S3_SECRET_KEY`، `S3_BUCKET_MEDIA` | — | حاوية المشتقات وحدها |
 | `AI_MODELS_DIR`، `AI_MODEL` | `/models`، `faster-whisper-large-v3-turbo` | الأوزان من حجم `ai-models` |
-| `AI_ENABLE_SHOTS` | `false` | كشف اللقطات وكتابة `shots.json` |
+| `AI_ENABLE_SHOTS` | `false` | كشف اللقطات وجودتها، وكتابة `shots.json` و`shot_list.json` وتسجيلهما |
+| `AI_ENABLE_UNDERSTANDING_REPORT` | `false` | بلاغ اكتمال الفهم إلى الخادم؛ لا يُفعَّل قبل أن يقبل الخادم النقطة (404 يعزل العامل) |
+| `AI_MODEL_RESIDENT` | `true` | `false`: النموذج يُحمَّل لكل مهمة تفريغ ويُحرَّر بعدها، فتبقى الذاكرة في الخمول قرب حجم العملية |
 | `AI_CPU_THREADS` | `0` (تلقائي) | خيوط CTranslate2 |
 | `AI_SOURCE_WAIT_S`، `AI_CLAIM_IDLE_MS`، `AI_MAX_DELIVERIES` | 3600، 30 دقيقة، 5 | مهلة انتظار المصدر (بلا حجب)، وإعادة المحاولة |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | عنوان المجمّع المستضاف ذاتيًا (ADR 0027). بلا قيمة لا تخرج مقاييس. المرسَل: عدد الأحداث ومدتها بالطابور ونوع الحدث والنتيجة، لا غير |
@@ -48,6 +55,22 @@ docker run --rm --network none -v <tiny>:/models/tiny:ro -e AI_IT_MODEL_DIR=/mod
 - على معالجين: RTF 0.58 وذروة 1.99 GB.
 - على أربعة: RTF 0.46.
 - كشف اللقطات (`bench/shots_bench.py`، دقيقتان 480p): 5.8 ث (RTF 0.05)، وذروة 38 MB.
+
+## ما سبق العامل (backfill)
+
+مجموعة `ai` تبدأ من آخر الدفق، فما تحقق قبل تشغيل العامل لا يصله حدث. على المعاينة يغذّيه المغذّي؛ وعلى غيرها:
+
+```bash
+psql "$DATABASE_URL" -At -F ' ' -c "SELECT material_id, id FROM material_files
+  WHERE kind = 'original' AND state = 'verified' AND mime_type LIKE 'video/%'
+    AND id IN (SELECT derived_from_id FROM material_files WHERE kind = 'proxy' AND state = 'verified')
+    AND id NOT IN (SELECT file_id FROM material_understandings)
+  ORDER BY verified_at" > pairs.txt
+python -m ai_worker.backfill < pairs.txt            # تجربة: الأعداد وحدها
+python -m ai_worker.backfill --apply < pairs.txt    # أحداث مصنوعة في ai:retry بترتيب القائمة، يأخذها هذا العامل وحده
+```
+
+الأحداث المؤجلة تُؤخذ قبل الجديد من الدفق، فالقائمة الطويلة تؤخر الجديد: أرسلها دفعات.
 
 ## ما ينتظر غيري (ADR 0020)
 
