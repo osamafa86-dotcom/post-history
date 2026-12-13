@@ -1,6 +1,7 @@
-"""عميل نقطة الخادم الداخلية `POST /internal/media/files/{file_id}/derivatives` (ADR 0006، 0020).
+"""عميل نقطتي الخادم الداخليتين (ADR 0006، 0020، 0127): `POST /internal/media/files/{file_id}/derivatives` لتسجيل
+مشتق، و`POST /internal/media/files/{file_id}/understanding` لبلاغ اكتمال الفهم الآلي (حالتان بلا نص، 204).
 
-العامل يسجّل مشتقًا فقط ولا يقرر شيئًا على المادة. الرمز `AI_WORKER_TOKEN` في ترويسة `Authorization` ولا يُسجَّل،
+العامل يسجّل ويبلّغ فقط ولا يقرر شيئًا على المادة. الرمز `AI_WORKER_TOKEN` في ترويسة `Authorization` ولا يُسجَّل،
 ورسائل الأخطاء تحمل المسار (معرّفات UUID فقط) ورمز الحالة، لا جسم الرد. التصنيف كعميل عامل الوسائط.
 """
 
@@ -70,3 +71,6 @@ class InternalApi:
 
     def add_derivative(self, file_id: str, body: dict) -> dict:
         return self._call("POST", f"/internal/media/files/{file_id}/derivatives", body)
+
+    def report_understanding(self, file_id: str, body: dict) -> None:
+        self._call("POST", f"/internal/media/files/{file_id}/understanding", body)

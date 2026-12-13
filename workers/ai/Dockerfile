@@ -4,8 +4,12 @@ FROM python:3.12-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512
 # HF_HUB_OFFLINE: المكتبة لا تحاول الوصول إلى الشبكة أصلًا (والعامل بلا خروج على أي حال).
 # ORT_DISABLE_TELEMETRY: onnxruntime (لـ Silero VAD) يحمل قياس استخدام إلى خادم خارجي ويبدؤه عند الاستيراد؛ يُطفأ
 # قبل الاستيراد، ويُطفأ ثانية في الكود (transcribe.py). الاختبار test_no_telemetry يتحقق من الأمرين.
+# MALLOC_MMAP_THRESHOLD_: عتبة ثابتة تجعل كل تخصيص ≥ 128 KB خريطة ذاكرة تعود إلى النظام عند تحريرها. بالعتبة المتغيرة
+# (افتراض glibc) تبقى مخازن تحويل الأوزان إلى int8 في الكومة بعد التحميل: 1.75 GB مقيمة بدل 0.98، وتزيد مع كل تحميل
+# في النموذج غير المقيم (AI_MODEL_RESIDENT=false). القياس في docs/measurements/asr-bench/*model-resident*.
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PYTHONPATH=/app/src HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 ORT_DISABLE_TELEMETRY=1
+    PYTHONPATH=/app/src HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 ORT_DISABLE_TELEMETRY=1 \
+    MALLOC_MMAP_THRESHOLD_=131072
 RUN useradd --system --uid 10002 --home-dir /nonexistent --shell /usr/sbin/nologin ai
 WORKDIR /app
 COPY requirements.txt ./

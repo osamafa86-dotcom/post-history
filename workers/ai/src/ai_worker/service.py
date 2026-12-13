@@ -13,7 +13,8 @@
 - رفض المصادقة (401/403/404) ← تراجع أسّي دون إقرار، ثم العزل بسبب `config_error` بعد `AI_AUTH_ISOLATE_AFTER_S`.
 - 410 ← `ai:dead` بسبب `gone`.
 
-الفرق: هذا العامل لا يبلّغ الخادم بفشل. التفريغ مشتق اختياري، وفشله لا يغيّر حالة المادة ولا حكمًا على الملف.
+الفرق: هذا العامل لا يبلّغ الخادم بفشل حدث. التفريغ واللقطات مشتقات اختيارية، وفشلها لا يغيّر حالة المادة ولا حكمًا على
+الملف؛ وما يبلّغه (`AI_ENABLE_UNDERSTANDING_REPORT`) حالة الفهم بعد اكتمال المهمة، لا فشلها.
 السجل: معرّف الحدث ونوعه والنتيجة فقط، لا حمولة ولا نص ولا مفاتيح تخزين.
 """
 
@@ -94,6 +95,9 @@ class Config:
     consumer: str
     enabled: bool = False
     shots_enabled: bool = False
+    report_enabled: bool = False
+    # النموذج مقيم بين المهام (الافتراضي)، أو يُحمَّل لكل مهمة ويُحرَّر بعدها فتبقى الذاكرة في الخمول قرب حجم العملية
+    model_resident: bool = True
     cpu_threads: int = 0
     source_wait_s: float = 3600.0
     block_ms: int = 5000
@@ -116,6 +120,8 @@ class Config:
             consumer=e.get("AI_CONSUMER", socket.gethostname()),
             enabled=e.get("AI_ENABLE_TRANSCRIPT", "false").lower() == "true",
             shots_enabled=e.get("AI_ENABLE_SHOTS", "false").lower() == "true",
+            report_enabled=e.get("AI_ENABLE_UNDERSTANDING_REPORT", "false").lower() == "true",
+            model_resident=e.get("AI_MODEL_RESIDENT", "true").lower() != "false",
             cpu_threads=int(e.get("AI_CPU_THREADS", 0)),
             source_wait_s=float(e.get("AI_SOURCE_WAIT_S", 3600)),
             claim_idle_ms=int(e.get("AI_CLAIM_IDLE_MS", 30 * 60 * 1000)),
@@ -283,15 +289,22 @@ class Service:
                 self.metrics.flush_if_due()
 
 
-def build(cfg: Config) -> Service:
-    engine = None
-    if cfg.enabled:
+def engine_factory(cfg: Config):
+    def make():
         from .transcribe import FasterWhisperEngine
 
-        engine = FasterWhisperEngine(cfg.models_dir / cfg.model, cpu_threads=cfg.cpu_threads)
+        return FasterWhisperEngine(cfg.models_dir / cfg.model, cpu_threads=cfg.cpu_threads)
+    return make
+
+
+def build(cfg: Config) -> Service:
+    factory = engine_factory(cfg) if cfg.enabled else None
+    # المقيم يُحمَّل مرة عند الإقلاع؛ وغير المقيم عند أول مهمة تفريغ، ثم يُحرَّر بعد كل مهمة
+    engine = factory() if factory is not None and cfg.model_resident else None
     storage = S3Storage(cfg.s3_endpoint, cfg.s3_region, cfg.s3_access_key, cfg.s3_secret_key, cfg.bucket_derived)
     jobs = Jobs(InternalApi(cfg.api_url, cfg.token), storage, engine, cfg.bucket_derived, cfg.scratch,
-                enabled=cfg.enabled, weights=read_manifest(cfg.models_dir, cfg.model), shots_enabled=cfg.shots_enabled)
+                enabled=cfg.enabled, weights=read_manifest(cfg.models_dir, cfg.model), shots_enabled=cfg.shots_enabled,
+                report_enabled=cfg.report_enabled, engine_factory=factory, resident=cfg.model_resident)
     return Service(redis.Redis.from_url(cfg.redis_url, decode_responses=True), jobs, cfg.consumer, cfg.block_ms,
                    cfg.claim_idle_ms, cfg.max_deliveries, cfg.auth_backoff_max_s,
                    auth_isolate_after_s=cfg.auth_isolate_after_s, source_wait_s=cfg.source_wait_s,
@@ -312,5 +325,7 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    log.info("ai worker started transcript=%s", "on" if cfg.enabled else "off")
+    log.info("ai worker started transcript=%s shots=%s report=%s model=%s", "on" if cfg.enabled else "off",
+             "on" if cfg.shots_enabled else "off", "on" if cfg.report_enabled else "off",
+             "resident" if cfg.model_resident else "per-job")
     svc.run()
