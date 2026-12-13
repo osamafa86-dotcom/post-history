@@ -5,7 +5,8 @@
 #   - طرفًا لطرف كما على المعاينة (الموزّع خدمةً، والكنس الآلي في الخادم): مقطع 60 ث 1080p بكلام عربي اصطناعي لمادة عاجلة، من
 #     التحقق إلى مسودتين جاهزتين (تقرير إخباري 16:9 وقصة عمودية 9:16)، بزمن كل مرحلة. وطوال ذلك لا تجتمع مهمة فهم ونسخة في الطابورين.
 #   - الناتجان يُقرآن عبر الحافة برابط موقّع: المقاس وH.264 yuv420p بنطاق tv وBT.709 وAAC 48 kHz، والمدة كما سجّلها الخادم، والجهارة
-#     −14 ± 1 LU وقمة ≤ −1 dBTP بقياس ffmpeg، وبلا الوسوم المزروعة؛ والغلافان JPEG بمقاسهما بلا EXIF.
+#     بقياس ffmpeg: ضمن 1 LU من هدف قائمة القص تحت سقف قمتها، أو أخفض منه وقمتها دون السقف بـ 1 dB على الأكثر (السقف حدّد المستوى؛
+#     القمة لا تُرفع لبلوغ الهدف)، وبلا الوسوم المزروعة؛ والغلافان JPEG بمقاسهما بلا EXIF.
 #   - التفريغ يمر من مستمع الحافة الداخلي للـBFF وحده (رابط موقّع لدور تعديل)، لا من المستمع العلني.
 #   - ذروة media-render وai-worker تحت حديهما، والقياس طرفًا لطرف في --media-json.
 # shellcheck shell=bash
@@ -73,7 +74,18 @@ fi
 gen -f lavfi -i "testsrc2=size=1920x1080:rate=30:duration=20,format=yuv420p[a];smptehdbars=size=1920x1080:rate=30:duration=20[b];rgbtestsrc=size=1920x1080:rate=30:duration=20[c];[a][b][c]concat=n=3:v=1:a=0" \
   "${audio[@]}" -t 60 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 128k \
   -metadata "com.apple.quicktime.model=$MARK-device" -movflags +faststart+use_metadata_tags /out/e2e.mp4 || fail "could not make the end-to-end clip"
-rcg="$(cgdir "$("${C[@]}" ps -q media-render)")" acg="$(cgdir "$("${CA[@]}" ps -q ai-worker)")"
+# The workers restart below for fresh memory counters, so first the work already queued must finish: the sweep has drafts to make for
+# the smoke's earlier accepted materials, and a job cut by a restart stays pending under a gone consumer until media-render reclaims
+# it (MEDIA_CLAIM_IDLE_MS, 15 min), holding the AI back all that time.
+pend() { rx XINFO GROUPS "$1" 2>/dev/null | paste - - - - - - - - - - - - | awk -v g="$2" '$2 == g {print $6}'; }
+settle_deadline=$((SECONDS + 1200)) t_settle=$SECONDS
+until [ "$(sql "SELECT (SELECT count(*) FROM production_drafts WHERE state IN ('requested', 'rendering'))
+                    + (SELECT count(*) FROM material_renders WHERE state IN ('requested', 'rendering'))")" = 0 ] \
+      && [ "$(pend media:renders render)" = 0 ] && [ "$(pend media:events ai)" = 0 ]; do
+  [ "$SECONDS" -lt "$settle_deadline" ] || fail "the drafts and renders queued before the end-to-end clip did not finish within 20 min"
+  sleep 5
+done
+echo "queued work before the end-to-end clip done in $((SECONDS - t_settle)) s: $(sql "SELECT count(*) FROM production_drafts WHERE state = 'ready'") drafts ready, nothing pending"
 docker restart "$("${C[@]}" ps -q media-render)" "$("${CA[@]}" ps -q ai-worker)" >/dev/null
 for _ in $(seq 1 30); do
   [ "$(docker inspect -f '{{.State.Health.Status}}' "$("${CA[@]}" ps -q ai-worker)")" = healthy ] \
@@ -100,15 +112,14 @@ deadline=$((SECONDS + 1500)) ranon=0 aanon=0
 # memory.peak counts page cache (the source, the weights), reclaimed at the limit: each worker's own memory is its anonymous memory.
 anon_of() { { if [ -n "$1" ]; then cat "$1/memory.stat"; else docker exec "$2" cat /sys/fs/cgroup/memory.stat; fi; } 2>/dev/null \
   | awk '$1 == "anon" { print $2 }' || true; }
-rid="$("${C[@]}" ps -q media-render)" aid2="$("${CA[@]}" ps -q ai-worker)"
+# Not rid: smoke-preview.sh's rx() runs redis-cli in the container named by rid.
+render_cid="$("${C[@]}" ps -q media-render)" aid2="$("${CA[@]}" ps -q ai-worker)"
 while :; do
-  a="$(anon_of "$acg" "$aid2")" r="$(anon_of "$rcg" "$rid")"
+  a="$(anon_of "$acg" "$aid2")" r="$(anon_of "$rcg" "$render_cid")"
   if [ "${a:-0}" -gt "$aanon" ]; then aanon="$a"; fi
   if [ "${r:-0}" -gt "$ranon" ]; then ranon="$r"; fi
   # pending per group on media:events (ai) and media:renders (render), one line per second
-  printf '%s %s %s\n' "$(date +%s)" \
-    "$(rx XINFO GROUPS media:events | paste - - - - - - - - - - - - | awk '$2 == "ai" {print $6}')" \
-    "$(rx XINFO GROUPS media:renders | paste - - - - - - - - - - - - | awk '$2 == "render" {print $6}')" >> "$work/queues"
+  printf '%s %s %s\n' "$(date +%s)" "$(pend media:events ai)" "$(pend media:renders render)" >> "$work/queues"
   done_n="$(sql "SELECT count(*) FROM production_drafts WHERE material_id = '$e2e_mid' AND trigger = 'auto' AND state IN ('ready', 'failed')")"
   [ "$done_n" = 2 ] && break
   if [ "$SECONDS" -ge "$deadline" ]; then
@@ -118,11 +129,15 @@ while :; do
   fi
   sleep 1
 done
-python3 - "$work/queues" <<'PY' || fail "a render job and an AI job were in progress at the same moment"
+python3 - "$work/queues" <<'PY' || fail "a render job and an AI job were in progress at the same moment, or the queues were not read"
 import sys
-both = [l for l in open(sys.argv[1]) if len(l.split()) == 3 and int(l.split()[1] or 0) > 0 and int(l.split()[2] or 0) > 0]
-print(f"{len(both)} of {sum(1 for _ in open(sys.argv[1]))} one-second samples with both in progress")
-sys.exit(1 if both else 0)
+rows = [l.split() for l in open(sys.argv[1])]
+read = [r for r in rows if len(r) == 3 and r[1].isdigit() and r[2].isdigit()]
+both = [r for r in read if int(r[1]) > 0 and int(r[2]) > 0]
+busy_ai, busy_render = sum(int(r[1]) > 0 for r in read), sum(int(r[2]) > 0 for r in read)
+print(f"{len(both)} of {len(read)} one-second samples with both in progress ({len(rows) - len(read)} unread); AI busy in {busy_ai}, render busy in {busy_render}")
+# A sample both queues answered is the only evidence: more than a few unread ones, or none busy at all, prove nothing.
+sys.exit(1 if both or len(rows) - len(read) > max(2, len(rows) // 100) or not busy_ai or not busy_render else 0)
 PY
 states="$(sql "SELECT template || ':' || state FROM production_drafts WHERE material_id = '$e2e_mid' AND trigger = 'auto' ORDER BY template")"
 [ "$(tr '\n' ' ' <<<"$states")" = "news_report:ready vertical_story:ready " ] \
@@ -139,7 +154,7 @@ stages="$(sql "SELECT json_build_object(
 rpeak="$(cat "$rcg/memory.peak" 2>/dev/null || docker exec "$("${C[@]}" ps -q media-render)" cat /sys/fs/cgroup/memory.peak)"
 apeak="$(cat "$acg/memory.peak" 2>/dev/null || docker exec "$("${CA[@]}" ps -q ai-worker)" cat /sys/fs/cgroup/memory.peak)"
 oom_of() { { if [ -n "$1" ]; then cat "$1/memory.events"; else docker exec "$2" cat /sys/fs/cgroup/memory.events; fi; } | awk '$1 == "oom_kill" { print $2 }'; }
-[ "$(oom_of "$rcg" "$rid")" = 0 ] && [ "$(oom_of "$acg" "$aid2")" = 0 ] || fail "a worker was OOM-killed during the drafts"
+[ "$(oom_of "$rcg" "$render_cid")" = 0 ] && [ "$(oom_of "$acg" "$aid2")" = 0 ] || fail "a worker was OOM-killed during the drafts"
 [ "$ranon" -gt 0 ] && [ "$aanon" -gt 0 ] || fail "no anonymous memory sample of the workers"
 [ "$ranon" -lt $((4096 * 1048576)) ] && [ "$aanon" -lt $((2560 * 1048576)) ] \
   || fail "a worker's own (anonymous) memory reached its limit (media-render $((ranon / 1048576)) MiB, ai-worker $((aanon / 1048576)) MiB)"
@@ -172,19 +187,21 @@ for (const d of JSON.parse(list.body).items.filter((x) => x.trigger === "auto"))
     if (r.buf.includes(Buffer.from(process.env.MARK))) die(`${d.template} ${what} carries a planted string`);
     writeFileSync(`/drafts/${d.template}.${ext}`, r.buf);
   }
-  say(`DRAFT ${d.template} ${d.aspect} ${d.output_duration_ms} ${d.loudness?.normalized}`);
+  const fin = JSON.parse((await pub("GET", `/materials/${process.env.MATERIAL}/production-drafts/${d.id}`, bearer)).body).edl?.finishing ?? {};
+  say(`DRAFT ${d.template} ${d.aspect} ${d.output_duration_ms} ${d.loudness?.normalized} ${fin.loudness_target_lufs ?? "-"} ${fin.true_peak_max_dbtp ?? "-"}`);
 }
 JS
 )")" || { echo "$out"; fail "the drafts through the edge"; }
 echo "$out" | grep '^DRAFT' > "$work/drafts/list" || fail "no draft was read through the edge"
-while read -r _ template aspect out_ms normalized; do
+while read -r _ template aspect out_ms normalized target tp_max; do
   case "$aspect" in horizontal) w=1920 h=1080 ;; *) w=1080 h=1920 ;; esac
   info="$(ff ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,pix_fmt,color_range,color_space,color_primaries,color_transfer,sample_rate:format=duration:format_tags -of json "/out/drafts/$template.mp4")" \
     || fail "ffprobe could not read the $template draft"
   loud="$(ff ffmpeg -hide_banner -nostdin -i "/out/drafts/$template.mp4" -af ebur128=peak=true -f null - 2>&1 | tail -14)"
-  python3 - "$info" "$loud" "$w" "$h" "$out_ms" "$normalized" "$MARK" <<'PY' || fail "the $template draft is not what ADR 0127 describes"
+  python3 - "$info" "$loud" "$w" "$h" "$out_ms" "$normalized" "$MARK" "$target" "$tp_max" "$template" "$work/loudness-cases" <<'PY' || fail "the $template draft is not what ADR 0127 describes"
 import json, re, sys
 info, loud, w, h, out_ms, normalized, mark = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), sys.argv[6], sys.argv[7]
+target, tp_max, template, cases = float(sys.argv[8]), float(sys.argv[9]), sys.argv[10], sys.argv[11]
 d = json.loads(info)
 v = [x for x in d["streams"] if x["codec_type"] == "video"]; a = [x for x in d["streams"] if x["codec_type"] == "audio"]
 got = {"video": (v[0]["codec_name"], v[0]["width"], v[0]["height"], v[0]["pix_fmt"], v[0].get("color_range"), v[0].get("color_space"),
@@ -197,9 +214,20 @@ if mark in json.dumps(d["format"].get("tags", {})):
     bad["tags"] = "a planted tag"
 i = re.search(r"I:\s+(-?[\d.]+) LUFS", loud); tp = re.search(r"Peak:\s+(-?[\d.]+) dBFS", loud)
 lufs, peak = float(i.group(1)), float(tp.group(1)) if tp else None
-if normalized == "true" and not (-15 <= lufs <= -13 and peak is not None and peak <= -0.9):
-    bad["loudness"] = f"{lufs} LUFS, true peak {peak} dBTP (want -14 ± 1, ≤ -1)"
-print(f"{w}x{h} H.264 BT.709 tv, AAC 48 kHz, {float(d['format']['duration']):.2f} s (API {out_ms} ms), {lufs} LUFS, true peak {peak} dBTP" if not bad else f"wrong: {bad}")
+# The coordinator's rule: peaks are never raised to reach the target. Either the integrated loudness is within 1 LU of the EDL's
+# target under its true-peak ceiling, or it is quieter because the ceiling set the level (true peak within 1 dB under it).
+case = "not normalized (silence or too quiet to measure)"
+if normalized == "true":
+    if peak is not None and abs(lufs - target) <= 1 and peak <= tp_max:
+        case = f"at target ({target} ± 1 LU, true peak ≤ {tp_max})"
+    elif peak is not None and lufs < target - 1 and tp_max - 1 <= peak <= tp_max:
+        case = f"true-peak limited (under {target} - 1 LU, true peak {tp_max - 1} to {tp_max})"
+    else:
+        bad["loudness"] = f"{lufs} LUFS, true peak {peak} dBTP (want {target} ± 1 under {tp_max}, or quieter with the true peak {tp_max - 1} to {tp_max})"
+print(f"{w}x{h} H.264 BT.709 tv, AAC 48 kHz, {float(d['format']['duration']):.2f} s (API {out_ms} ms), {lufs} LUFS, true peak {peak} dBTP: {case}" if not bad else f"wrong: {bad}")
+if not bad:
+    with open(cases, "a") as fh:
+        fh.write(json.dumps({"template": template, "measured_lufs": lufs, "measured_true_peak_dbtp": peak, "case": case.split(" (")[0]}) + "\n")
 sys.exit(1 if bad else 0)
 PY
   csize="$(ff ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "/out/drafts/$template.jpg")"
@@ -247,9 +275,9 @@ fi
 echo "media-render log after the drafts: no title, caption, location or planted string: ok"
 
 if [ -n "$MEDIA_OUT" ]; then
-  python3 - "$MEDIA_OUT/preview-autoprod-e2e.json" "$stages" "$rpeak" "$apeak" "$PREVIEW_AI_MODEL" "$total" "$ranon" "$aanon" <<'PY'
+  python3 - "$MEDIA_OUT/preview-autoprod-e2e.json" "$stages" "$rpeak" "$apeak" "$PREVIEW_AI_MODEL" "$total" "$ranon" "$aanon" "$work/loudness-cases" <<'PY'
 import datetime, json, os, sys
-out, stages, rpeak, apeak, model, limits, ranon, aanon = sys.argv[1:9]
+out, stages, rpeak, apeak, model, limits, ranon, aanon, cases = sys.argv[1:10]
 s = json.loads(stages); v = s["verified"]
 now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 mib = lambda b: round(int(b) / 2**20, 1)
@@ -261,6 +289,12 @@ for t, d in s["drafts"].items():
     m.update({f"{t}__requested_s": round(d["requested"] - v, 1), f"{t}__started_s": round(d["started"] - v, 1),
               f"{t}__ready_s": round(d["ready"] - v, 1), f"{t}__render_s": round(d["ready"] - d["started"], 1),
               f"{t}__output_ms": d["output_ms"], f"{t}__integrated_lufs": d["lufs"], f"{t}__true_peak_dbtp": d["tp"], f"{t}__speech_source": d["speech"]})
+if os.path.exists(cases):
+    for line in open(cases):
+        c = json.loads(line)
+        m[f"{c['template']}__loudness_case"] = c["case"]
+        m[f"{c['template']}__measured_lufs"] = c["measured_lufs"]
+        m[f"{c['template']}__measured_true_peak_dbtp"] = c["measured_true_peak_dbtp"]
 json.dump({"schema_version": 1, "tool": "other", "role": "infra", "test_name": "preview-autoprod-e2e", "decision_ref": "ADR 0127; addendum to ADR 0092 (2026-12-12)",
            "started_at": now, "ended_at": now, "result": "pass", "device": {"platform": "server", "model": os.environ.get("MEASURE_HOST", "local docker compose")},
            "metrics": m, "notes": "infra/preview/smoke-autoprod.sh: a verified synthetic upload of an urgent material to both automatic drafts ready, on the preview compose as deployed (the feeder as a service, the API sweep every 15 s, media-render and the AI worker under their limits and never together), on a CI runner with the model the preview runs (pinned by sha256). Not the shared server."},

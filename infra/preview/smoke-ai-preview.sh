@@ -23,16 +23,17 @@ echo "before the ai profile: no AI group, the feeder gives it nothing: ok"
 
 # A synthetic Arabic voice (espeak-ng on the runner; nobody's recording) over a test pattern, uploaded as a reporter's material, so
 # the transcript has words to look for afterwards. Made before the AI comes up: its light copy is made in the feeder loop below.
-SPEECH="مؤتمر صحفي في المدينة اليوم حول توزيع المساعدات الغذائية على العائلات، وقال المتحدث إن الشاحنات وصلت صباحا"
+# With diacritics: without them espeak-ng's Arabic voice drops the vowels (qmt[R'i:R for قمطرير), and no model hears words.
+SPEECH="مُؤْتَمَرٌ صَحَفِيٌّ فِي الْمَدِينَةِ الْيَوْمَ حَوْلَ تَوْزِيعِ الْمُسَاعَدَاتِ الْغِذَائِيَّةِ عَلَى الْعَائِلَاتِ، وَقَالَ الْمُتَحَدِّثُ إِنَّ الشَّاحِنَاتِ وَصَلَتْ صَبَاحًا"
 # Rare and invented names, said twice: whatever the model makes of them is in no seed, form, place or log before it ran, so the §9.1
 # check below has words to look for that only the transcript could have brought.
-NAMES="قال خنفشار الزمهريري إن قمطرير السلسبيلي وصل مع عنقاء الطرطوشي"
+NAMES="قَالَ خَنْفَشَارُ الزَّمْهَرِيرِيُّ إِنَّ قَمْطَرِيرَ السَّلْسَبِيلِيَّ وَصَلَ مَعَ عَنْقَاءَ الطَّرْطُوشِيِّ"
 speech_mid=""
 if command -v espeak-ng >/dev/null; then
-  # Slow, and whole sentences (about 33 s), for the model to give words.
+  # Slow, and whole sentences (about 36 s), for the model to give words.
   espeak-ng -v ar -s 120 -w "$work/speech.wav" "$NAMES. $NAMES. $SPEECH" 2>/dev/null || fail "espeak-ng could not speak"
-  gen -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=34" -i /out/speech.wav -filter_complex "[1:a]apad=whole_dur=34[a]" \
-    -map 0:v -map "[a]" -t 34 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 96k /out/speech.mp4 \
+  gen -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=37" -i /out/speech.wav -filter_complex "[1:a]apad=whole_dur=37[a]" \
+    -map 0:v -map "[a]" -t 37 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 96k /out/speech.mp4 \
     || fail "could not make the speech clip"
   out="$(EMAIL="$(val PREVIEW_REPORTER_EMAIL)" PASSWORD="$(val PREVIEW_REPORTER_PASSWORD)" DOMAIN="$DOMAIN" probe <<<"$JS_LIB
 $(cat <<'JS'
@@ -48,7 +49,7 @@ JS
   sp_proxy="SELECT count(*) FROM material_files p JOIN material_files o ON o.id = p.derived_from_id WHERE o.material_id = '$speech_mid' AND p.kind = 'proxy' AND p.state = 'verified'"
   for _ in $(seq 1 60); do [ "$(sql "$sp_proxy")" = 1 ] && break; feed >/dev/null || true; sleep 3; done
   [ "$(sql "$sp_proxy")" = 1 ] || fail "no light copy of the speech clip within 3 min"
-  echo "synthetic Arabic speech clip (espeak-ng, 34 s) uploaded, verified and given its light copy: ok"
+  echo "synthetic Arabic speech clip (espeak-ng, 37 s) uploaded, verified and given its light copy: ok"
 elif [ "${CI:-}" = true ]; then
   fail "espeak-ng is missing on the runner: the transcript leak checks below would prove nothing"
 else
@@ -441,7 +442,7 @@ json.dump({"schema_version": 1, "tool": "other", "role": "infra", "test_name": "
                        "ai_anon_peak_mib_sampled": mib(anon), "originals_understood": int(n),
                        "models_mem_limit_mib": 128, "models_memory_peak_mib_fetching": mib(mpeak), "models_anon_peak_mib_sampled": mib(manon),
                        "feed_to_all_understood_s": int(secs)},
-           "notes": "infra/preview/smoke-ai-preview.sh: the AI worker under the preview's limits on a CI runner, on the smoke's synthetic clips (a 6 s tone, a 34 s espeak-ng Arabic voice and, with --media-json, the 60 s measurement clips), with the model the preview runs (pinned by sha256). Not the shared server."},
+           "notes": "infra/preview/smoke-ai-preview.sh: the AI worker under the preview's limits on a CI runner, on the smoke's synthetic clips (a 6 s tone, a 37 s espeak-ng Arabic voice and, with --media-json, the 60 s measurement clips), with the model the preview runs (pinned by sha256). Not the shared server."},
           open(out, "w"), indent=2)
 PY
 fi
