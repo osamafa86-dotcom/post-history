@@ -16,6 +16,7 @@ import { MediaPreview } from "./media-preview";
 import { Contributors, ReviewActions } from "./review-actions";
 import { ListingPanel } from "./listing-panel";
 import { RenderFiles } from "./render-files";
+import { ProductionDrafts } from "./production-drafts";
 import { AssignmentCard } from "./assignment-card";
 import { EmptyState, ErrorState } from "./empty-state";
 import { Icon } from "./icon";
@@ -82,6 +83,8 @@ export function MaterialDetail({ locale, id }: { locale: Locale; id: string }) {
         <MaterialTags key={`${material.id}:tags`} locale={locale} material={material} tag={tag} notice={tagNotice} setNotice={setTagNotice} editing={() => { editing.current = true; }} release={() => { editing.current = false; }} reload={reload} />
         {/* الحساسية: «لم تُحدَّد» حتى يحدّدها المكتب، وتحديدها وتغييرها للمشرف ورئيس التحرير ومدير النظام (ADR 0126) */}
         <MaterialSensitivity key={`${material.id}:sensitivity`} locale={locale} material={material} tag={tag} notice={sensitivityNotice} setNotice={setSensitivityNotice} editing={() => { editing.current = true; }} release={() => { editing.current = false; }} reload={reload} />
+        {/* المسودة الآلية (ADR 0127): لأدوار المراجعة وحدها، تختفي والعلم مطفأ */}
+        <ProductionDrafts key={`${material.id}:productions`} locale={locale} material={material} />
         <section className="card"><h2>{m.details}</h2><dl className="metadata">{[[m.photographer, photographer(material, locale)], [m.governorate, governorateName(material.governorate, m.governorates)], [m.city, material.city], [m.shotAt, formatDate(material.shot_at, locale)], [m.createdAt, formatDate(material.created_at, locale)], [m.receipt, receipt ?? m.noReceipt], [m.formVersion, material.form_version]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section>
         <section className="card"><h2>{m.dynamicData}</h2>{material.redacted_field_keys?.length ? <p className="notice locked">{m.hiddenFields}</p> : null}{schema && Object.keys(material.dynamic_fields).length ? <DynamicForm key={`${material.id}-${material.updated_at}`} schema={schema} type={material.material_types[0]} permissions={me.permissions} locale={locale} initialValues={material.dynamic_fields} readOnly /> : <p className="muted">{schema ? m.noDynamic : m.formMissing}</p>}</section>
         <ListingPanel key={`${material.id}:listing:${material.rights_state}`} locale={locale} material={material} />

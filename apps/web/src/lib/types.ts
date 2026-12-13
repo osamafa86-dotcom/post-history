@@ -31,3 +31,12 @@ export type RenderAspect = components["schemas"]["RenderAspect"];
 export type RenderLabel = components["schemas"]["RenderLabel"];
 /** قالب النسخة (ADR 0109): «مواد متداولة» أو «الشاهد»؛ التعداد مضمَّن في العقد بلا اسم نوع. */
 export type RenderTemplate = components["schemas"]["MaterialRenderRequest"]["template"];
+/** المسودة الآلية (ADR 0127): تجميع بقواعد ثابتة من الأصل، مسودة حتى يعتمدها منتج. */
+export type ProductionDraft = components["schemas"]["ProductionDraft"];
+export type ProductionDraftDetail = components["schemas"]["ProductionDraftDetail"];
+export type ProductionDraftRequest = components["schemas"]["ProductionDraftRequest"];
+export type ProductionDecision = components["schemas"]["ProductionDecision"];
+export type ProductionTemplate = components["schemas"]["ProductionTemplate"];
+export type ProductionRejectReason = components["schemas"]["ProductionRejectReason"];
+export type ProductionEdl = components["schemas"]["ProductionEdl"];
+export type ProductionUnderstanding = components["schemas"]["ProductionUnderstanding"];

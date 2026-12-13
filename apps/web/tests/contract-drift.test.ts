@@ -19,6 +19,7 @@ import * as conflicts from "../src/lib/invite-conflict-policy";
 import * as earnings from "../src/lib/earnings-policy";
 import { formReaders, formWriters } from "../src/lib/form-admin";
 import * as render from "../src/lib/render-policy";
+import * as production from "../src/lib/production-policy";
 import * as assignment from "../src/lib/assignment-policy";
 import * as staff from "../src/lib/staff-policy";
 import * as tags from "../src/lib/tag-policy";
@@ -169,6 +170,26 @@ describe("BFF policy remains aligned with the checked-in OpenAPI contract", () =
     expect(at("components", "schemas", "MaterialRenderRequest", "required")).toEqual(["template", "aspect", "title_lines", "show_location", "label"]);
     // القالبان (ADR 0109) في الطلب والنسخة كما في العقد
     for (const schema of ["MaterialRenderRequest", "MaterialRender"]) expect([...render.renderTemplates]).toEqual(at("components", "schemas", schema, "properties", "template", "enum"));
+  });
+  it("keeps automatic draft roles, enums and limits aligned with ADR 0127", () => {
+    const draft = (...p: string[]) => at("components", "schemas", "ProductionDraft", "properties", ...p);
+    for (const [path, method] of [["/materials/{id}/production-drafts", "get"], ["/materials/{id}/production-drafts", "post"], ["/materials/{id}/production-drafts/{production_id}", "get"], ["/materials/{id}/production-drafts/{production_id}/decision", "post"]])
+      expect([...production.productionRoles]).toEqual(at("paths", path, method, "x-roles"));
+    expect(production.productionRoles).not.toContain("system_admin");
+    expect([...production.productionTemplates]).toEqual(at("components", "schemas", "ProductionTemplate", "enum"));
+    expect([...production.rejectReasons]).toEqual(at("components", "schemas", "ProductionRejectReason", "enum"));
+    expect([...production.productionStates]).toEqual(draft("state", "enum")); expect([...production.productionReviews]).toEqual(draft("review", "enum")); expect([...production.productionTriggers]).toEqual(draft("trigger", "enum"));
+    expect([...production.productionFailures, null]).toEqual(draft("failure_reason", "enum"));
+    expect(production.noteMax).toBe(at("components", "schemas", "ProductionRejectNote", "maxLength")); expect(production.titleMax).toBe(at("components", "schemas", "ProductionTitleText", "maxLength"));
+    // الملاحظة بقاعدة سطر العنوان نفسها (لا مسافة في الطرفين ولا تحكّم ولا اتجاه)، وهي ما يتحقق به الـBFF
+    expect(at("components", "schemas", "ProductionRejectNote", "pattern")).toBe(render.titleLinePattern);
+    const edl = JSON.parse(readFileSync(new URL("../../../contracts/schemas/production-edl.json", import.meta.url), "utf8")) as { properties: Record<string, { items?: { enum?: unknown[] }; enum?: unknown[] }>; $defs: Record<string, { properties: Record<string, { enum?: unknown[]; items?: { enum?: unknown[] } }> }> };
+    expect([...production.clipReasons]).toEqual(edl.$defs.productionEdlClip.properties.reasons.items?.enum); expect([...production.clipRoles]).toEqual(edl.$defs.productionEdlClip.properties.role.enum);
+    expect([...production.exclusionReasons]).toEqual(edl.$defs.productionEdlExclusion.properties.reason.enum);
+    expect([...production.edlNotes]).toEqual(edl.properties.notes.items?.enum); expect([...production.speechSources]).toEqual(edl.properties.speech_source.enum);
+    expect(at("components", "schemas", "ProductionDraftRequest", "additionalProperties")).toBe(false);
+    expect([...production.understandingTranscript]).toEqual(at("components", "schemas", "ProductionUnderstanding", "properties", "transcript", "enum"));
+    expect([...production.understandingShots]).toEqual(at("components", "schemas", "ProductionUnderstanding", "properties", "shots", "enum"));
   });
   it("keeps assignment roles, states, limits and the note rule aligned with ADR 0096", () => {
     expect([...assignment.assignRoles]).toEqual(at("paths", "/materials/{id}/assignments", "post", "x-roles")); expect([...assignment.assignRoles]).toEqual(at("paths", "/assignment-candidates", "get", "x-roles"));
