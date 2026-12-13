@@ -1495,7 +1495,7 @@ export interface paths {
         put?: never;
         /**
          * اكتمال الفهم الآلي لأصل (داخلي، ADR 0127)
-         * @description يبلّغه عامل الذكاء الاصطناعي بعد التفريغ واللقطات وجودتها وتسجيل مشتقاتها، برمز `AI_WORKER_TOKEN` (أو `MEDIA_WORKER_TOKEN`). يستبدل حالة الفهم المسجلة للملف (upsert)، ويكتب في المعاملة نفسها التدقيق `material.understanding_completed` وحدث `ai.draft_ready` (`job_id` = معرّف الأصل، `route = local`) مرة واحدة لكل أصل. لا يجمع شيئًا: المسودة الآلية يكتبها الخادم بعده بشروطها. الملف ليس أصلًا `original` متحققًا `409`، وغير الموجود برمز صحيح `410 media_resource_gone`. فشل المصادقة أو العنوان، أو العلم `PRODUCTION_DRAFTS_ENABLED` مطفأ، `404` كبقية `/internal/*`.
+         * @description يبلّغه عامل الذكاء الاصطناعي بعد التفريغ واللقطات وجودتها وتسجيل مشتقاتها، برمز `AI_WORKER_TOKEN` وحده (أقل صلاحية: عامل الوسائط لا يبلّغ فهمًا، فرمزه `MEDIA_WORKER_TOKEN` هنا `404`). يستبدل حالة الفهم المسجلة للملف (upsert)، ويكتب في المعاملة نفسها التدقيق `material.understanding_completed` وحدث `ai.draft_ready` (`job_id` = معرّف الأصل، `route = local`) مرة واحدة لكل أصل. لا يجمع شيئًا ولا يكتب مسودة أبدًا: المسودة الآلية يكتبها الخادم بعده بشروطها. ولا يتوقف على العلم `PRODUCTION_DRAFTS_ENABLED`: يُشغَّل عامل الذكاء الاصطناعي قبل المسودات، فيُحفظ الفهم وتدقيقه وحدثه والعلم مطفأ (ملحق ADR 0127). الملف ليس أصلًا `original` متحققًا `409`، وغير الموجود برمز صحيح `410 media_resource_gone`. فشل المصادقة أو العنوان، أو `AI_WORKER_TOKEN` غير مضبوط في الخادم، `404` كبقية `/internal/*`.
          */
         post: operations["mediaPostUnderstanding"];
         delete?: never;

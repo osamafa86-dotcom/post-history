@@ -27,9 +27,9 @@ import {
  * نقاط عامل الوسائط (ADR 0006، x-internal في العقد v0.1): خارج /v1 وخارج حارس الجلسات، ومقصورة على INTERNAL_ALLOWED_CIDRS.
  * المصادقة بترويسة `Authorization: Bearer <MEDIA_WORKER_TOKEN>` (منفصل عن رمز tusd)، مقارنة ثابتة الزمن، والترويسة
  * لا تُسجَّل (السجل يحمل المسار والحالة فقط). أي فشل في المصادقة، أو رمز غير مضبوط، = 404 كبقية /internal/*.
- * `AI_WORKER_TOKEN` (عامل الذكاء الاصطناعي) يُقبل على نقطة المشتقات لأنواع AI_DERIVATIVE_KINDS وحدها، وعلى بلاغ الفهم (ADR 0127)؛
- * غيرهما = 404. بلاغ الفهم بالمصادقة وحدها، والعلم PRODUCTION_DRAFTS_ENABLED لا يمسّه: يُشغَّل عامل الذكاء الاصطناعي قبل المسودات، فيُحفظ
- * الفهم وحدثه ولا تُجمع مسودة. ونقاط مهمة المسودة خلف العلم: مطفأ = 404 كبقية /internal/*.
+ * `AI_WORKER_TOKEN` (عامل الذكاء الاصطناعي) يُقبل على نقطة المشتقات لأنواع AI_DERIVATIVE_KINDS وحدها؛ غيرها = 404. وبلاغ الفهم
+ * (ADR 0127) برمزه وحده، لا برمز عامل الوسائط (أقل صلاحية: عامل الوسائط لا يبلّغ فهمًا)، والعلم PRODUCTION_DRAFTS_ENABLED لا يمسّه:
+ * يُشغَّل عامل الذكاء الاصطناعي قبل المسودات، فيُحفظ الفهم وحدثه ولا تُجمع مسودة. ونقاط مهمة المسودة خلف العلم: مطفأ = 404.
  */
 const AI_DERIVATIVE_KINDS: ReadonlySet<unknown> = new Set(['transcript', 'captions', 'shot_list', 'shots']);
 
@@ -109,7 +109,7 @@ export class MediaController {
   @Post('files/:file_id/understanding')
   @HttpCode(204)
   async understanding(@Headers('authorization') auth: string | undefined, @Param('file_id') fileId: string, @Body() body: unknown): Promise<void> {
-    this.authorize(auth, this.config.AI_WORKER_TOKEN);
+    this.authorizeAi(auth);
     await this.productions.understanding(fileId, validateBody<MediaUnderstandingBody>('/internal/media/files/{file_id}/understanding', 'post', body));
   }
 
@@ -154,6 +154,14 @@ export class MediaController {
 
   private productionsEnabled(): void {
     if (!this.config.PRODUCTION_DRAFTS_ENABLED) throw ApiError.notFound();
+  }
+
+  /** رمز عامل الذكاء الاصطناعي وحده، بمقارنة ثابتة الزمن؛ غير مضبوط أو غير مطابق = 404. */
+  private authorizeAi(header: string | undefined): void {
+    const expected = this.config.AI_WORKER_TOKEN;
+    const presented = /^Bearer (\S+)$/.exec(header ?? '')?.[1] ?? '';
+    const ok = constantTimeEqual(presented, expected ?? '');
+    if (!(expected && ok)) throw ApiError.notFound();
   }
 
   private authorize(header: string | undefined, alternate?: string): void {

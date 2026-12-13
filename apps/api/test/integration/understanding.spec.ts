@@ -38,8 +38,8 @@ describe('understanding report', () => {
     await f.worker.post(`/files/${source}/understanding`, { transcript: 'no_audio', shots: 'ready' }, tokens.ai).expect(204);
     // المكرر نفسه (إعادة تسليم) لا يكتب شيئًا جديدًا
     await f.worker.post(`/files/${source}/understanding`, { transcript: 'no_audio', shots: 'ready' }, tokens.ai).expect(204);
-    // ورمز عامل الوسائط مقبول أيضًا
-    await f.worker.post(`/files/${source}/understanding`, { transcript: 'no_audio', shots: 'ready' }).expect(204);
+    // رمز عامل الوسائط لا يبلّغ فهمًا (أقل صلاحية): 404 كبقية /internal/* بلا رمز صالح، ولا أثر
+    await f.worker.post(`/files/${source}/understanding`, { transcript: 'failed', shots: 'failed' }).expect(404);
 
     const row = (await h.pool.query(`SELECT material_id, transcript_state, shots_state FROM material_understandings WHERE file_id = $1`, [source])).rows;
     expect(row).toEqual([{ material_id: m, transcript_state: 'no_audio', shots_state: 'ready' }]);
@@ -90,6 +90,25 @@ describe('understanding report', () => {
     expect((await list()).understanding).toEqual({ transcript: 'pending', shots: 'ready' });
     await f.worker.post(`/files/${source}/understanding`, { transcript: 'disabled', shots: 'ready' }, tokens.ai).expect(204);
     expect((await list()).understanding).toEqual({ transcript: 'disabled', shots: 'ready' });
+  });
+
+  describe('with AI_WORKER_TOKEN unset', () => {
+    let noAi: Harness;
+    beforeAll(async () => {
+      noAi = await createHarness({ env: { MEDIA_WORKER_TOKEN: tokens.media, PRODUCTION_DRAFTS_ENABLED: 'true' }, overrides: [[OBJECT_STORAGE, storage]] });
+    });
+    afterAll(() => noAi.close());
+
+    it('answers 404 to every token, the media worker one included, and records nothing', async () => {
+      const m = await f.material(reporter);
+      const source = await f.original(m);
+      const noAiFix = productionFixtures(noAi, storage, tokens);
+      for (const token of [tokens.media, tokens.ai, '']) {
+        await noAiFix.worker.post(`/files/${source}/understanding`, { transcript: 'ready', shots: 'ready' }, token).expect(404);
+      }
+      expect((await h.pool.query(`SELECT 1 FROM material_understandings WHERE file_id = $1`, [source])).rows).toHaveLength(0);
+      expect((await draftReady(source)).rows).toHaveLength(0);
+    });
   });
 
   describe('with PRODUCTION_DRAFTS_ENABLED off (the default)', () => {
