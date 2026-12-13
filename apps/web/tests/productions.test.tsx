@@ -39,6 +39,7 @@ const edl = (patch: Record<string, unknown> = {}) => ({
   finishing: { loudness_target_lufs: -14, true_peak_max_dbtp: -1, color: "normalize_only" }, notes: [], ...patch,
 });
 const safe = (patch: Partial<ProductionDraft> = {}) => safeDraft(draft(patch))!;
+const queuedDraft = { state: "requested", file_id: null, cover_file_id: null, started_at: null, completed_at: null, output_duration_ms: null, loudness: null } as const;
 const detail = (patch: Partial<ProductionDraft> = {}, edlPatch: Record<string, unknown> = {}): SafeDetail => ({ ...safe(patch), edl: safeEdl(edl(edlPatch)) });
 const noop = () => {};
 function view(options: { me?: Me; material?: Material; list?: DraftList | null; status?: number; current?: SafeDraft | null; detail?: SafeDetail | null; blocked?: Parameters<typeof DraftsView>[0]["blocked"]; limited?: boolean; refusal?: Parameters<typeof DraftsView>[0]["decisionRefusal"]; locale?: "ar" | "en" } = {}) {
@@ -116,6 +117,19 @@ describe("the card states (PLAN §6)", () => {
     const html = view({ me: supervisor, list: { items: [current], understanding: null }, detail: detail({ template: "vertical_story", aspect: "vertical" }, { template: "vertical_story", aspect: "vertical", speech_source: "audio_energy", overlays: { captions: { burned_in: false } } }) });
     expect(html).toContain(p.audioEnergy); expect(html).not.toContain('data-testid="production-speech"'); expect(html).not.toContain(p.speech.restricted);
     expect(safeEdl(edl({ speech_source: "audio_energy", overlays: { captions: { burned_in: true } } }))?.captions).toBe(false);
+  });
+  it("shows the actual duration next to the target, and says why a draft is well short of it", () => {
+    // المجمِّع لا يضع تغطية فوق الكلام ولا في وقفة حتى 5 ث: كلام متصل يعطي مسودة أقصر من الهدف، بل من حدّ القالب (26.6 من 45 ث)
+    const story = { template: "vertical_story", aspect: "vertical", target_duration_ms: 45000 } as const;
+    const short = view({ list: { items: [safe({ ...story, output_duration_ms: 26600 })], understanding: null }, detail: detail({ ...story, output_duration_ms: 26600 }, { template: "vertical_story", aspect: "vertical", target_duration_ms: 45000, output: { duration_ms: 26600, body_ms: 22600, sequence: [] } }) });
+    expect(short).toContain(`${p.duration.split("{duration}")[0]}<bdi><span dir="ltr">${p.seconds.replace("{s}", "26.6")}</span></bdi>`); expect(short).toContain(p.seconds.replace("{s}", "45.0")); expect(short).toContain(p.shorterThanTarget);
+    // نقص لا تسدّه لقطة تغطية لا يُقال عنه شيء، والأصل القصير سببه ملاحظته لا الكلام
+    const close = view({ list: { items: [safe({ output_duration_ms: 88120 })], understanding: null } }); expect(close).toContain(p.seconds.replace("{s}", "88.1")); expect(close).not.toContain(p.shorterThanTarget);
+    const source = view({ list: { items: [safe({ ...story, output_duration_ms: 26600 })], understanding: null }, detail: detail({ ...story, output_duration_ms: 26600 }, { template: "vertical_story", aspect: "vertical", target_duration_ms: 45000, notes: ["short_source"] }) });
+    expect(source).not.toContain(p.shorterThanTarget); expect(source).toContain(p.edl.notes.short_source);
+    // قبل الإنتاج: المدة المحسوبة في قائمة القص
+    const planned = safe({ ...queuedDraft, ...story }), early = view({ list: { items: [planned], understanding: null }, detail: { ...planned, edl: safeEdl(edl({ template: "vertical_story", aspect: "vertical", target_duration_ms: 45000, output: { duration_ms: 26600, body_ms: 22600, sequence: [] } })) } });
+    expect(early).toContain(p.seconds.replace("{s}", "26.6")); expect(early).toContain(p.shorterThanTarget); expect(en.production.shorterThanTarget).toContain("B-roll");
   });
   it("notes the 9:16 centre-crop upscale on vertical drafts only", () => {
     const vertical = safe({ template: "vertical_story", aspect: "vertical" });

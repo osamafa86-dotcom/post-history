@@ -1044,6 +1044,8 @@ button.production-row[aria-pressed="true"] { border-width: 2px; border-color: va
 .production-media .material-player { border-radius: var(--v2-radius-sm); }
 .production-cover { display: grid; gap: var(--v2-space-2); margin: 0; }
 .production-cover img { display: block; inline-size: 100%; block-size: auto; border-radius: var(--v2-radius-chip); }
+.production-duration-line, .production-short { margin: 0; }
+.production-short { color: var(--v2-c-state-warn); }
 .production-facts { display: flex; flex-wrap: wrap; gap: var(--v2-space-2) var(--v2-space-5); margin: 0; }
 .edl { display: grid; gap: var(--v2-space-2); }
 .edl .caption { margin: 0; }

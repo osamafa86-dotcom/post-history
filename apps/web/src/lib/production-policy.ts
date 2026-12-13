@@ -223,6 +223,21 @@ export function changedSince(draft: Pick<ProductionDraft, "material_version"> & 
   return draft.material_version < material.version ? "material" : null;
 }
 
+/** مدة المسودة الفعلية: المقيسة بعد الإنتاج، أو المحسوبة في قائمة القص قبله؛ `null` إن لم تُعرف. */
+export const draftDuration = (draft: Pick<ProductionDraft, "output_duration_ms">, edl: Pick<SafeEdl, "duration_ms"> | null) => draft.output_duration_ms ?? edl?.duration_ms ?? null;
+/**
+ * أقصر من فرق لا تسدّه لقطة تغطية (أقصرها 1500 م ث في قواعد التجميع)، فالنقص أقل منه حشو لا يُضاف ولا يُقال عنه شيء.
+ */
+export const shortfallMs = 2000;
+/**
+ * المسودة أقصر من مدتها المستهدفة لأن الكلام متصل: المجمِّع لا يضع لقطات تغطية فوق الكلام ولا في وقفة حتى 5 ث، فقد تقصر عن الهدف بل
+ * عن حدّ القالب الأدنى. لا يُقال ذلك حين يقول التجميع إن الأصل نفسه أقصر من حدّ القالب (`short_source`)، فذاك سببه.
+ */
+export function shorterThanTarget(draft: Pick<ProductionDraft, "output_duration_ms" | "target_duration_ms">, edl: Pick<SafeEdl, "duration_ms" | "notes"> | null) {
+  const duration = draftDuration(draft, edl);
+  return duration !== null && draft.target_duration_ms - duration >= shortfallMs && !edl?.notes.includes("short_source");
+}
+
 /** موضع على الأصل بالعُشر: «م:ث.ع» أو «س:دد:ثث.ع»، أرقام لاتينية. */
 export function edlTime(ms: number) {
   const tenths = Math.max(0, Math.round(ms / 100)), seconds = Math.floor(tenths / 10), h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60;

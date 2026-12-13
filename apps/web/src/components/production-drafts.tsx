@@ -7,7 +7,7 @@ import type { Material, Me } from "@/lib/types";
 import { hasRole } from "@/lib/review";
 import { pollWhile } from "@/lib/render-policy";
 import { accountName } from "@/lib/work-name";
-import { cardMismatch, changedSince, chosenDraft, draftView, flagged, productionConditions, productionLimit, productionPollMs, productionRoles, secondsText, shouldPollDrafts, speechRoles, understandingPending, unfinished,
+import { cardMismatch, changedSince, chosenDraft, draftDuration, draftView, shorterThanTarget, flagged, productionConditions, productionLimit, productionPollMs, productionRoles, secondsText, shouldPollDrafts, speechRoles, understandingPending, unfinished,
   type DraftList, type DraftView, type ProductionCondition, type SafeDetail, type SafeDraft, type SpeechClip } from "@/lib/production-policy";
 import { useUser } from "./session-boundary";
 import { Icon, type IconName } from "./icon";
@@ -115,6 +115,7 @@ export function DraftsView({ locale, material, me, list, status, current, detail
 function DraftPanel({ locale, material, me, draft, detail, limited, refusal, onRequest, onDecide }: { locale: Locale; material: Material; me: Me; draft: SafeDraft; detail: ViewProps["detail"]; limited: boolean; refusal: DecisionRefusal | null; onRequest: ViewProps["onRequest"]; onDecide: ViewProps["onDecide"] }) {
   const m = messages[locale], p = m.production, view = draftView(draft), tone = look[view], edl = detail?.value?.edl ?? null, changed = changedSince(draft, material);
   const mismatch = view === "pending" && cardMismatch(draft, material), seconds = (ms: number) => p.seconds.replace("{s}", secondsText(ms));
+  const duration = draftDuration(draft, edl), short = shorterThanTarget(draft, edl);
   const refused = refusal?.code === "production_not_allowed" ? refusal.failed.map(c => p.blocked[c]) : refusal?.code === "production_state_conflict" ? [p.blocked.state] : [];
   if (mismatch && !refused.includes(p.blocked.warning_card)) refused.push(p.blocked.warning_card);
   const state = view === "rejected" ? fill(p.view.rejected, { reason: draft.reject_reason ? p.rejectReasons[draft.reject_reason] : p.rejectReasons.other }) : p.view[view];
@@ -130,8 +131,10 @@ function DraftPanel({ locale, material, me, draft, detail, limited, refusal, onR
       {draft.template === "vertical_story" && <li data-testid="production-vertical-help"><Icon name="film" size={16} /><span>{p.verticalHelp}</span></li>}
     </ul>
     {draft.state === "ready" && <DraftMedia key={`media:${draft.id}`} locale={locale} material={material} draft={draft} />}
+    {/* المدة الفعلية بجانب المستهدفة: الناتج المقيس للجاهزة، والمحسوب في قائمة القص قبلها */}
+    {duration !== null && <p className="production-duration-line caption" data-testid="production-duration">{fill(p.duration, { duration: <span dir="ltr">{seconds(duration)}</span>, target: <span dir="ltr">{seconds(draft.target_duration_ms)}</span> })}</p>}
+    {short && <p className="production-short caption" data-testid="production-short">{p.shorterThanTarget}</p>}
     {draft.state === "ready" && <p className="production-facts caption">
-      {draft.output_duration_ms !== null && <span>{fill(p.duration, { duration: <span dir="ltr">{seconds(draft.output_duration_ms)}</span>, target: <span dir="ltr">{seconds(draft.target_duration_ms)}</span> })}</span>}
       {draft.loudness && <span data-testid="production-loudness">{draft.loudness.integrated_lufs !== null && fill(p.loudness, { x: <span dir="ltr">{draft.loudness.integrated_lufs.toFixed(1)}</span> })}{!draft.loudness.normalized && <> {p.loudnessSkipped}</>}</span>}
       <span>{fill(p.summary, { soundbites: <span dir="ltr">{draft.edl_summary.soundbites}</span>, broll: <span dir="ltr">{draft.edl_summary.b_roll}</span>, excluded: <span dir="ltr">{draft.edl_summary.excluded}</span> })}</span>
     </p>}

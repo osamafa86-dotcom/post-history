@@ -161,11 +161,13 @@ test("the transcript panel: soundbite speech for an edit role on demand; a produ
   await expect(card(page).getByRole("button", { name: p.approve, exact: true })).toBeEnabled(); expect(mock.speech).toBe(0);
 });
 
-test("a draft cut by sound level says so and has no transcript panel", async ({ page }) => {
-  await login(page, "chief"); const mock = await setup(page, { items: [draft({ template: "vertical_story", aspect: "vertical" })], understanding: { transcript: "disabled", shots: "ready" } });
+test("a draft cut by sound level says so and has no transcript panel; a draft well short of its target says why", async ({ page }) => {
+  await login(page, "chief"); const mock = await setup(page, { items: [draft({ template: "vertical_story", aspect: "vertical", target_duration_ms: 45000, output_duration_ms: 26600 })], understanding: { transcript: "disabled", shots: "ready" } });
   await page.route(`**/api/bff/materials/${id}/production-drafts/${draftId}`, route => route.fulfill({ json: { ...mock.list.items[0], edl: edl("vertical_story", "audio_energy") } }));
   await open(page); await expect(page.getByTestId("production-audio-energy")).toHaveText(p.audioEnergy); await expect(page.getByTestId("production-speech")).toHaveCount(0);
   await expect(page.getByTestId("production-panel").getByTestId("material-player")).toHaveAttribute("data-shape", "portrait");
+  await expect(page.getByTestId("production-duration")).toHaveText(p.duration.replace("{duration}", p.seconds.replace("{s}", "26.6")).replace("{target}", p.seconds.replace("{s}", "45.0")));
+  await expect(page.getByTestId("production-short")).toHaveText(p.shorterThanTarget);
 });
 
 test("phone in English: LTR chrome, 44px targets, the request sheet and no horizontal scroll", async ({ page }) => {

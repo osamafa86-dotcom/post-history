@@ -2848,6 +2848,7 @@
     "coverAlt": "Draft cover",
     "coverUnavailable": "Cover unavailable",
     "duration": "Duration {duration} of {target} targeted",
+    "shorterThanTarget": "Shorter than requested because the speech is continuous and no B-roll was placed over speech",
     "seconds": "{s} s",
     "loudness": "Measured loudness {x} LUFS",
     "loudnessSkipped": "The audio is too quiet to normalise, so it was left as is",

@@ -2848,6 +2848,7 @@
     "coverAlt": "غلاف المسودة",
     "coverUnavailable": "الغلاف غير متاح",
     "duration": "المدة {duration} من {target} مستهدفة",
+    "shorterThanTarget": "أقصر من المدة المطلوبة لأن الكلام متصل ولم تُوضع لقطات تغطية فوق الكلام",
     "seconds": "{s} ث",
     "loudness": "الجهارة المقيسة {x} LUFS",
     "loudnessSkipped": "الصوت أخفض من أن يُطبَّع، فبقي كما هو",
