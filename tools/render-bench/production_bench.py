@@ -9,6 +9,7 @@
   على مصدر العلامات (صورة سوداء تُرمَّز بلا كلفة) وعلى مصدر مزدحم بالدقة نفسها (`busy__*`: testsrc2 وصوت يشبه الكلام).
 - الذاكرة: مجموع RSS لشجرة العمليات (عيّنة كل 200 ms، حدّ أعلى لأن الصفحات المشتركة تُعدّ مرتين)، وأكبر RSS لعملية فرعية،
   و`memory.peak` للحاوية حين تكون الحاوية للقياس وحده (`--own-cgroup`). وذروة القرص المؤقت (المصدر والقطع والناتج).
+- الذروة بعد الترميز الأول (`true_peak_first_dbtp`) والكسب الذي خفضها إن تجاوزت الحدّ (`true_peak_gain_db`).
 - الجهارة المقيسة من الناتج: الذروة ≤ −1 dBTP في كل حالة، والهدف (−14 ± 1 LU) على مصدر يشبه الكلام بالجهارة؛ صوت
   العلامات نبضات قصيرة يغلب فيها حدّ الذروة الهدفَ، فتُسجَّل جهارته ولا يُحكم بها.
 - التزامن: كل ومضة في الناتج معها نبضتها ≤ 40 ms. ودقة القص: مواضع الومضات في الناتج كما يحسبها الـ EDL ± إطار.
@@ -121,6 +122,13 @@ def synthetic_edl(template: str, info: Probe, warning: bool) -> tuple[dict, list
 
 def _v(x: float | bool | None) -> float | bool | str:
     return "none" if x is None else x
+
+
+def true_peak_fields(made) -> dict:
+    """الذروة بعد الترميز الأول، والكسب الذي خفضها إن لزم (0 حين لم يلزم). المسلَّم في `true_peak_dbtp`."""
+    fix = made.true_peak or {}
+    return {"true_peak_first_dbtp": _v(fix.get("first_true_peak_dbtp", made.loudness["true_peak_dbtp"])),
+            "true_peak_gain_db": fix.get("gain_db", 0.0)}
 
 
 def job_for(template: str, edl: dict, captions: list[dict], warning: bool) -> ProductionJob:
@@ -272,6 +280,7 @@ def measure(c: ProdCase, renderer: ProductionRenderer, work: Path) -> dict:
     jpg = cover.read_bytes() if cover.exists() else b""
     loud = made.loudness
     r: dict = dict(made.timings)
+    r.update(true_peak_fields(made))
     r.update({
         "total_s": round(total, 2),
         "total_to_output_duration": round(total / seconds, 3),
@@ -346,7 +355,8 @@ def measure_busy(renderer: ProductionRenderer, work: Path, c: ProdCase) -> dict:
     (d / "cover.jpg").unlink(missing_ok=True)
     i, tp = loud["integrated_lufs"], loud["true_peak_dbtp"]
     ok = loud["normalized"] and i is not None and tp is not None and abs(i + 14) <= 1 and tp <= -1
-    return {**made.timings, "total_s": round(total, 2), "total_to_output_duration": round(total / seconds, 3),
+    return {**made.timings, **true_peak_fields(made), "total_s": round(total, 2),
+            "total_to_output_duration": round(total / seconds, 3),
             "source_s": round(info.duration_ms / 1000, 1), "output_duration_ms": made.video.duration_ms,
             "out_mbps": round(size * 8 / seconds / 1e6, 2), "tree_rss_peak_mb": round(rss.peak_kb / 1024, 1),
             **{k: _v(v) for k, v in loud.items()}, "loudness_ok": ok}

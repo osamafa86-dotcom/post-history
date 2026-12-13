@@ -59,8 +59,9 @@
   بـ `render.cut_filters` المشتركة مع التصدير. القالبان `news_report` (1920×1080، ملء مموّه) و`vertical_story` (1080×1920، قصّ
   من المركز، ترجمة محروقة حين `speech_source: transcript` وحده). قطع Remotion (`render/production.mjs`: المقدّمة والخاتمة
   ProRes والصور PNG، والترجمة في جلسة واحدة) يركّبها رسم FFmpeg واحد، والصور RGBA بمصفوفة BT.709 صراحةً. الجهارة بمرّتين
-  إلى `edl.finishing.loudness_target_lufs` وذروة ≤ `true_peak_max_dbtp` على الملف المسلَّم (هامش ديسيبل لـ AAC)،
-  والناتج يُقاس بـ `ebur128` ويُرسل مع الملفين في بلاغ إكمال واحد. الغلاف JPEG بمصفوفة 601 ونطاق كامل بلا EXIF. اللون مطبَّع
+  إلى `edl.finishing.loudness_target_lufs` وذروة ≤ `true_peak_max_dbtp` مضمونة على الملف المسلَّم: هامش ديسيبل لـ AAC،
+  ثم قياس بعد الترميز، وفوق الحدّ كسب أدنى بالفارق + 0.3 dB وترميز واحد آخر، وإن بقيت فوقه `render_failed` بلا ملف
+  (`TruePeakOverCeiling`). والناتج يُقاس بـ `ebur128` ويُرسل مع الملفين في بلاغ إكمال واحد. الغلاف JPEG بمصفوفة 601 ونطاق كامل بلا EXIF. اللون مطبَّع
   وحده (`PRODUCTION_COLOR=off`). القياس `tools/render-bench/production_bench.py` (`partial`)، والمواصفة
   `docs/design/specs/production-templates.md`.
 - التشغيل محليًا: `docker build --target test -t media-worker:test workers/media && docker run --rm media-worker:test`.
