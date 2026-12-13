@@ -4157,10 +4157,10 @@ export interface components {
             mime_type: "image/jpeg";
             technical: components["schemas"]["MediaTechnical"] & unknown;
         };
-        /** @description ناتج المسودة: الفيديو، والغلاف (أو `null` حين لا غلاف)، وجهارة الناتج كما قاسها العامل بعد الترميز (EBU R128). */
+        /** @description ناتج المسودة: الفيديو، والغلاف (يغيب حين لا غلاف)، وجهارة الناتج كما قاسها العامل بعد الترميز (EBU R128). */
         MediaProductionCompletion: {
             video: components["schemas"]["MediaProductionVideo"];
-            cover: components["schemas"]["MediaProductionCover"] | null;
+            cover?: components["schemas"]["MediaProductionCover"];
             loudness: {
                 /** @description `null` حين لا يُقاس (صمت) */
                 integrated_lufs: number | null;

@@ -6687,15 +6687,12 @@ components:
       x-internal: true
       type: object
       additionalProperties: false
-      required: [video, cover, loudness]
+      required: [video, loudness]
       description: >-
-        ناتج المسودة: الفيديو، والغلاف (أو `null` حين لا غلاف)، وجهارة الناتج كما قاسها العامل بعد الترميز (EBU R128).
+        ناتج المسودة: الفيديو، والغلاف (يغيب حين لا غلاف)، وجهارة الناتج كما قاسها العامل بعد الترميز (EBU R128).
       properties:
         video: { $ref: "#/components/schemas/MediaProductionVideo" }
-        cover:
-          oneOf:
-            - $ref: "#/components/schemas/MediaProductionCover"
-            - type: "null"
+        cover: { $ref: "#/components/schemas/MediaProductionCover" }
         loudness:
           type: object
           additionalProperties: false
