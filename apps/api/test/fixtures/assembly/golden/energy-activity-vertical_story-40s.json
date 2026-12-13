@@ -1,0 +1,199 @@
+{
+  "format_version": 1,
+  "rules_version": "assembly-v1",
+  "status": "draft",
+  "route": "local",
+  "template": "vertical_story",
+  "aspect": "vertical",
+  "target_duration_ms": 40000,
+  "source_start_pts_us": 0,
+  "speech_source": "audio_energy",
+  "inputs": {
+    "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+    "source_duration_ms": 60000,
+    "transcript_file_id": null,
+    "transcript_sha256": null,
+    "shots_file_id": "f0000000-0000-4000-8000-0000000000a3",
+    "shots_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "output": {
+    "duration_ms": 38960,
+    "body_ms": 34960,
+    "sequence": [
+      {
+        "kind": "intro",
+        "duration_ms": 2000
+      },
+      {
+        "kind": "body"
+      },
+      {
+        "kind": "outro",
+        "duration_ms": 2000
+      }
+    ]
+  },
+  "clips": [
+    {
+      "index": 0,
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 1880,
+      "out_ms": 9700,
+      "at_ms": 2000,
+      "role": "soundbite",
+      "reasons": [
+        "voiced_range",
+        "chronological"
+      ],
+      "score": 0.76,
+      "shots": [
+        0,
+        1
+      ],
+      "quality": {
+        "shaky": false,
+        "blurry": false,
+        "exposure": "ok"
+      }
+    },
+    {
+      "index": 1,
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 12880,
+      "out_ms": 25200,
+      "at_ms": 9820,
+      "role": "soundbite",
+      "reasons": [
+        "voiced_range",
+        "chronological"
+      ],
+      "score": 0.6,
+      "shots": [
+        2,
+        3,
+        4
+      ],
+      "quality": {
+        "shaky": false,
+        "blurry": false,
+        "exposure": "ok"
+      }
+    },
+    {
+      "index": 2,
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 43000,
+      "out_ms": 47000,
+      "at_ms": 22140,
+      "role": "b_roll",
+      "reasons": [
+        "best_remaining_shot",
+        "chronological"
+      ],
+      "score": 0.931,
+      "shots": [
+        7
+      ],
+      "quality": {
+        "shaky": false,
+        "blurry": false,
+        "exposure": "ok"
+      }
+    },
+    {
+      "index": 3,
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 47880,
+      "out_ms": 58700,
+      "at_ms": 26140,
+      "role": "soundbite",
+      "reasons": [
+        "voiced_range",
+        "chronological"
+      ],
+      "score": 0.84,
+      "shots": [
+        7,
+        8,
+        9
+      ],
+      "quality": {
+        "shaky": false,
+        "blurry": false,
+        "exposure": "ok"
+      }
+    }
+  ],
+  "excluded": [
+    {
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 200,
+      "out_ms": 1880,
+      "reason": "over_budget"
+    },
+    {
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 10000,
+      "out_ms": 12000,
+      "reason": "silence"
+    },
+    {
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 25500,
+      "out_ms": 29500,
+      "reason": "over_budget"
+    },
+    {
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 31000,
+      "out_ms": 35000,
+      "reason": "over_budget"
+    },
+    {
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 37000,
+      "out_ms": 40000,
+      "reason": "over_budget"
+    },
+    {
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 40000,
+      "out_ms": 43000,
+      "reason": "silence"
+    },
+    {
+      "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+      "in_ms": 58700,
+      "out_ms": 59800,
+      "reason": "over_budget"
+    }
+  ],
+  "overlays": {
+    "logo": true,
+    "lower_third": {
+      "at_ms": 2000,
+      "duration_ms": 4000,
+      "title": "from_material",
+      "location": true
+    },
+    "captions": {
+      "burned_in": false,
+      "source": null
+    },
+    "warning_card": false
+  },
+  "cover": {
+    "source_file_id": "f0000000-0000-4000-8000-0000000000a1",
+    "at_ms": 45000,
+    "shot_index": 7,
+    "reasons": [
+      "sharpest_well_exposed"
+    ]
+  },
+  "finishing": {
+    "loudness_target_lufs": -14,
+    "true_peak_max_dbtp": -1,
+    "color": "normalize_only"
+  },
+  "notes": []
+}

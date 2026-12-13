@@ -65,6 +65,15 @@ export const NOTIFICATION_TITLES: Record<string, Record<Locale, string>> = {
     ar: 'تعذّر إنتاج نسختك من المادة #{ref} على قالب «الشاهد»',
     en: 'Your Witness-template copy of material #{ref} could not be made',
   },
+  // المسودة الآلية (ADR 0127) لطالبها أو لمن حجز المادة: رقم المادة وحالة المسودة، بلا عنوانها ولا مكانها ولا سبب الفشل
+  'production.completed': {
+    ar: 'المسودة الآلية للمادة #{ref} جاهزة للمراجعة',
+    en: 'The automatic draft of material #{ref} is ready for review',
+  },
+  'production.failed': {
+    ar: 'تعذّر إنتاج المسودة الآلية للمادة #{ref}',
+    en: 'The automatic draft of material #{ref} could not be made',
+  },
   // إسناد المادة إلى المونتير (ADR 0096): رقم المادة وحده، بلا ملاحظة ولا موعد ولا اسم
   'assignment.created': { ar: 'مهمة جديدة: المادة #{ref}', en: 'New task: material #{ref}' },
   'assignment.done': { ar: 'سُلّمت مهمة المادة #{ref}', en: 'Task on material #{ref} delivered' },

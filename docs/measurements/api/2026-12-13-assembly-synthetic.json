@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "tool": "other",
+  "role": "وكيل الذكاء الاصطناعي",
+  "test_name": "assembly-synthetic",
+  "started_at": "2026-12-13T00:33:22.649Z",
+  "ended_at": "2026-12-13T00:33:37.184Z",
+  "result": "info",
+  "device": {
+    "platform": "server",
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz, 1 CPU (taskset), Node v22.23.5",
+    "os_version": "linux"
+  },
+  "upload_path": "n/a",
+  "metrics": {
+    "cases": 3000,
+    "invariants_failed": 0,
+    "shuffled_identical": 3000,
+    "speech_source_transcript": 2222,
+    "speech_source_audio_energy": 778,
+    "no_usable_footage": 32,
+    "soundbite_over_body_cases": 0,
+    "short_source_cases": 1556,
+    "soundbite_clips": 11856,
+    "b_roll_clips": 11984,
+    "excluded_ranges": 158960,
+    "assemble_ms_p50": 0.502,
+    "assemble_ms_p95": 9.003,
+    "assemble_ms_max": 27.478,
+    "longest_source_s": 1800,
+    "longest_assemble_ms_median_of_5": 42.4,
+    "longest_edl_bytes": 110399,
+    "longest_excluded_ranges": 971
+  },
+  "notes": "Rule-based assembly v1 (apps/api/src/productions/assembly), pure function, on seeded synthetic transcripts and shots (sources of 6 s to 15 min, random cuts, shaky, blurry, exposure and duplicate flags, pauses, repeated takes, missing v2 fields, no shots, no transcript with activity or silences only). Invariants: chronological, non-overlapping, inside the source, total within target (or the noted shortest-soundbite fallback within the template maximum), soundbite edges on word edges plus padding, no B-roll in a flagged or repeated shot, excluded ranges never on a clip, cover inside a clip, no transcript text in the EDL, and a byte-identical EDL when shots, silences and activity are shuffled. Runtime is per call in one Node process; longest_* is a 30-minute source with a cut every 2 s and continuous speech. The EDLs also validate against contracts/schemas/production-edl.json (contract.spec.ts). Quality of the selection on real footage is not measured."
+}

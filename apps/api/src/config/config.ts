@@ -231,6 +231,27 @@ const schema = z.object({
     .transform((v) => v === 'true'),
   // حدّ مدة الأصل للنسخة بالمللي ثانية؛ مؤقت يثبّته القياس (ADR 0091 البند 7)، ويُعاد في details.max_source_duration_ms
   MEDIA_RENDER_MAX_SOURCE_MS: z.coerce.number().int().min(1000).default(300_000),
+  // المسودة الآلية (ADR 0127): مطفأة = نقاط /materials/{id}/production-drafts ونقاط العامل الخاصة بها 404. تجوز في المعاينة والتجربة
+  // الميدانية وتبقى مطفأة في الإنتاج حتى يُعاد قرار ترخيص Remotion (ADR 0091 البند 8)
+  PRODUCTION_DRAFTS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // الكنس الدوري الذي يُنتج المسودة بلا طلب لكل أصل فُهم ومادته مقبولة أو عاجلة؛ يلزمه PRODUCTION_DRAFTS_ENABLED
+  PRODUCTION_AUTO_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // قوالب المسودة الآلية، مفصولة بفاصلة؛ مسودة لكل قالب لكل أصل
+  PRODUCTION_AUTO_TEMPLATES: z
+    .string()
+    .default('news_report,vertical_story')
+    .transform((v) => [...new Set(v.split(',').map((s) => s.trim()).filter(Boolean))])
+    .refine((list) => list.length > 0 && list.every((t) => t === 'news_report' || t === 'vertical_story'), 'must be news_report and/or vertical_story')
+    .transform((list) => list as Array<'news_report' | 'vertical_story'>),
+  PRODUCTION_AUTO_INTERVAL_S: z.coerce.number().int().min(5).max(3600).default(15),
+  // حدّ مدة الأصل للمسودة (آلية أو عند الطلب) بالمللي ثانية
+  PRODUCTION_MAX_SOURCE_MS: z.coerce.number().int().min(1000).default(1_800_000),
   // رمز عامل الوسائط لنقاط /internal/media/* (ترويسة Bearer)، منفصل عن TUSD_HOOK_SECRET؛ غير مضبوط = النقاط 404
   MEDIA_WORKER_TOKEN: z
     .string()
@@ -249,8 +270,9 @@ const schema = z.object({
     .optional(),
   // لقطة لوحة غرفة الأخبار لكل مستخدم ونطاقه (قرار المنسّق على #187): تُعاد ≤ هذه المدة ثم تُحسب من جديد؛ 0 = بلا لقطة
   DASHBOARD_SNAPSHOT_MS: z.coerce.number().int().min(0).max(5000).default(5000),
-  // رمز عامل التفريغ المحلي: يُقبل على POST /internal/media/files/{id}/derivatives لنوعي transcript وcaptions وحدهما
-  // (ولا شيء غيره)، منفصل عن MEDIA_WORKER_TOKEN؛ غير مضبوط = العامل لا يصل
+  // رمز عامل الذكاء الاصطناعي المحلي: يُقبل على POST /internal/media/files/{id}/derivatives لأنواعه وحدها (transcript وcaptions
+  // وshot_list وshots) وعلى POST /internal/media/files/{id}/understanding (ولا شيء غيرهما)، منفصل عن MEDIA_WORKER_TOKEN؛ غير مضبوط =
+  // العامل لا يصل
   AI_WORKER_TOKEN: z
     .string()
     .regex(/^[A-Za-z0-9_-]{32,256}$/, 'must be 32-256 characters of [A-Za-z0-9_-]')
@@ -446,6 +468,13 @@ const validated = schema.superRefine((c, ctx) => {
     ctx.addIssue({ code: 'custom', path: ['FIELD_ENCRYPTION_KEY_PREVIOUS_VERSION'], message: 'set together with FIELD_ENCRYPTION_KEY_PREVIOUS' });
   } else if (c.FIELD_ENCRYPTION_KEY_PREVIOUS_VERSION === c.FIELD_ENCRYPTION_KEY_VERSION) {
     ctx.addIssue({ code: 'custom', path: ['FIELD_ENCRYPTION_KEY_PREVIOUS_VERSION'], message: 'must differ from FIELD_ENCRYPTION_KEY_VERSION' });
+  }
+  if (c.PRODUCTION_AUTO_ENABLED && !c.PRODUCTION_DRAFTS_ENABLED) {
+    ctx.addIssue({ code: 'custom', path: ['PRODUCTION_AUTO_ENABLED'], message: 'needs PRODUCTION_DRAFTS_ENABLED' });
+  }
+  // ADR 0127: المسودة الآلية «استعمال آلي» لا يغطيه ترخيص Remotion المجاني، فلا تُشغَّل في مرحلة الإنتاج قبل قرار جديد
+  if (c.PRODUCTION_DRAFTS_ENABLED && c.DEPLOY_STAGE === 'production') {
+    ctx.addIssue({ code: 'custom', path: ['PRODUCTION_DRAFTS_ENABLED'], message: 'not allowed with DEPLOY_STAGE=production until the renderer licence is decided' });
   }
   if (c.UPLOAD_VERIFIER === 'in_process' && c.VERIFY_CONCURRENCY >= c.DATABASE_POOL_MAX) {
     ctx.addIssue({ code: 'custom', path: ['VERIFY_CONCURRENCY'], message: 'must be lower than DATABASE_POOL_MAX' });
