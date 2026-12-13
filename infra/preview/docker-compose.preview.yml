@@ -1,26 +1,37 @@
 # معاينة خفيفة على خادم مشترك (ADR 0023): Postgres وRedis وMinIO والخادم والويب، وtusd وبوابة ingest للرفع من الحاسوب،
-# وعامل الوسائط بحدود صارمة (ADR 0092: نسخة خفيفة ومصغّرات فقط، بلا تفريغ ولا HLS ولا تسليم ولا C2PA)، ونسخ قالب
-# «مواد متداولة» للتقييم في حاوية media-render (ADR 0091، ملحق ADR 0092)، بصور مبنية في CI (preview-images.yml، لا بناء
-# هنا). على الخادم، من هذا المجلد:
+# وعامل الوسائط بحدود صارمة (ADR 0092: نسخة خفيفة ومصغّرات فقط، بلا HLS ولا تسليم ولا C2PA)، ونسخ قالب «مواد متداولة»
+# للتقييم في حاوية media-render (ADR 0091، ملحق ADR 0092)، والفهم الآلي في ai-worker بملف التشغيل ai (ADR 0127، ملحق ADR 0092
+# بتاريخ 2026-12-12)، بصور مبنية في CI (preview-images.yml، لا بناء هنا). على الخادم، من هذا المجلد:
 #   ./gen-env.sh            # مرة: .env بأسرار عشوائية وشهادة داخلية في tls/، لا يطبع شيئًا سريًا
 #                           # (.env قائم: --add-upload لمفاتيح الرفع، و--add-media لمفاتيح عامل الوسائط، و--add-render
 #                           # لمستخدم media-render في MinIO وعنوانه، و--add-storage لمستخدمي tusd والخادم في MinIO،
 #                           # و--add-media-tls لشهادة الحافة باسم المعاينة نفسه: tls/ قائم من قبل معاينات الويب،
-#                           # و--add-payments اختياري: المزوّد التجريبي للدفع، بلاه يبقى الخادم على none ولا شراء)
-#   ./fetch-images.sh       # الصور الأربع من الإصدار preview-latest (تُتحقق ببصمة sha256 أولًا) ثم docker load
+#                           # و--add-payments اختياري: المزوّد التجريبي للدفع، بلاه يبقى الخادم على none ولا شراء،
+#                           # و--add-ai لرمز عامل الذكاء الاصطناعي ومستخدمه في MinIO وعنوانه)
+#   ./fetch-images.sh       # الصور الخمس من الإصدار preview-latest (تُتحقق ببصمة sha256 أولًا) ثم docker load
+#   # عامل الذكاء الاصطناعي لا يقوم إلا بملف التشغيل ai: سطر COMPOSE_PROFILES=ai في .env تضعه خطوة النشر بعد أن تقيس
+#   # MemAvailable ≥ حده + 1024 MiB (قرار المنسّق 2026-12-12، البند 7)، وحذفه ثم «--profile ai rm -sf ai-worker ai-models» يوقفه.
 #   docker compose -f docker-compose.preview.yml up -d --wait
 #   ./seed-preview.sh       # مرة: حسابات تجريبية ومواد اصطناعية؛ كلمات السر في .env لا في المخرج
 #   ./backfill-media.sh     # الأصول المتحققة قبل العامل: الأعداد وحدها (--wait حتى تنتهي)
 # لا منفذ على المضيف: الوكيل الأمامي للخادم (Caddy) يصل إلى "web" وحده عبر الشبكة الخارجية deploy_default باسم lib-web.
 # بناء iOS التجريبي (ADR 0077): الحافة تمرر /v1/ علنًا إلى الخادم عبر شبكة داخلية ثانية (public-api) عنوان الحافة عليها ليس في BFF_SOURCE_ADDRESSES.
-# الحدود: mem_limit لكل خدمة وmemswap_limit مساوٍ له (بلا swap)، والمجموع 6952 MB تحت سقف 6952 MB (ملحق ADR 0092؛ كان 2856
-# قبل النسخ، و960 في 0023)، منها 1472 لعامل الوسائط و4096 لـ media-render، وكلاهما يمسك ذاكرته وقت المهمة وحدها.
+# الحدود: mem_limit لكل خدمة وmemswap_limit مساوٍ له (بلا swap)، والمجموع 9640 MB تحت سقف 9640 MB (ملحق ADR 0092 بتاريخ
+# 2026-12-12؛ كان 6952 قبل الفهم الآلي، و2856 قبل النسخ، و960 في 0023)، منها 1472 لعامل الوسائط و4096 لـ media-render و2560
+# لـ ai-worker و128 لـ ai-models (تخرج بعد التحقق). media-render وai-worker لا تجتمع مهمتاهما (media-feeder، feed-policy.mjs)،
+# وكلاهما يمسك ذاكرته وقت المهمة وحدها (ai-worker يحمّل النموذج لكل مهمة ثم يحرره: AI_MODEL_RESIDENT=false).
 name: post-history-preview
+
+# سجلات حاوياتنا لا تملأ قرص الخادم المشترك (ملحق ADR 0092 بتاريخ 2026-12-12): json-file بثلاثة ملفات من 10 MB لكل حاوية.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
 
 x-limits: &hardened
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
+  logging: *logging
 
 services:
   postgres:
@@ -123,10 +134,12 @@ services:
     # Storage on the shared server (ADR 0023, 0092): hard quotas, uploads 10112 MiB and derived files 2048 MiB, and tusd's
     # temporary parts (at most the gate's 10 connections x 5 MiB) in 64 MiB outside them; and a least-privilege MinIO user
     # for each client: tusd (read and write the upload bucket only), the API (read both buckets, delete tus objects; no write,
-    # no admin), the media worker (read the uploads but not their .info/.part, read and write media/derived/ only), and
-    # media-render (the same uploads, read and write derived/*/*/renders/ only). The root user is for this container alone.
+    # no admin), the media worker (read the uploads but not their .info/.part, read and write media/derived/ only),
+    # media-render (the same uploads, read and write derived/*/*/renders/ only), and the AI worker (read the light copy and
+    # the 16 kHz audio, read and write its own four draft files; no upload, no original). The root user is for this container alone.
     # The admin calls were killed at 64 MB in CI.
     entrypoint: ["sh", "/minio-init.sh"]
+    logging: *logging
     environment:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
@@ -140,6 +153,8 @@ services:
       S3_MEDIA_SECRET_KEY: ${S3_MEDIA_SECRET_KEY:?gen-env.sh --add-media}
       S3_RENDER_ACCESS_KEY: ${S3_RENDER_ACCESS_KEY:?gen-env.sh --add-render}
       S3_RENDER_SECRET_KEY: ${S3_RENDER_SECRET_KEY:?gen-env.sh --add-render}
+      S3_AI_ACCESS_KEY: ${S3_AI_ACCESS_KEY:?gen-env.sh --add-ai}
+      S3_AI_SECRET_KEY: ${S3_AI_SECRET_KEY:?gen-env.sh --add-ai}
       GOMEMLIMIT: 40MiB
     volumes:
       - ./minio-init.sh:/minio-init.sh:ro
@@ -190,7 +205,7 @@ services:
       # معاينة فقط، لا تُنقل إلى التجربة. الرفع من الحاسوب ومن بناء iOS التجريبي (ADR 0077): tusd خلف بوابة ingest،
       # ورمز الويب يصدره الخادم للـBFF وحده (عنوان الحافة على الشبكة الداخلية)، ورمز التطبيق بشهادة الجهاز. شهادة الجهاز
       # لـ iOS مفتوحة بمعرّف التطبيق الحقيقي (بيئة الإنتاج، وهي ما يستعمله TestFlight؛ بيئة التطوير ممنوعة)، وأندرويد مغلق
-      # (لا PLAY_INTEGRITY_PACKAGE_NAME). لا تفريغ، والإشعارات الخارجية معطّلة.
+      # (لا PLAY_INTEGRITY_PACKAGE_NAME). الإشعارات الخارجية معطّلة.
       ATTESTATION_MODE: production
       APP_ATTEST_APP_ID: Y4R9ZHWK9Y.net.palpost.posthistory
       INGEST_REQUIRED: "true"
@@ -203,7 +218,9 @@ services:
       INTERNAL_ALLOWED_CIDRS: ${PREVIEW_TUSD_IP:-10.211.47.12}/32,${PREVIEW_GATE_IP:-10.211.47.13}/32
       # The ingest gate reaches /internal/ingest/ alone, and the media worker /internal/media/ alone (ADR 0092).
       # media-render reaches what a render needs alone: its render and the source file, then the derivative registration.
-      INTERNAL_SOURCE_PATHS: "${PREVIEW_GATE_IP:-10.211.47.13}/32=/internal/ingest/;${PREVIEW_MEDIA_IP:-10.211.47.14}/32=/internal/media/;${PREVIEW_RENDER_IP:-10.211.47.15}/32=/internal/media/renders/|/internal/media/files/"
+      # The AI worker (ADR 0127; addendum to ADR 0092, 2026-12-12) reaches /internal/media/files/ alone: its derivatives and its
+      # understanding report, with its own token (AI_WORKER_TOKEN, which the API accepts for those kinds alone).
+      INTERNAL_SOURCE_PATHS: "${PREVIEW_GATE_IP:-10.211.47.13}/32=/internal/ingest/;${PREVIEW_MEDIA_IP:-10.211.47.14}/32=/internal/media/;${PREVIEW_RENDER_IP:-10.211.47.15}/32=/internal/media/renders/|/internal/media/files/;${PREVIEW_AI_IP:-10.211.47.16}/32=/internal/media/files/"
       # One file at most 2 GiB (ADR 0023): POST /uploads answers 422 above it (#238), and tusd -max-size matches.
       UPLOAD_MAX_BYTES: "2147483648"
       UPLOAD_RECONCILE_ENABLED: "false"
@@ -217,7 +234,8 @@ services:
       # Signed read links for derived files are signed for the preview's own origin; the edge passes GET on
       # /<media bucket>/derived/<id>/<id>/{proxy-480p.mp4,poster.jpg} to MinIO with the Host unchanged (ADR 0092).
       S3_PUBLIC_ENDPOINT: https://${PREVIEW_DOMAIN}
-      AI_WORKER_TOKEN: ""
+      # The AI worker's token (gen-env.sh --add-ai). The worker itself runs under the "ai" profile alone (COMPOSE_PROFILES in .env).
+      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:?gen-env.sh --add-ai}
       PUSH_DELIVERY_ENABLED: "false"
       # Web passkeys (ADR 0107, 0108) for the preview's own origin alone; the domain comes from .env, never the repository.
       WEBAUTHN_RP_ID: ${PREVIEW_DOMAIN}
@@ -466,7 +484,8 @@ services:
   # الحرة على قرص الحجوم دون PREVIEW_MEDIA_MIN_FREE_GIB (8 افتراضيًا): تبقى المادة معلّقة وتُعاد كل دورة. ويعطي media-render
   # نسخ القالب المطلوبة على media:renders (الخادم لا ينشرها مع in_process) بالقواعد نفسها، والقرص يتسع لحجم الأصل + 1 GiB
   # فوق ذلك الحد. الحجم disk-probe فارغ، يُركَّب ليقيس قرص الحجوم (حيث minio-data وmedia-scratch وrender-scratch) لا ليقرأ
-  # شيئًا. السجل أعداد فقط.
+  # شيئًا. ويعطي ai-worker (ملف التشغيل ai) الأصول المتحققة التي لها نسختها الخفيفة ولا فهم لها، العاجل أولًا، مهمة واحدة لا تنتظر
+  # غيرها، بحارس قرص (النسخة الخفيفة + 512 MiB فوق الحد)؛ ولا يجمع نسخة وفهمًا (feed-policy.mjs). السجل أعداد فقط.
   media-feeder:
     <<: *hardened
     image: post-history-preview-api:latest
@@ -564,6 +583,94 @@ services:
       internal:
         ipv4_address: ${PREVIEW_RENDER_IP:-10.211.47.15}
 
+  # أوزان الفهم الآلي (ADR 0019؛ ملحق ADR 0092 بتاريخ 2026-12-12): تُنزَّل مرة بالبصمة (../ai/models.lock) إلى حجم ai-models ثم
+  # تخرج الحاوية، وفي كل up بعدها تتحقق من الحجم والبصمة بلا تنزيل. وحدها على شبكة لها خروج (ai-fetch)، ولا تلمس مادة ولا
+  # شبكة internal. ملف لا يطابق البصمة لا يُكتب فلا يقوم العامل. 128 MB و0.25 معالج. النموذج PREVIEW_AI_MODEL (CI: tiny).
+  ai-models:
+    profiles: [ai]
+    image: python:3.12-slim-trixie@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1
+    command: ["python3", "/ai/fetch_models.py", "--lock", "/ai/models.lock", "--dest", "/models"]
+    environment:
+      AI_MODELS: ${PREVIEW_AI_MODEL:-faster-whisper-large-v3-turbo}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../ai/fetch_models.py:/ai/fetch_models.py:ro
+      - ../ai/models.lock:/ai/models.lock:ro
+      - ai-models:/models
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=4m"]
+    logging: *logging
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
+    networks: [ai-fetch]
+
+  # الفهم الآلي (ADR 0127؛ ملحق ADR 0092 بتاريخ 2026-12-12): صورة workers/ai، تستهلك media:events بمجموعة ai، فتفرّغ النسخة
+  # الخفيفة محليًا (التفريغ وحده خلف AI_ENABLE_TRANSCRIPT) وتكشف اللقطات وجودتها، وتسجّل مشتقاتها وتقرير الفهم عبر
+  # /internal/media/files/ وحده. يعطيه media-feeder مهمة واحدة لا تجتمع مع نسخة قالب. لا مزوّد خارجي ولا نموذج لغوي ولا خروج:
+  # الشبكة الداخلية وحدها بعنوان ثابت، والأوزان للقراءة فقط. تحصين عامل الوسائط نفسه (مستخدم غير الجذر 10002، جذر للقراءة
+  # فقط، بلا صلاحيات ولا رفع امتيازات)، و2560 MB بلا swap، ومعالجان بأولوية دون المواقع (cpu_shares 128)، وثاني ما يقتله OOM
+  # المضيف بعد media-render (oom_score_adj 700). يحمّل النموذج لكل مهمة ويحرره بعدها (AI_MODEL_RESIDENT=false)، فلا يمسك ذاكرة
+  # النموذج بين المهام. لا يقوم إلا بملف التشغيل ai.
+  ai-worker:
+    <<: *hardened
+    profiles: [ai]
+    image: post-history-preview-ai:latest
+    pull_policy: never
+    depends_on:
+      ai-models:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    user: "10002:10002"
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      AI_API_URL: http://ph-preview-api:3000
+      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:?gen-env.sh --add-ai}
+      S3_ENDPOINT: http://ph-preview-minio:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${S3_AI_ACCESS_KEY:?gen-env.sh --add-ai}
+      S3_SECRET_KEY: ${S3_AI_SECRET_KEY:?gen-env.sh --add-ai}
+      S3_BUCKET_MEDIA: ${S3_BUCKET_MEDIA}
+      AI_SCRATCH_DIR: /scratch
+      AI_MODELS_DIR: /models
+      AI_MODEL: ${PREVIEW_AI_MODEL:-faster-whisper-large-v3-turbo}
+      # Fixed here, not from .env (threat-model §9.1 is applied and tested: the list is in the PR that turned this on).
+      AI_ENABLE_TRANSCRIPT: "true"
+      AI_ENABLE_SHOTS: "true"
+      AI_ENABLE_UNDERSTANDING_REPORT: "true"
+      AI_MODEL_RESIDENT: "false"
+      AI_CPU_THREADS: "2"
+    volumes:
+      - ai-models:/models:ro
+      - ai-scratch:/scratch
+    # Healthy while it holds its connection to the queue, as the media worker: an established TCP connection to Redis (6379 =
+    # 18EB in /proc/net/tcp). grep alone, no interpreter.
+    healthcheck:
+      test: ["CMD-SHELL", "grep -sqE '^ *[0-9]+: [0-9A-F]+:[0-9A-F]{4} [0-9A-F]+:18EB 01 ' /proc/net/tcp /proc/net/tcp6"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    mem_limit: 2560m
+    memswap_limit: 2560m
+    cpus: 2
+    cpu_shares: 128
+    oom_score_adj: 700
+    pids_limit: 128
+    networks:
+      internal:
+        ipv4_address: ${PREVIEW_AI_IP:-10.211.47.16}
+
   # The only service on the shared server's network: X-Robots-Tag noindex, the "preview" banner, and the internal TLS
   # listeners the BFF needs (bound to its address on the internal network alone): one for the API, and one under the
   # preview's own name for the signed links of derived files (addendum to ADR 0092).
@@ -621,6 +728,8 @@ networks:
     internal: true
   deploy_default:
     external: true
+  # ai-models alone (ADR 0019 pattern): the one network with egress, to fetch the pinned weights once. Nothing else joins it.
+  ai-fetch: {}
 
 volumes:
   postgres-data:
@@ -629,4 +738,6 @@ volumes:
   tusd-tmp:
   media-scratch:
   render-scratch:
+  ai-models:
+  ai-scratch:
   disk-probe:

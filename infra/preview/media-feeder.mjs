@@ -16,18 +16,22 @@
 // يعطي حاوية media-render النسخة المطلوبة (requested) الأقدم على media:renders، بالقواعد نفسها (حدث واحد ينتظر على الأكثر،
 // ومفتاح media:feed:render:<النسخة>، وما في media:dead لا يُعاد)، وحارس قرص لكل مهمة: ميزانية ADR 0091 (حجم الأصل + 1 GiB)
 // فوق MEDIA_MIN_FREE_GIB، وإلا تبقى requested وتُعاد في الدورة التالية.
+// والفهم الآلي (قرار المنسّق 2026-12-12، ملحق ADR 0092): لكل أصل فيديو متحقق له نسخته الخفيفة المتحققة ولا فهم مسجّلًا له
+// (material_understandings)، العاجل أولًا، حدث upload.verified على media:events كما ينشره الخادم مع العامل الخارجي؛ مجموعة ai
+// وحدها تأخذه (عامل الوسائط يتجاهله). فيُفهم ما تحقق قبل العامل أيضًا (المجموعة تبدأ من آخر الدفق). مفتاح media:feed:ai:<الملف>،
+// وما في ai:dead لا يُعاد، ولا مهمة والعامل في مهمة أو ينتظره حدث أو في ai:retry شيء، وحارس قرص (النسخة الخفيفة + 512 MiB).
+// والمهمتان الثقيلتان لا تجتمعان (feed-policy.mjs): لا نسخة والذكاء الاصطناعي يعمل، ولا فهم ونسخة جارية أو تنتظر.
 // السجل أعداد فقط: لا معرّف ولا عنوان ولا اسم ملف.
 import { randomUUID } from "node:crypto";
 import { statfsSync, writeFileSync } from "node:fs";
 import pg from "pg";
 import Redis from "ioredis";
+import { AI_STALE_MS, GIB, MIB, aiAlive, aiBudget, aiGate, renderBudget, renderGate } from "./feed-policy.mjs";
 
 const STREAM = "media:events", GROUP = "media", DEAD = "media:dead";
 const RENDER_STREAM = "media:renders", RENDER_GROUP = "render";
+const AI_GROUP = "ai", AI_DEAD = "ai:dead", AI_RETRY = "ai:retry";
 const env = process.env;
-const GIB = 2 ** 30, MIB = 2 ** 20;
-// ميزانية القرص لنسخة القالب فوق حجم أصلها: الطبقة القصيرة والناتج وهامش (ADR 0091 البند 5)
-const RENDER_MARGIN = GIB;
 const minFree = Number(env.MEDIA_MIN_FREE_GIB ?? 8) * GIB;
 const diskPath = env.MEDIA_DISK_PATH ?? "/disk";
 const intervalMs = Number(env.MEDIA_FEED_INTERVAL_S ?? 10) * 1000;
@@ -71,6 +75,18 @@ const RENDERS = `
   WHERE r.state = 'requested'
   ORDER BY r.requested_at, r.id`;
 
+// أصول الفيديو المتحققة التي صنع العامل نسختها الخفيفة ولم يُسجَّل فهمها بعد (مصدر الفهم النسخة الخفيفة، ADR 0020)، العاجل أولًا
+// ثم الأقدم تحققًا. الأصل الذي فحصه العامل فلم يقرأه (media_check) لا نسخة له أصلًا.
+const UNDERSTAND = `
+  SELECT f.id AS file_id, f.material_id, us.id AS session_id, coalesce(p.size_bytes, 0) AS proxy_bytes
+  FROM material_files f
+  JOIN upload_sessions us ON us.file_id = f.id AND us.kind = 'original' AND us.state = 'verified'
+  JOIN materials m ON m.id = f.material_id
+  JOIN material_files p ON p.derived_from_id = f.id AND p.kind = 'proxy' AND p.state = 'verified'
+  WHERE f.state = 'verified' AND f.media_check IS NULL
+    AND NOT EXISTS (SELECT 1 FROM material_understandings u WHERE u.file_id = f.id)
+  ORDER BY (m.priority = 'urgent') DESC, f.verified_at, f.id`;
+
 const fields = (flat) => Object.fromEntries(Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i], flat[2 * i + 1]]));
 
 /** ما في الطابور لعامله: ما لم يأخذه بعد، وما أخذه ولم يُقرّه. null = العامل لم ينشئ مجموعته بعد. */
@@ -87,19 +103,40 @@ async function backlog(r, stream = STREAM, group = GROUP) {
   return { waiting: next.length, in_progress: Number(g.pending) };
 }
 
-/** الجلسات والنسخ التي عزلها العاملان في media:dead: لا تُعاد آليًا (requeue-dead يعيدها يدويًا). */
-async function deadIds(r) {
-  const sessions = new Set(), renders = new Set();
-  for (const [, flat] of await r.xrange(DEAD, "-", "+")) {
-    try {
-      const payload = JSON.parse(fields(flat).event ?? "{}")?.payload ?? {};
-      if (payload.upload_session_id) sessions.add(payload.upload_session_id);
-      if (payload.render_id) renders.add(payload.render_id);
-    } catch {
-      /* حدث تالف في الموتى لا يخص الموزّع */
-    }
+/** حال مجموعة ai: ما ينتظر، وما أخذه ولم يُقرّه منذ أقل من AI_STALE_MS (والأقدم stale)، وأقل خمول لمستهلكيها. */
+async function aiBacklog(r) {
+  const b = await backlog(r, STREAM, AI_GROUP);
+  if (b === null) return null;
+  let idle = Infinity, stale = 0;
+  try {
+    for (const c of (await r.xinfo("CONSUMERS", STREAM, AI_GROUP)).map(fields)) idle = Math.min(idle, Number(c.idle));
+  } catch {
+    /* لا مستهلك بعد: يبقى Infinity */
   }
-  return { sessions, renders };
+  if (b.in_progress > 0) stale = (await r.xpending(STREAM, AI_GROUP, "IDLE", AI_STALE_MS, "-", "+", 100)).length;
+  return { waiting: b.waiting, in_progress: Math.max(0, b.in_progress - stale), stale, consumer_idle_ms: idle };
+}
+
+/** الجلسات والنسخ التي عزلها العاملان في media:dead، والأصول التي عزلها عامل الذكاء الاصطناعي في ai:dead: لا تُعاد آليًا. */
+async function deadIds(r) {
+  const sessions = new Set(), renders = new Set(), files = new Set();
+  const read = async (stream, each) => {
+    for (const [, flat] of await r.xrange(stream, "-", "+")) {
+      try {
+        each(JSON.parse(fields(flat).event ?? "{}")?.payload ?? {});
+      } catch {
+        /* حدث تالف في الموتى لا يخص الموزّع */
+      }
+    }
+  };
+  await read(DEAD, (p) => {
+    if (p.upload_session_id) sessions.add(p.upload_session_id);
+    if (p.render_id) renders.add(p.render_id);
+  });
+  await read(AI_DEAD, (p) => {
+    if (p.file_id) files.add(p.file_id);
+  });
+  return { sessions, renders, files };
 }
 
 async function enqueue(r, row) {
@@ -136,24 +173,69 @@ async function enqueueRender(r, row) {
   return true;
 }
 
-/** نسخة واحدة على الأكثر لحاوية media-render، والقرص يتسع لميزانيتها فوق الحد الأدنى؛ الأعداد وحدها. */
-async function renderCycle(db, r, free, dead) {
-  const rows = (await db.query(RENDERS)).rows.filter((x) => !dead.has(x.render_id));
-  const b = await backlog(r, RENDER_STREAM, RENDER_GROUP);
-  const need = rows.length ? minFree + Number(rows[0].size_bytes) + RENDER_MARGIN : minFree + RENDER_MARGIN;
+// حدث upload.verified كما ينشره الخادم مع العامل الخارجي (outbox-event.json): مجموعة ai وحدها تأخذه، والعامل يقرأ النسخة الخفيفة.
+async function enqueueAi(r, row) {
+  const key = `media:feed:ai:${row.file_id}`;
+  if ((await r.set(key, "1", "EX", retryS, "NX")) !== "OK") return false;
+  const event = {
+    id: `feed-${randomUUID()}`, type: "upload.verified", aggregate_type: "upload", aggregate_id: row.session_id,
+    occurred_at: new Date().toISOString(),
+    payload: { material_id: row.material_id, upload_session_id: row.session_id, file_id: row.file_id, kind: "original" },
+  };
+  try {
+    await r.xadd(STREAM, "MAXLEN", "~", "1000", "*", "event_id", event.id, "event", JSON.stringify(event));
+  } catch (err) {
+    await r.del(key).catch(() => {});
+    throw err;
+  }
+  return true;
+}
+
+/** نسخة واحدة على الأكثر لحاوية media-render، والقرص يتسع لميزانيتها فوق الحد الأدنى، ولا فهم آلي يعمل؛ الأعداد وحدها. */
+async function renderCycle(db, r, ctx) {
+  const rows = (await db.query(RENDERS)).rows.filter((x) => !ctx.dead.renders.has(x.render_id));
+  const b = ctx.render;
   const stats = {
-    eligible: rows.length, waiting: b?.waiting ?? 0, in_progress: b?.in_progress ?? 0, enqueued: 0, need_mb: Math.floor(need / MIB),
-    state: b === null ? "worker_not_ready" : b.waiting > 0 ? "worker_busy" : "ready",
+    eligible: rows.length, waiting: b?.waiting ?? 0, in_progress: b?.in_progress ?? 0, enqueued: 0,
+    need_mb: Math.floor((rows.length ? renderBudget(minFree, rows[0]) : minFree + GIB) / MIB),
+    state: renderGate({ rows: rows.length, render: b, ai: ctx.aiGroup, retry: ctx.retry }),
   };
   if (stats.state !== "ready") return stats;
   for (const row of rows) {
-    const budget = minFree + Number(row.size_bytes) + RENDER_MARGIN;
+    const budget = renderBudget(minFree, row);
     stats.need_mb = Math.floor(budget / MIB);
-    if (free < budget) {
+    if (ctx.free < budget) {
       stats.state = "paused_low_disk";
       break;
     }
     if (await enqueueRender(r, row)) {
+      stats.enqueued = 1;
+      break;
+    }
+  }
+  return stats;
+}
+
+/** مهمة فهم واحدة على الأكثر لعامل الذكاء الاصطناعي، بالقواعد في feed-policy.mjs؛ الأعداد وحدها. */
+async function aiCycle(db, r, ctx, renderGiven) {
+  const a = ctx.aiGroup;
+  const stats = {
+    eligible: 0, waiting: a?.waiting ?? 0, in_progress: a?.in_progress ?? 0, stale: a?.stale ?? 0, retry: ctx.retry, alive: aiAlive(a),
+    dead: ctx.dead.files.size, enqueued: 0, need_mb: Math.floor(aiBudget(minFree, { proxy_bytes: 0 }) / MIB), state: "worker_not_ready",
+  };
+  if (a === null) return stats;
+  const rows = (await db.query(UNDERSTAND)).rows.filter((x) => !ctx.dead.files.has(x.file_id));
+  stats.eligible = rows.length;
+  stats.state = aiGate({ rows: rows.length, ai: a, retry: ctx.retry, render: ctx.render, renderGiven });
+  if (stats.state !== "ready") return stats;
+  for (const row of rows) {
+    const budget = aiBudget(minFree, row);
+    stats.need_mb = Math.floor(budget / MIB);
+    if (ctx.free < budget) {
+      stats.state = "paused_low_disk";
+      break;
+    }
+    if (await enqueueAi(r, row)) {
       stats.enqueued = 1;
       break;
     }
@@ -166,14 +248,17 @@ function freeBytes() {
   return s.bavail * s.bsize;
 }
 
-let lastState = "", lastRenderState = "";
+let lastState = "", lastRenderState = "", lastAiState = "";
 async function cycle(db, r) {
+  // الحال كلها قبل أي إعطاء: ما يضعه الموزّع في هذه الدورة لا يُحسب على المجموعة الأخرى قبل أن تقرأه.
   const free = freeBytes();
   const dead = await deadIds(r);
-  const rows = (await db.query(ELIGIBLE)).rows.filter((x) => !dead.sessions.has(x.session_id));
   const b = await backlog(r);
+  const ctx = { free, dead, render: await backlog(r, RENDER_STREAM, RENDER_GROUP), aiGroup: await aiBacklog(r), retry: await r.zcard(AI_RETRY) };
+  const rows = (await db.query(ELIGIBLE)).rows.filter((x) => !dead.sessions.has(x.session_id));
   const stats = {
-    eligible: rows.length, waiting: b?.waiting ?? 0, in_progress: b?.in_progress ?? 0, dead: dead.sessions.size + dead.renders.size, enqueued: 0,
+    eligible: rows.length, waiting: b?.waiting ?? 0, in_progress: b?.in_progress ?? 0,
+    dead: dead.sessions.size + dead.renders.size + dead.files.size, enqueued: 0,
     free_mb: Math.floor(free / MIB), min_free_mb: Math.floor(minFree / MIB),
     state: free < minFree ? "paused_low_disk" : b === null ? "worker_not_ready" : b.waiting > 0 ? "worker_busy" : "ready",
   };
@@ -185,16 +270,21 @@ async function cycle(db, r) {
       }
     }
   }
-  stats.renders = await renderCycle(db, r, free, dead.renders);
-  const rs = stats.renders.state;
+  stats.renders = await renderCycle(db, r, ctx);
+  const ai = await aiCycle(db, r, ctx, stats.renders.enqueued > 0);
+  Object.assign(stats, { ai });
+  const rs = stats.renders.state, as = ai.state;
   // الحلقة تسجّل عند التغيّر وحده (إيقاف القرص واستئنافه، وكل حدث جديد)، والدورة الواحدة تطبع دائمًا
   const changed = (s, last) => s !== last && s !== "worker_busy";
-  if (mode === "--once" || stats.enqueued || stats.renders.enqueued || changed(stats.state, lastState) || changed(rs, lastRenderState)) {
-    const low = [stats.state === "paused_low_disk" && "media job", rs === "paused_low_disk" && "render"].filter(Boolean);
+  if (mode === "--once" || stats.enqueued || stats.renders.enqueued || ai.enqueued || changed(stats.state, lastState)
+      || changed(rs, lastRenderState) || changed(as, lastAiState)) {
+    const low = [stats.state === "paused_low_disk" && "media job", rs === "paused_low_disk" && "render",
+                 as === "paused_low_disk" && "understanding job"].filter(Boolean);
     say({ msg: low.length ? `free disk under the threshold: no new ${low.join(" or ")}` : "media feed", ...stats });
   }
   lastState = stats.state;
   lastRenderState = rs;
+  lastAiState = as;
   return stats;
 }
 

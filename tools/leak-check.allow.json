@@ -385,6 +385,7 @@
         "docs/plan/decisions/0019-ai-worker-local-runtime.md",
         "infra/ai/models.lock",
         "infra/ai/smoke-ai.sh",
+        "infra/preview/smoke-ai-preview.sh",
         "tools/acceptance/lib/speech-pin.mjs"
       ]
     },
@@ -581,6 +582,7 @@
         "infra/minio/init.sh",
         "infra/preview/docker-compose.preview.yml",
         "infra/preview/minio-init.sh",
+        "infra/preview/smoke-ai-preview.sh",
         "infra/preview/smoke-preview.sh",
         "workers/ai/tests/test_jobs.py",
         "workers/ai/tests/test_service_unit.py",
@@ -669,6 +671,7 @@
       "paths": [
         "infra/preview/docker-compose.preview.yml",
         "infra/preview/edge/edge.conf.in",
+        "infra/preview/smoke-ai-preview.sh",
         "infra/preview/smoke-preview.sh"
       ]
     },
@@ -980,6 +983,7 @@
         ".github/workflows/acceptance.yml",
         "infra/ai/smoke-ai.sh",
         "infra/compose/smoke-media.sh",
+        "infra/preview/smoke-ai-preview.sh",
         "tools/acceptance/scripts/transcript-draft.mjs"
       ]
     },

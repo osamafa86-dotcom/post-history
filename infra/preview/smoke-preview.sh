@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# دخان المعاينة الخفيفة (ADR 0023، 0092) على صور CI المحمّلة (post-history-preview-{api,web,media,render}:latest)، بلا بناء:
+# دخان المعاينة الخفيفة (ADR 0023، 0092) على صور CI المحمّلة (post-history-preview-{api,web,media,render,ai}:latest)، بلا بناء:
 #   infra/preview/smoke-preview.sh [--json FILE] [--media-json DIR]   # MEDIA_PROFILES="1080p 2160p" لقياس العامل (1080p افتراضيًا)
 # يثبت: compose يقوم بالصورتين وحدهما وبلا منفذ على المضيف، و"web" وحده على deploy_default (باسم lib-web) والخادم لا يُصل
 # منها، و/health 200، والدخول عبر الويب بحساب تجريبي يرى مواده الاصطناعية، وX-Robots-Tag وشريط «معاينة»، والرفع من
@@ -9,7 +9,7 @@
 # ورابط النسخة الموقّع من /v1 يُقرأ عبر الحافة video/mp4 بلا الوسوم، والمعدّل والمقطوع والمكتوب مرفوض، والصورة لا تصله،
 # وسجله بلا عنوان ولا اسم ملف ولا موقع ولا جهاز، ومستخدمه في MinIO لا يقرأ .info ولا يكتب الرفع ولا يحذف)، و/v1 العلني كما يصله بناء iOS التجريبي (ADR 0077: دخول وتحدٍّ وتسجيل مرفوض بشهادة مزيفة، ونقاط الـBFF
 # وحده لا تصل: رمز الويب 404 وعنوان العميل المنتحل لا يغيّر سلة حد المعدل، وبلا /internal)، والخادم على شبكة العلنية مع الحافة وحدها
-# لا على deploy_default، ومجموع حدود الذاكرة ≤ 6952 MB بلا swap واستهلاكها الفعلي (docker stats) تحته، ولا سر في السجلات.
+# لا على deploy_default، ومجموع حدود الذاكرة ≤ 9640 MB بلا swap (ملف التشغيل ai معها) واستهلاكها الفعلي (docker stats) تحته، ولا سر في السجلات.
 # ونسخ قالب «مواد متداولة» (ADR 0091، ملحق ADR 0092): تحصين media-render وحدوده وعنوانه ومستخدمه في MinIO، و--add-render،
 # ثم مادة مقبولة تحريريًا بمقطعها الاصطناعي ونسختها الخفيفة: حارس القرص لكل نسخة (حجم الأصل + 1 GiB فوق الحد الأدنى)، ونسخة
 # عمودية بالوسم وبلا مكان تصير ready ويُقرأ ملفها برابط موقّع عبر الحافة video/mp4 بمقاس 1080×1920 وBT.709 بلا الوسوم المزروعة
@@ -18,6 +18,9 @@
 # وحدهما، والخادم يقلع بالمزوّد الذي في .env، والحافة تمرر /sandbox/checkout/ إليه (مرجع مجهول 404 منه) ولا تمرر إشعار الدفع.
 # ومع --media-json: ذروة ذاكرة العامل وزمن المعالج والزمن الكلي والقرص لمقطع اصطناعي 60 ث لكل ملف تعريف (ملف قياس لكل منها)،
 # ومثلها لـ media-render على نسخة عمودية من المقطع نفسه، وللنسختين على المقطع القصير.
+# والفهم الآلي بملف التشغيل ai (ADR 0127، ملحق ADR 0092 بتاريخ 2026-12-12؛ smoke-ai-preview.sh): --add-ai، وai-models بالبصمة على
+# شبكتها وحدها والتحقق الثاني بلا شبكة، وتحصين ai-worker وحدوده وأعلامه وعنوانه وبلا خروج، ومستخدمه في MinIO، والموزّع لا يجمع
+# نسخة وفهمًا، والفهم يُسجَّل لكل أصل له نسخته الخفيفة، ونص التفريغ لا يدخل القاعدة ولا السجلات ولا يمر من الحافة (§9.1).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JSON="" MEDIA_OUT=""
@@ -28,8 +31,13 @@ while [ $# -gt 0 ]; do
     *) echo "usage: $0 [--json FILE] [--media-json DIR]" >&2; exit 2 ;;
   esac
 done
-LIMIT_MB=6952
+LIMIT_MB=9640
 C=(docker compose -f "$HERE/docker-compose.preview.yml")
+# The AI worker and its weights are the "ai" profile: the preview comes up without them, as on the server before the deploy step
+# measures the memory, and smoke-ai-preview.sh brings them up. CA names every service, for the limits, the logs and the teardown.
+CA=("${C[@]}" --profile ai)
+# The pinned tiny model in CI (infra/ai/models.lock, about 80 MB): the preview's own weights are the large one.
+export PREVIEW_AI_MODEL="${PREVIEW_AI_MODEL:-faster-whisper-tiny}"
 created_env=0 created_net=0
 work="$(mktemp -d)"
 chmod 755 "$work"
@@ -37,7 +45,7 @@ cleanup() {
   rm -f "$work/sampling"
   rm -rf "$work"
   [ "${KEEP:-0}" = 1 ] && return
-  "${C[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  "${CA[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   [ "$created_env" = 1 ] && rm -rf "$HERE/.env" "$HERE/tls"
   docker rm -f ph-preview-decoy >/dev/null 2>&1 || true
   [ "$created_net" = 1 ] && docker network rm deploy_default >/dev/null 2>&1 || true
@@ -46,7 +54,7 @@ trap cleanup EXIT
 fail() { echo "!! $*" >&2; "${C[@]}" logs --tail 40 >&2 || true; exit 1; }
 
 docker image inspect post-history-preview-api:latest post-history-preview-web:latest post-history-preview-media:latest \
-  post-history-preview-render:latest >/dev/null \
+  post-history-preview-render:latest post-history-preview-ai:latest >/dev/null \
   || fail "load the CI images first"
 docker network inspect deploy_default >/dev/null 2>&1 || { docker network create deploy_default >/dev/null; created_net=1; }
 if [ ! -e "$HERE/.env" ]; then PREVIEW_DOMAIN=preview.localhost "$HERE/gen-env.sh" >/dev/null; created_env=1; fi
@@ -74,6 +82,21 @@ if [ "$created_env" = 1 ]; then
   [ "$(grep -E "$RENDER_KEYS" "$HERE/.env" | sha256sum)" != "$render" ] || fail "gen-env.sh --add-render reused old values"
   [ "$(stat -c %a "$HERE/.env")" = 600 ] || fail ".env is not 0600 after --add-render"
   echo "gen-env.sh --add-render: adds media-render's MinIO user and address to an older .env, leaves the rest, and is repeatable: ok"
+  # An .env from before the AI worker (addendum to ADR 0092, 2026-12-12): --add-ai adds its token, MinIO user and address the same
+  # way, and never the profile that starts it (the deploy step adds COMPOSE_PROFILES=ai after measuring the host's memory).
+  AI_KEYS='^(AI_WORKER_TOKEN|S3_AI_ACCESS_KEY|S3_AI_SECRET_KEY|PREVIEW_AI_IP)='
+  kept="$(grep -vE "$AI_KEYS" "$HERE/.env" | sha256sum)" aikeys="$(grep -E "$AI_KEYS" "$HERE/.env" | sha256sum)"
+  grep -vE "$AI_KEYS" "$HERE/.env" > "$work/env" && cat "$work/env" > "$HERE/.env"
+  ai_out="$("$HERE/gen-env.sh" --add-ai)" || fail "gen-env.sh --add-ai failed"
+  grep -q "4 added" <<<"$ai_out" || fail "gen-env.sh --add-ai did not add the four AI keys"
+  "$HERE/gen-env.sh" --add-ai | grep -q "0 added" || fail "gen-env.sh --add-ai is not repeatable"
+  [ "$(grep -vE "$AI_KEYS" "$HERE/.env" | sha256sum)" = "$kept" ] || fail "gen-env.sh --add-ai changed a key it does not own"
+  [ "$(grep -E "$AI_KEYS" "$HERE/.env" | sha256sum)" != "$aikeys" ] || fail "gen-env.sh --add-ai reused old values"
+  if grep -q '^COMPOSE_PROFILES=' "$HERE/.env"; then fail "gen-env.sh wrote COMPOSE_PROFILES (only the deploy step may start the AI worker)"; fi
+  [[ "$(val AI_WORKER_TOKEN)" =~ ^[0-9a-f]{64}$ ]] || fail "gen-env.sh --add-ai wrote a token the API would refuse"
+  if grep -qF "$(val AI_WORKER_TOKEN)" <<<"$ai_out"; then fail "gen-env.sh --add-ai printed the token"; fi
+  [ "$(stat -c %a "$HERE/.env")" = 600 ] || fail ".env is not 0600 after --add-ai"
+  echo "gen-env.sh --add-ai: adds the AI worker's token, MinIO user and address to an older .env, leaves the rest, never the profile, and is repeatable: ok"
   # An .env from before tusd and the API had their own MinIO users (both ran on the root one): --add-storage adds the four keys.
   STORAGE_KEYS='^(S3_TUSD_ACCESS_KEY|S3_TUSD_SECRET_KEY|S3_API_ACCESS_KEY|S3_API_SECRET_KEY)='
   kept="$(grep -vE "$STORAGE_KEYS" "$HERE/.env" | sha256sum)" storage="$(grep -E "$STORAGE_KEYS" "$HERE/.env" | sha256sum)"
@@ -159,8 +182,8 @@ echo "the worker's probe refuses a still photo (the API stays the verifier): ok"
 export MARK GPS
 echo "synthetic clip ($(($(stat -c %s "$work/smoke.mov") / 1024)) KiB, planted location and device tags) and photo: ok"
 
-# Memory: every service has a limit with no swap on top, and the limits add up to <= LIMIT_MB.
-cfg="$("${C[@]}" config --format json)"
+# Memory: every service has a limit with no swap on top, and the limits add up to <= LIMIT_MB (the "ai" profile included).
+cfg="$("${CA[@]}" config --format json)"
 read -r total nolimit swap <<<"$(python3 -c '
 import json, sys
 s = json.load(sys.stdin)["services"]
@@ -1160,7 +1183,10 @@ echo "memory in use: $used_mb MB of $total MB limits (ceiling $LIMIT_MB MB): ok"
 # ---- Circulated-template renders (ADR 0091 §8: evaluation on the preview; addendum to ADR 0092) ----
 . "$HERE/smoke-renders.sh"
 
-logs="$("${C[@]}" logs --no-color 2>&1)"
+# ---- AI understanding under the "ai" profile (ADR 0127; addendum to ADR 0092, 2026-12-12) ----
+. "$HERE/smoke-ai-preview.sh"
+
+logs="$("${CA[@]}" logs --no-color 2>&1)"
 # Upload ids are bearer capabilities (SEC-06): the edge, the gate and the proxy log /files/-, never /files/<id>.
 edge_logs="$("${C[@]}" logs --no-color web ingest-gate tusd-proxy 2>&1)"
 # Anchored to the tus path itself (method, then a path starting /files/): /v1/materials/<id>/files/<id>/download-url carries
@@ -1169,7 +1195,8 @@ tus_id_re=' (GET|HEAD|PATCH|POST|PUT|DELETE|OPTIONS) /files/[A-Za-z0-9]'
 if grep -qE "$tus_id_re" <<<"$edge_logs"; then grep -E "$tus_id_re" <<<"$edge_logs" | head -3 | cut -c1-200 >&2; fail "an upload id in an edge log"; fi
 grep -qF '/files/-' <<<"$edge_logs" || fail "no redacted upload path in the edge logs (nothing logged?)"
 for k in POSTGRES_PASSWORD REDIS_PASSWORD S3_SECRET_KEY JWT_SECRET PREVIEW_REPORTER_PASSWORD TUSD_HOOK_SECRET INGEST_GATE_TOKEN \
-         MEDIA_WORKER_TOKEN S3_MEDIA_SECRET_KEY S3_RENDER_SECRET_KEY S3_TUSD_SECRET_KEY S3_API_SECRET_KEY; do
+         MEDIA_WORKER_TOKEN S3_MEDIA_SECRET_KEY S3_RENDER_SECRET_KEY S3_TUSD_SECRET_KEY S3_API_SECRET_KEY AI_WORKER_TOKEN \
+         S3_AI_SECRET_KEY; do
   if grep -qF "$(val "$k")" <<<"$logs"; then fail "$k appears in a container log"; fi
 done
 # The sandbox provider's signing secret, when .env has one (it is empty with no provider).

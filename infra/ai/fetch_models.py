@@ -6,7 +6,9 @@
 
 لكل نموذج: إن وُجد الملف بالحجم والبصمة المثبّتين فلا تنزيل. وإلا يُنزَّل إلى .part مع حساب البصمة أثناء التنزيل، ولا
 يُعاد تسميته إلا إن طابق الحجم والبصمة، وإلا يُحذف ويخرج بخطأ. ملف موجود لا يطابق يُعاد تنزيله ولا يُستعمل.
---offline: تحقق فقط بلا شبكة (الخروج 1 إن نقص نموذج أو لم يطابق). يكتب MANIFEST بالأسماء والبصمات المتحقق منها.
+--offline: تحقق فقط بلا شبكة ولا كتابة، فيعمل على حجم للقراءة فقط. الخروج 1 إن نقص ملف أو لم يطابق، أو إن لم يطابق
+MANIFEST القائم ما تحقق منه لهذه النماذج (العامل يقرأ منه بصمة الأوزان).
+بلا --offline يُكتب MANIFEST بالأسماء والبصمات المتحقق منها.
 """
 import argparse
 import hashlib
@@ -102,11 +104,29 @@ def main():
                 failed.append(name)
 
     ok = [m for m in wanted if m not in failed]
+    lines = [f"{m} {rel} {sha}\n" for m in ok for rel, _, sha, _ in lock[m]]
+    if a.offline:
+        if failed:
+            sys.exit(1)
+        if manifest_lines(a.dest, wanted) != sorted(lines):
+            print("MISSING  MANIFEST does not list exactly the verified files of these models", flush=True)
+            sys.exit(1)
+        print(f"manifest {len(lines)} files listed as verified, nothing written", flush=True)
+        return
     with open(os.path.join(a.dest, "MANIFEST.part"), "w") as fh:
-        fh.writelines(f"{m} {rel} {sha}\n" for m in ok for rel, _, sha, _ in lock[m])
+        fh.writelines(lines)
     os.replace(os.path.join(a.dest, "MANIFEST.part"), os.path.join(a.dest, "MANIFEST"))
     if failed:
         sys.exit(1)
+
+
+def manifest_lines(dest, models):
+    """أسطر MANIFEST القائم لهذه النماذج وحدها، مرتبة؛ وما لغيرها لا يعني هذا التحقق."""
+    try:
+        with open(os.path.join(dest, "MANIFEST")) as fh:
+            return sorted(f"{line.strip()}\n" for line in fh if line.split(" ", 1)[0] in models)
+    except FileNotFoundError:
+        return None
 
 
 if __name__ == "__main__":
