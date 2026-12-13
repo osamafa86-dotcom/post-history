@@ -334,7 +334,11 @@ PY
   while read -r w; do grep -qF -- "$w" "$work/db-before.sql" "$work/logs-before" || echo "$w"; done < "$work/speech-words" > "$work/speech-words-new"
   words_n="$(wc -l < "$work/speech-words-new")" words_all="$(wc -l < "$work/speech-words")"
   [ "$words_n" -ge 3 ] || fail "only $words_n of the transcript's $words_all words were absent before the understanding: too few to look for"
-  leaked="$(while read -r w; do grep -qF -- "$w" "$work/db.sql" && echo "db:$w"; grep -qF -- "$w" <<<"$all_logs" && echo "log:$w"; done < "$work/speech-words-new")"
+  # if, not &&: a last grep that finds nothing would end the substitution with 1, and set -e the whole smoke with no message.
+  leaked="$(while read -r w; do
+    if grep -qF -- "$w" "$work/db.sql"; then echo "db:$w"; fi
+    if grep -qF -- "$w" <<<"$all_logs"; then echo "log:$w"; fi
+  done < "$work/speech-words-new")"
   [ -z "$leaked" ] || { echo "$leaked" | head -5 >&2; fail "a transcript word is in the database or a container log (threat-model §9.1)"; }
   # The reporter owns the material (an edit role): the API gives a link and audits it; the edge does not pass it, signed or not.
   out="$(EMAIL="$(val PREVIEW_REPORTER_EMAIL)" PASSWORD="$(val PREVIEW_REPORTER_PASSWORD)" DOMAIN="$DOMAIN" MATERIAL="$speech_mid" probe <<<"$JS_LIB
