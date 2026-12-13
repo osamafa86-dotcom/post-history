@@ -64,3 +64,10 @@ def test_no_telemetry(tmp_path):
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr[-500:]
     assert "telemetry" not in out.stderr.lower()
+
+
+def test_image_fixes_the_malloc_mmap_threshold():
+    # بالعتبة المتغيرة يبقى ما حُرِّر من تحويل الأوزان في الكومة، فيزيد مع كل تحميل للنموذج غير المقيم (ملحق ADR 0020)
+    if os.environ.get("AI_IT_REQUIRED") != "1":
+        pytest.skip("checked in the CI image")
+    assert os.environ.get("MALLOC_MMAP_THRESHOLD_") == "131072"
