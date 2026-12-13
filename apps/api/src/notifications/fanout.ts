@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Tx } from '../database/database.module';
-import { licenses, materialAssignments, materialRenders, materials, notificationRuleEscalations, notifications, offices, orders, userRoles, users } from '../database/schema/schema';
+import { licenses, materialAssignments, materialRenders, materials, notificationRuleEscalations, notifications, offices, orders, productionDrafts, userRoles, users } from '../database/schema/schema';
 import { isReporterAccount, type RoleName } from '../identity/principal';
 import type { OutboxRow } from '../outbox/outbox.dispatcher';
 import { enqueuePush } from '../push/push-delivery.worker';
@@ -66,6 +66,7 @@ export async function fanOut(tx: Tx, event: OutboxRow, opts: FanOutOptions): Pro
   if (event.type === 'license.revoked') return licenseRevoked(tx, event, payload, opts);
   if (event.type === 'order.status_changed') return orderStatusChanged(tx, event, payload, opts);
   if (event.type === 'render.completed' || event.type === 'render.failed') return renderFinished(tx, event, payload, opts);
+  if (event.type === 'production.completed' || event.type === 'production.failed') return productionFinished(tx, event, payload, opts);
   if (event.type === 'assignment.created' || event.type === 'assignment.state_changed') return assignmentEvent(tx, event, payload, opts);
   const materialId = typeof payload.material_id === 'string' ? payload.material_id : undefined;
   const receipt = typeof payload.receipt_number === 'string' ? payload.receipt_number : undefined;
@@ -408,6 +409,40 @@ async function renderFinished(tx: Tx, event: OutboxRow, payload: Record<string, 
       materialId: r.materialId,
       priority: 'normal',
       title: notificationTitle(titleKey, opts.locale, { ref: materialRef(r.materialId) }),
+      assignmentState: null,
+    })
+    .onConflictDoNothing({ target: [notifications.userId, notifications.eventId] })
+    .returning({ id: notifications.id });
+  return inserted.length;
+}
+
+/**
+ * المسودة الآلية الجاهزة أو الفاشلة (ADR 0127) تُشعر داخل المنصة وحدها، بلا دفع: طالبها إن طُلبت، وإلا المنتج الذي حجز المادة (صف
+ * «اكتمال مسودة الذكاء الاصطناعي» في الخطة)، وإلا لا أحد. رقم المادة وحده بقالب الخادم، لا عنوانها ولا مكانها ولا سبب الفشل. لا تدخل
+ * قواعد التنبيه الإدارية.
+ */
+async function productionFinished(tx: Tx, event: OutboxRow, payload: Record<string, unknown>, opts: FanOutOptions): Promise<number> {
+  const productionId = typeof payload.production_id === 'string' ? payload.production_id : undefined;
+  if (!productionId) return 0;
+  const [d] = await tx
+    .select({ requestedBy: productionDrafts.requestedBy, materialId: productionDrafts.materialId, reservedBy: materials.reservedBy })
+    .from(productionDrafts)
+    .innerJoin(materials, eq(materials.id, productionDrafts.materialId))
+    .where(eq(productionDrafts.id, productionId));
+  if (!d) return 0;
+  const recipient = d.requestedBy ?? d.reservedBy;
+  if (!recipient) return 0;
+  const [active] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, recipient), eq(users.status, 'active')));
+  if (!active) return 0;
+  const inserted = await tx
+    .insert(notifications)
+    .values({
+      userId: recipient,
+      eventId: event.id,
+      type: event.type,
+      materialId: d.materialId,
+      priority: 'normal',
+      title: notificationTitle(event.type, opts.locale, { ref: materialRef(d.materialId) }),
       assignmentState: null,
     })
     .onConflictDoNothing({ target: [notifications.userId, notifications.eventId] })

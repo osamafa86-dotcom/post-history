@@ -7,7 +7,10 @@ import type { OutboxRow } from './outbox.dispatcher';
  * المحلي (مجموعته الخاصة على الطابور نفسه)؛ عامل الوسائط يتجاوز ما لا يخصه.
  */
 export const MEDIA_STREAM = 'media:events';
-/** نسخ قالب «مواد متداولة» (ADR 0091): طابور مستقل لحاوية media-render، فلا تؤخّر النسخة معاينات المواد الجديدة. */
+/**
+ * نسخ قالب «مواد متداولة» (ADR 0091) والمسودة الآلية (ADR 0127): طابور مستقل لحاوية media-render، فلا تؤخّر النسخة معاينات المواد
+ * الجديدة، وتصطف المسودة خلف النسخ بمجموعة `render` نفسها، واحدة بعد واحدة.
+ */
 export const RENDER_STREAM = 'media:renders';
 const MEDIA_EVENT_TYPES: ReadonlySet<OutboxEventType> = new Set([
   'upload.original_received',
@@ -20,7 +23,7 @@ const MEDIA_EVENT_TYPES: ReadonlySet<OutboxEventType> = new Set([
   // license.delivery_requested (v0.3): عامل الوسائط يبني حزمة تسليم الترخيص ويسجّلها مشتقًا delivery
   'license.delivery_requested',
 ]);
-const RENDER_EVENT_TYPES: ReadonlySet<OutboxEventType> = new Set(['render.requested']);
+const RENDER_EVENT_TYPES: ReadonlySet<OutboxEventType> = new Set(['render.requested', 'production.requested']);
 
 export class MediaQueueUnavailableError extends Error {
   override name = 'MediaQueueUnavailableError';
